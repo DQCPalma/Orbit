@@ -44,6 +44,13 @@ try {
   await page.locator('[data-action="connect-calendar"]').first().click();
   await assertVisible('text=Google Client Secret needed for real calendar sync');
 
+  await assertVisible('text=Set up your workspace');
+  await page.fill('#onboardingForm input[name="title"]', 'Principal Consultant');
+  await page.fill('#onboardingForm input[name="slug"]', 'daniel-carter');
+  await page.click('text=Finish setup');
+  await assertVisible('text=Workspace ready');
+  await assertVisible('text=Schedule command center');
+
   await page.click('[data-nav="profile"]');
   await assertVisible('text=Profile');
   await page.fill('input[name="title"]', 'Principal Consultant');

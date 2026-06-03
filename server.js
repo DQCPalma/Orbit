@@ -347,6 +347,82 @@ async function updateSupabaseProfile(db, input) {
   return writeDb(db);
 }
 
+async function saveOnboarding(db, input) {
+  const profile = input.profile || {};
+  const availability = input.availability || {};
+  const selectedEvents = new Set(input.eventTypes || []);
+  const nextDb = databaseProvider === 'supabase'
+    ? await updateSupabaseProfile(db, {
+      name: profile.name,
+      title: profile.title,
+      slug: profile.slug,
+      timezone: profile.timezone
+    })
+    : await writeDb({
+      ...db,
+      user: {
+        ...db.user,
+        name: String(profile.name || db.user.name).trim(),
+        title: String(profile.title || db.user.title || '').trim(),
+        slug: slugify(profile.slug || db.user.slug, db.user.slug),
+        timezone: profile.timezone || db.user.timezone
+      },
+      availability: {
+        ...db.availability,
+        timezone: profile.timezone || db.availability.timezone
+      }
+    });
+
+  const start = availability.start || '09:00';
+  const end = availability.end || '17:00';
+  const days = new Set((availability.days || [1, 2, 3, 4, 5]).map(Number));
+  nextDb.availability = {
+    ...nextDb.availability,
+    timezone: profile.timezone || nextDb.availability.timezone,
+    rules: {
+      ...nextDb.availability.rules,
+      bufferBefore: Number(availability.bufferBefore ?? nextDb.availability.rules.bufferBefore ?? 10),
+      bufferAfter: Number(availability.bufferAfter ?? nextDb.availability.rules.bufferAfter ?? 5),
+      minimumNoticeHours: Number(availability.minimumNoticeHours ?? nextDb.availability.rules.minimumNoticeHours ?? 24)
+    },
+    weekly: nextDb.availability.weekly.map(w => ({
+      day: w.day,
+      enabled: days.has(Number(w.day)),
+      ranges: days.has(Number(w.day)) ? [[start, end]] : []
+    }))
+  };
+
+  if (selectedEvents.size) {
+    nextDb.eventTypes = nextDb.eventTypes.map(e => ({ ...e, active: selectedEvents.has(e.slug) }));
+  }
+
+  const savedDb = await writeDb(nextDb);
+
+  if (databaseProvider === 'supabase') {
+    const existing = await supabaseRequest('integrations', { query: `?owner_user_id=eq.${savedDb.user.id}&provider=eq.onboarding&select=id&limit=1` });
+    const payload = {
+      owner_user_id: savedDb.user.id,
+      provider: 'onboarding',
+      name: 'Onboarding',
+      category: 'System',
+      connected: true,
+      description: 'Tracks first-run workspace setup.',
+      metadata: {
+        completed: true,
+        completed_at: new Date().toISOString(),
+        selected_events: [...selectedEvents]
+      },
+      updated_at: new Date().toISOString()
+    };
+    if (existing.length) await supabaseRequest('integrations', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body: payload });
+    else await supabaseRequest('integrations', { method: 'POST', body: payload });
+    return readSupabaseDb({ userId: savedDb.user.id });
+  }
+
+  savedDb.user.onboardingCompleted = true;
+  return writeDb(savedDb);
+}
+
 async function findOrCreateSupabaseGoogleUser(profile, { tokens, calendar = false } = {}) {
   const email = String(profile.email || '').toLowerCase();
   if (!email) throw new Error('Google did not return an email address.');
@@ -485,6 +561,7 @@ async function readSupabaseDb({ userId, slug } = {}) {
   ]);
   const availability = availabilityRows[0] || {};
   const calendar = calendarConnections[0];
+  const onboarding = integrations.find(i => i.provider === 'onboarding');
   return {
     user: {
       id: userRow.id,
@@ -495,7 +572,8 @@ async function readSupabaseDb({ userId, slug } = {}) {
       timezone: userRow.timezone,
       picture: userRow.picture_url,
       googleLoggedIn: userRow.google_logged_in,
-      googleCalendarConnected: userRow.google_calendar_connected
+      googleCalendarConnected: userRow.google_calendar_connected,
+      onboardingCompleted: Boolean(onboarding?.metadata?.completed)
     },
     eventTypes: eventTypes.map(e => ({
       id: e.id,
@@ -518,7 +596,7 @@ async function readSupabaseDb({ userId, slug } = {}) {
       },
       weekly: availability.weekly || seed.availability.weekly
     },
-    integrations: integrations.map(i => ({
+    integrations: integrations.filter(i => i.provider !== 'onboarding').map(i => ({
       id: i.provider,
       name: i.name,
       category: i.category,
@@ -987,6 +1065,14 @@ async function api(req, res, url) {
       db.user.timezone = String(input.timezone || db.user.timezone || seed.availability.timezone).trim();
       db.availability.timezone = db.user.timezone;
       return send(res, 200, publicState(await writeDb(db)));
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/onboarding') {
+    try {
+      return send(res, 200, publicState(await saveOnboarding(db, await body(req))));
     } catch (error) {
       return send(res, error.statusCode || 400, { error: error.message });
     }

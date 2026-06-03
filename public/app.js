@@ -420,6 +420,65 @@ function profile() {
   $('[name="timezone"]').value = state.user.timezone || state.availability.timezone;
 }
 
+function onboarding() {
+  const timezones = ['Europe/Lisbon','America/Los_Angeles','America/New_York','Europe/London','Europe/Paris','UTC'];
+  const weekdays = [1, 2, 3, 4, 5];
+  const enabledDays = new Set((state.availability.weekly || []).filter(w => w.enabled).map(w => Number(w.day)));
+  const firstRange = state.availability.weekly.find(w => w.enabled)?.ranges?.[0] || ['09:00', '17:00'];
+  shell(`
+    <div class="booking-page">
+      <div class="page" style="max-width:1120px;margin:0 auto">
+        <header class="page-top">
+          <div>
+            <h1 class="page-title">Set up your workspace</h1>
+            <p class="page-sub">A quick pass so your booking page feels like yours before guests see it.</p>
+          </div>
+          <button class="auth-card${state.user.googleCalendarConnected ? ' connected' : ''}" data-action="connect-calendar">
+            <span class="dot"></span> ${state.user.googleCalendarConnected ? 'Google Calendar connected' : 'Connect Google Calendar'}
+          </button>
+        </header>
+        <form id="onboardingForm" class="grid-2 av-grid">
+          <section class="card av-card form-stack">
+            <div class="card-head"><h3>Profile</h3><span class="muted-tag">Step 1</span></div>
+            <label>Name<input class="form-input" name="name" required value="${escapeHtml(state.user.name)}"></label>
+            <label>Title<input class="form-input" name="title" value="${escapeHtml(state.user.title || '')}" placeholder="Consultant, Coach, Founder"></label>
+            <label>Booking link<input class="form-input" name="slug" required value="${escapeHtml(state.user.slug)}"></label>
+            <label>Timezone<select class="form-select" name="timezone">${timezones.map(t => `<option>${t}</option>`).join('')}</select></label>
+          </section>
+          <section class="av-side">
+            <div class="card av-buffer form-stack">
+              <div class="card-head"><h3>Availability</h3><span class="muted-tag">Step 2</span></div>
+              <div class="filter-chips">
+                ${weekdays.map(day => `<button type="button" class="chip${enabledDays.has(day) ? ' active' : ''}" data-onboard-day="${day}">${dayNames[day].slice(0, 3)}</button>`).join('')}
+              </div>
+              <div class="form-2">
+                <label>Start<input class="form-input" name="start" type="time" value="${firstRange[0]}"></label>
+                <label>End<input class="form-input" name="end" type="time" value="${firstRange[1]}"></label>
+              </div>
+              <div class="form-2">
+                <label>Buffer<input class="form-input" name="bufferBefore" type="number" min="0" value="${state.availability.rules.bufferBefore}"></label>
+                <label>Notice hours<input class="form-input" name="minimumNoticeHours" type="number" min="0" value="${state.availability.rules.minimumNoticeHours}"></label>
+              </div>
+            </div>
+            <div class="card mini-card">
+              <div class="card-head"><h3>Starter event types</h3><span class="muted-tag">Step 3</span></div>
+              <div class="mini-list">
+                ${state.eventTypes.slice(0, 3).map(e => `
+                  <label class="ev-row" style="cursor:pointer">
+                    ${eventIcon(e.color)}
+                    <div class="ev-row-txt"><div class="ev-name">${e.name}</div><div class="ev-sub">${e.duration} min · ${money(e.price)}</div></div>
+                    <input type="checkbox" name="eventTypes" value="${e.slug}" ${e.active ? 'checked' : ''}>
+                  </label>`).join('')}
+              </div>
+              <button class="lime-btn confirm-btn" data-complete-onboarding>${I.check} Finish setup</button>
+            </div>
+          </section>
+        </form>
+      </div>
+    </div>`);
+  $('[name="timezone"]').value = state.user.timezone || state.availability.timezone;
+}
+
 async function guest(eventTypeId, selectedDate = '2026-06-08', selectedTime = '') {
   const ev = state.eventTypes.find(e => e.id === eventTypeId) || state.eventTypes.find(e => e.active) || state.eventTypes[0];
   const slotUrl = isPublicBookingPage
@@ -578,6 +637,39 @@ async function saveProfile(e) {
   }
 }
 
+async function completeOnboarding(e) {
+  e?.preventDefault();
+  const form = $('#onboardingForm');
+  const fd = new FormData(form);
+  const days = [...document.querySelectorAll('[data-onboard-day].active')].map(b => Number(b.dataset.onboardDay));
+  const eventTypes = fd.getAll('eventTypes');
+  try {
+    state = await api('/api/onboarding', { method: 'POST', body: {
+      profile: {
+        name: fd.get('name'),
+        title: fd.get('title'),
+        slug: fd.get('slug'),
+        timezone: fd.get('timezone')
+      },
+      availability: {
+        days,
+        start: fd.get('start'),
+        end: fd.get('end'),
+        bufferBefore: Number(fd.get('bufferBefore')),
+        bufferAfter: Number(fd.get('bufferBefore')),
+        minimumNoticeHours: Number(fd.get('minimumNoticeHours'))
+      },
+      eventTypes
+    }});
+    page = 'home';
+    location.hash = 'home';
+    toast('Workspace ready');
+    render();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
 async function googleOAuthReady() {
   try {
     const status = await api('/api/oauth/google/status');
@@ -627,6 +719,8 @@ function bind() {
   document.querySelectorAll('[data-save-availability]').forEach(b => b.onclick = saveAvailability);
   document.querySelectorAll('[data-save-profile]').forEach(b => b.onclick = saveProfile);
   document.querySelectorAll('[data-open-public]').forEach(b => b.onclick = () => window.open(`/${state.user.slug}`, '_blank'));
+  document.querySelectorAll('[data-onboard-day]').forEach(b => b.onclick = () => b.classList.toggle('active'));
+  document.querySelectorAll('[data-complete-onboarding]').forEach(b => b.onclick = completeOnboarding);
   document.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { sessionStorage.setItem('integrationFilter', b.dataset.filter); render(); });
   document.querySelectorAll('[data-toggle-integration]').forEach(b => b.onclick = async () => { state = await api('/api/integrations/toggle', { method: 'POST', body: { id: b.dataset.toggleIntegration } }); toast('Integration updated'); render(); });
   document.querySelectorAll('[data-close-modal]').forEach(b => b.onclick = () => { modal = ''; render(); });
@@ -634,9 +728,16 @@ function bind() {
   if (eventForm) eventForm.onsubmit = saveEvent;
   const profileForm = $('#profileForm');
   if (profileForm) profileForm.onsubmit = saveProfile;
+  const onboardingForm = $('#onboardingForm');
+  if (onboardingForm) onboardingForm.onsubmit = completeOnboarding;
 }
 
 function render() {
+  if (!isPublicBookingPage && state.user.googleLoggedIn && !state.user.onboardingCompleted && page !== 'onboarding') {
+    page = 'onboarding';
+    location.hash = 'onboarding';
+  }
+  if (page === 'onboarding') return onboarding();
   if (page === 'home') return home();
   if (page === 'events') return events();
   if (page === 'bookings') return bookings();
