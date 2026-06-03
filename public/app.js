@@ -547,7 +547,13 @@ async function guest(eventTypeId, selectedDate = '2026-06-08', selectedTime = ''
   $('#guestEvent').value = ev.id;
   $('#guestEvent').onchange = e => guest(e.target.value, selectedDate);
   document.querySelectorAll('[data-guest-date]').forEach(b => b.onclick = () => guest(ev.id, b.dataset.guestDate));
-  document.querySelectorAll('[data-guest-time]').forEach(b => b.onclick = () => guest(ev.id, selectedDate, b.dataset.guestTime));
+  document.querySelectorAll('[data-guest-time]').forEach(b => b.onclick = () => {
+    selectedTime = b.dataset.guestTime;
+    document.querySelectorAll('[data-guest-time]').forEach(x => x.classList.remove('selected'));
+    b.classList.add('selected');
+    const confirm = $('#bookingForm .confirm-btn');
+    if (confirm) confirm.disabled = false;
+  });
   document.querySelectorAll('[data-meet]').forEach(b => b.onclick = () => {
     document.querySelectorAll('[data-meet]').forEach(x => x.classList.remove('selected'));
     b.classList.add('selected');

@@ -98,6 +98,16 @@ try {
   await page.locator('[data-cancel]').first().click();
   await assertVisible('text=Booking canceled');
 
+  await page.goto(`${base}/daniel-carter`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Select a date & time');
+  const publicStrategyEventId = await page.locator('#guestEvent option', { hasText: 'Strategy Session' }).first().getAttribute('value');
+  await page.selectOption('#guestEvent', publicStrategyEventId);
+  await page.locator('[data-guest-time]').nth(1).click();
+  await page.locator('input[name="inviteeName"]').fill('Public Guest');
+  await page.locator('input[name="inviteeEmail"]').fill('public.guest@example.com');
+  await page.click('#bookingForm .lime');
+  await assertVisible('text=Booking confirmed');
+
   console.log('E2E passed: auth, calendar, events, availability, integrations, guest booking, payments, and cancellation.');
 } catch (error) {
   failed = error;

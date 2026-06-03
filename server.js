@@ -1070,7 +1070,7 @@ async function createBooking(db, input) {
   }
   db.bookings.push(booking);
   const savedState = await writeDb(db);
-  await sendBookingEmails(savedState, booking, ev);
+  sendBookingEmails(savedState, booking, ev).catch(error => console.error('Booking email task failed:', error.message));
   return { booking, state: publicState(savedState) };
 }
 
@@ -1418,7 +1418,7 @@ async function api(req, res, url) {
       emailAction = 'reschedule';
     }
     const savedState = await writeDb(db);
-    if (emailAction) await sendBookingUpdateEmails(savedState, booking, ev, emailAction);
+    if (emailAction) sendBookingUpdateEmails(savedState, booking, ev, emailAction).catch(error => console.error('Booking update email task failed:', error.message));
     return send(res, 200, publicState(savedState));
   }
 
