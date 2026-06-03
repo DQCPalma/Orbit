@@ -88,6 +88,7 @@ function sidebar() {
     ['availability', 'Availability', I.avail],
     ['integrations', 'Integrations', I.integ],
     ['guest', 'Guest Page', I.ext],
+    ['profile', 'Profile', I.edit],
   ];
   return `
     <nav class="sidebar">
@@ -102,7 +103,7 @@ function sidebar() {
       </div>
       <div class="side-foot">
         ${avatar(state.user.name, 36)}
-        <div class="side-foot-txt">
+        <div class="side-foot-txt" data-nav="profile">
           <div class="side-name">${state.user.name}</div>
           <div class="side-sub">View profile</div>
         </div>
@@ -386,6 +387,39 @@ function integrations() {
     </div>`);
 }
 
+function profile() {
+  const timezones = ['Europe/Lisbon','America/Los_Angeles','America/New_York','Europe/London','Europe/Paris','UTC'];
+  shell(`
+    <div class="page">
+      ${pageHead('Profile', 'Set how your public booking page appears to guests.', `<button class="lime-btn head-btn" data-save-profile>${I.check} Save profile</button>`)}
+      <div class="grid-2 av-grid">
+        <form id="profileForm" class="card av-card form-stack">
+          <div class="card-head"><h3>Public identity</h3><span class="muted-tag">Workspace</span></div>
+          <label>Name<input class="form-input" name="name" required value="${escapeHtml(state.user.name)}"></label>
+          <label>Title<input class="form-input" name="title" value="${escapeHtml(state.user.title || '')}" placeholder="Product Consultant"></label>
+          <label>Booking link<input class="form-input" name="slug" required value="${escapeHtml(state.user.slug)}"></label>
+          <label>Timezone<select class="form-select" name="timezone">${timezones.map(t => `<option>${t}</option>`).join('')}</select></label>
+        </form>
+        <div class="av-side">
+          <div class="card bookingpage">
+            <div class="card-head"><h3>Public page</h3></div>
+            <p class="muted-p">Guests use this link to book your available event types.</p>
+            <div class="link-box"><span class="link-url">${location.origin}/${state.user.slug}</span><button class="copy-btn" data-action="copy-link">${I.copy}</button></div>
+            <button class="lime-btn head-btn" data-open-public>${I.ext} Open public page</button>
+          </div>
+          <div class="card mini-card">
+            <div class="card-head"><h3>Google</h3></div>
+            <div class="integ-row">
+              <div class="integ-pill"><span class="integ-logo" style="background:#34a853">G</span><div><div class="integ-name">Google account</div><div class="integ-status"><span class="dot"></span> ${state.user.googleLoggedIn ? 'Connected' : 'Not connected'}</div></div></div>
+              <div class="integ-pill"><span class="integ-logo" style="background:#4285f4">31</span><div><div class="integ-name">Google Calendar</div><div class="integ-status"><span class="dot"></span> ${state.user.googleCalendarConnected ? 'Connected' : 'Not connected'}</div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`);
+  $('[name="timezone"]').value = state.user.timezone || state.availability.timezone;
+}
+
 async function guest(eventTypeId, selectedDate = '2026-06-08', selectedTime = '') {
   const ev = state.eventTypes.find(e => e.id === eventTypeId) || state.eventTypes.find(e => e.active) || state.eventTypes[0];
   const slotUrl = isPublicBookingPage
@@ -531,6 +565,19 @@ async function saveAvailability() {
   render();
 }
 
+async function saveProfile(e) {
+  e?.preventDefault();
+  const form = $('#profileForm');
+  const fd = new FormData(form);
+  try {
+    state = await api('/api/profile', { method: 'PATCH', body: Object.fromEntries(fd.entries()) });
+    toast('Profile saved');
+    render();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
 async function googleOAuthReady() {
   try {
     const status = await api('/api/oauth/google/status');
@@ -578,11 +625,15 @@ function bind() {
   document.querySelectorAll('[data-add-range]').forEach(b => b.onclick = () => { const day = state.availability.weekly.find(w => w.day === Number(b.dataset.addRange)); day.ranges.push(['14:00','16:00']); render(); });
   document.querySelectorAll('[data-remove-range]').forEach(b => b.onclick = () => { const day = state.availability.weekly.find(w => w.day === Number(b.dataset.removeRange)); day.ranges.pop(); render(); });
   document.querySelectorAll('[data-save-availability]').forEach(b => b.onclick = saveAvailability);
+  document.querySelectorAll('[data-save-profile]').forEach(b => b.onclick = saveProfile);
+  document.querySelectorAll('[data-open-public]').forEach(b => b.onclick = () => window.open(`/${state.user.slug}`, '_blank'));
   document.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { sessionStorage.setItem('integrationFilter', b.dataset.filter); render(); });
   document.querySelectorAll('[data-toggle-integration]').forEach(b => b.onclick = async () => { state = await api('/api/integrations/toggle', { method: 'POST', body: { id: b.dataset.toggleIntegration } }); toast('Integration updated'); render(); });
   document.querySelectorAll('[data-close-modal]').forEach(b => b.onclick = () => { modal = ''; render(); });
   const eventForm = $('#eventForm');
   if (eventForm) eventForm.onsubmit = saveEvent;
+  const profileForm = $('#profileForm');
+  if (profileForm) profileForm.onsubmit = saveProfile;
 }
 
 function render() {
@@ -592,6 +643,7 @@ function render() {
   if (page === 'availability') return availability();
   if (page === 'integrations') return integrations();
   if (page === 'guest') return guest();
+  if (page === 'profile') return profile();
   return home();
 }
 

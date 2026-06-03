@@ -300,6 +300,53 @@ async function uniqueUserSlug(base) {
   return `${root}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+async function validateUserSlug(slug, userId) {
+  const clean = slugify(slug, 'user');
+  if (clean.length < 3) {
+    const error = new Error('Booking link must be at least 3 characters.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const existing = await supabaseRequest('orbit_users', { query: `?slug=eq.${encodeURIComponent(clean)}&select=id&limit=1` });
+  if (existing.length && existing[0].id !== userId) {
+    const error = new Error('That booking link is already taken.');
+    error.statusCode = 409;
+    throw error;
+  }
+  return clean;
+}
+
+async function updateSupabaseProfile(db, input) {
+  const slug = await validateUserSlug(input.slug || db.user.slug, db.user.id);
+  const name = String(input.name || '').trim();
+  if (!name) {
+    const error = new Error('Name is required.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const timezone = String(input.timezone || db.user.timezone || seed.availability.timezone).trim();
+  const [user] = await supabaseRequest('orbit_users', {
+    method: 'PATCH',
+    query: `?id=eq.${db.user.id}&select=*`,
+    body: {
+      name,
+      title: String(input.title || '').trim(),
+      slug,
+      timezone,
+      updated_at: new Date().toISOString()
+    }
+  });
+  db.user = {
+    ...db.user,
+    name: user.name,
+    title: user.title,
+    slug: user.slug,
+    timezone: user.timezone
+  };
+  db.availability.timezone = timezone;
+  return writeDb(db);
+}
+
 async function findOrCreateSupabaseGoogleUser(profile, { tokens, calendar = false } = {}) {
   const email = String(profile.email || '').toLowerCase();
   if (!email) throw new Error('Google did not return an email address.');
@@ -927,6 +974,23 @@ async function api(req, res, url) {
   }
 
   if (method === 'GET' && url.pathname === '/api/state') return send(res, 200, publicState(db));
+
+  if (method === 'PATCH' && url.pathname === '/api/profile') {
+    try {
+      const input = await body(req);
+      if (databaseProvider === 'supabase') {
+        return send(res, 200, publicState(await updateSupabaseProfile(db, input)));
+      }
+      db.user.name = String(input.name || db.user.name).trim();
+      db.user.title = String(input.title || '').trim();
+      db.user.slug = slugify(input.slug || db.user.slug, db.user.slug);
+      db.user.timezone = String(input.timezone || db.user.timezone || seed.availability.timezone).trim();
+      db.availability.timezone = db.user.timezone;
+      return send(res, 200, publicState(await writeDb(db)));
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
+  }
 
   if (method === 'GET' && url.pathname === '/api/oauth/google/status') {
     return send(res, 200, {

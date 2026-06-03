@@ -44,6 +44,15 @@ try {
   await page.locator('[data-action="connect-calendar"]').first().click();
   await assertVisible('text=Google Client Secret needed for real calendar sync');
 
+  await page.click('[data-nav="profile"]');
+  await assertVisible('text=Profile');
+  await page.fill('input[name="title"]', 'Principal Consultant');
+  await page.fill('input[name="slug"]', 'daniel-carter');
+  await page.click('text=Save profile');
+  await assertVisible('text=Profile saved');
+  await assert.equal(await page.locator('input[name="title"]').inputValue(), 'Principal Consultant');
+  await assertVisible(`text=${base}/daniel-carter`);
+
   await page.click('[data-nav="events"]');
   await assertVisible('text=Event Types');
   await page.click('text=New event type');
