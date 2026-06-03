@@ -923,6 +923,8 @@ export async function handler(req, res) {
   }
 }
 
+export default handler;
+
 if (!process.env.VERCEL) {
   const server = createServer(handler);
 
