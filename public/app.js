@@ -1,7 +1,9 @@
 const $ = (q, el = document) => el.querySelector(q);
 const app = $('#app');
 let state;
-let page = location.hash.replace('#', '') || 'home';
+const publicSlug = location.pathname.split('/').filter(Boolean)[0] || '';
+const isPublicBookingPage = Boolean(publicSlug);
+let page = isPublicBookingPage ? 'guest' : (location.hash.replace('#', '') || 'home');
 let modal = '';
 
 const I = {
@@ -95,7 +97,7 @@ function sidebar() {
       </div>
       <div class="side-link">
         <div class="side-link-label">Public booking link</div>
-        <div class="side-link-url"><span>orbit.app/${state.user.slug}</span></div>
+        <div class="side-link-url"><span>${location.origin}/${state.user.slug}</span></div>
         <button class="ghost-btn side-link-btn" data-nav="guest">View booking page</button>
       </div>
       <div class="side-foot">
@@ -109,7 +111,9 @@ function sidebar() {
 }
 
 function shell(content) {
-  app.innerHTML = `<div class="app">${sidebar()}<main class="main">${content}</main></div>${modal}`;
+  app.innerHTML = isPublicBookingPage
+    ? `${content}${modal}`
+    : `<div class="app">${sidebar()}<main class="main">${content}</main></div>${modal}`;
   bind();
 }
 
@@ -197,7 +201,7 @@ function bookingPageCard() {
       <div class="card-head"><h3>Your booking page</h3></div>
       <p class="muted-p">Share this link to let people book time with you.</p>
       <div class="link-box">
-        <span class="link-url">orbit.app/${state.user.slug}</span>
+        <span class="link-url">${location.origin}/${state.user.slug}</span>
         <button class="copy-btn" data-action="copy-link">${I.copy}</button>
       </div>
       <div class="bp-rows">
@@ -384,7 +388,10 @@ function integrations() {
 
 async function guest(eventTypeId, selectedDate = '2026-06-08', selectedTime = '') {
   const ev = state.eventTypes.find(e => e.id === eventTypeId) || state.eventTypes.find(e => e.active) || state.eventTypes[0];
-  const { slots } = await api(`/api/slots?eventTypeId=${ev.id}&date=${selectedDate}`);
+  const slotUrl = isPublicBookingPage
+    ? `/api/public/${state.user.slug}/slots?eventTypeId=${ev.id}&date=${selectedDate}`
+    : `/api/slots?eventTypeId=${ev.id}&date=${selectedDate}`;
+  const { slots } = await api(slotUrl);
   selectedTime ||= slots[0] || '';
   const dates = Array.from({ length: 28 }, (_, i) => {
     const d = new Date('2026-06-08T00:00:00');
@@ -455,7 +462,8 @@ async function guest(eventTypeId, selectedDate = '2026-06-08', selectedTime = ''
   $('#bookingForm').onsubmit = async e => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    const result = await api('/api/bookings', { method: 'POST', body: {
+    const bookingUrl = isPublicBookingPage ? `/api/public/${state.user.slug}/bookings` : '/api/bookings';
+    const result = await api(bookingUrl, { method: 'POST', body: {
       eventTypeId: ev.id,
       date: selectedDate,
       time: selectedTime,
@@ -556,8 +564,8 @@ function bind() {
   document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => go(b.dataset.nav));
   document.querySelectorAll('[data-action="google-login"]').forEach(b => b.onclick = startGoogleLogin);
   document.querySelectorAll('[data-action="connect-calendar"]').forEach(b => b.onclick = startGoogleCalendarConnect);
-  document.querySelectorAll('[data-action="copy-link"]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`${location.origin}/#guest`); toast('Booking link copied'); });
-  document.querySelectorAll('[data-copy-event]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`${location.origin}/#guest`); toast('Event link copied'); });
+  document.querySelectorAll('[data-action="copy-link"]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`${location.origin}/${state.user.slug}`); toast('Booking link copied'); });
+  document.querySelectorAll('[data-copy-event]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`${location.origin}/${state.user.slug}`); toast('Event link copied'); });
   document.querySelectorAll('[data-new-event]').forEach(b => b.onclick = () => openEventModal());
   document.querySelectorAll('[data-edit-event]').forEach(b => b.onclick = () => openEventModal(b.dataset.editEvent));
   document.querySelectorAll('[data-toggle-event]').forEach(b => b.onclick = async () => { const ev = state.eventTypes.find(e => e.id === b.dataset.toggleEvent); state = await api(`/api/event-types/${ev.id}`, { method: 'PATCH', body: { active: !ev.active } }); toast('Event updated'); render(); });
@@ -617,5 +625,5 @@ window.addEventListener('hashchange', () => {
   render();
 });
 
-state = await api('/api/state');
+state = await api(isPublicBookingPage ? `/api/public/${publicSlug}/state` : '/api/state');
 render();
