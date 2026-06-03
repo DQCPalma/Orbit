@@ -33,6 +33,8 @@ const databaseProvider = process.env.DATABASE_PROVIDER || 'json';
 const supabaseUrl = (process.env.SUPABASE_URL || '').replace(/\/rest\/v1\/?$/, '').replace(/\/$/, '');
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const sessionSecret = process.env.ORBIT_SESSION_SECRET || googleClientSecret || supabaseServiceRoleKey || 'orbit-local-dev-secret';
+const resendApiKey = process.env.RESEND_API_KEY || '';
+const emailFrom = process.env.EMAIL_FROM || 'Orbit <onboarding@resend.dev>';
 const oauthStateStore = new Map();
 
 const seed = {
@@ -90,7 +92,16 @@ async function readDb(options = {}) {
 
 async function writeDb(db) {
   if (databaseProvider === 'supabase') return writeSupabaseDb(db);
-  await writeFile(dbPath, JSON.stringify(db, null, 2));
+  const serialized = JSON.stringify(db, null, 2);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      await writeFile(dbPath, serialized);
+      break;
+    } catch (error) {
+      if (error.code !== 'EBUSY' || attempt === 3) throw error;
+      await new Promise(resolve => setTimeout(resolve, 120 * (attempt + 1)));
+    }
+  }
   return db;
 }
 
@@ -798,6 +809,112 @@ function dayMinutesFromDateTime(value) {
   return d.getHours() * 60 + d.getMinutes();
 }
 
+function formatBookingDateTime(booking, db) {
+  const timeZone = db.availability.timezone || db.user.timezone || 'Europe/Lisbon';
+  const date = new Date(`${booking.date}T${booking.time}:00`);
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone
+  }).format(date);
+}
+
+function escapeEmailHtml(value = '') {
+  return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c]));
+}
+
+function emailLayout(title, body) {
+  return `
+    <div style="font-family:Inter,Arial,sans-serif;background:#0b0d0e;color:#f7f8f8;padding:32px">
+      <div style="max-width:620px;margin:0 auto;background:#111315;border:1px solid #25282b;border-radius:16px;padding:28px">
+        <div style="font-size:18px;font-weight:700;color:#c5f53c;margin-bottom:24px">Orbit</div>
+        <h1 style="font-size:24px;line-height:1.2;margin:0 0 16px">${escapeEmailHtml(title)}</h1>
+        <div style="font-size:15px;line-height:1.65;color:#d7dbdf">${body}</div>
+      </div>
+    </div>`;
+}
+
+async function sendEmail({ to, subject, html }) {
+  if (!resendApiKey || !to) return { skipped: true };
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ from: emailFrom, to, subject, html })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.message || data?.error || `Resend failed with ${res.status}`);
+    return data;
+  } catch (error) {
+    console.error('Email send failed:', error.message);
+    return { error: error.message };
+  }
+}
+
+async function sendBookingEmails(db, booking, ev) {
+  const when = formatBookingDateTime(booking, db);
+  const eventName = escapeEmailHtml(ev.name);
+  const hostName = escapeEmailHtml(db.user.name);
+  const inviteeName = escapeEmailHtml(booking.inviteeName);
+  const method = escapeEmailHtml(booking.meetingMethod);
+  await Promise.all([
+    sendEmail({
+      to: booking.inviteeEmail,
+      subject: `Confirmed: ${ev.name} with ${db.user.name}`,
+      html: emailLayout('Booking confirmed', `
+        <p>Hi ${inviteeName},</p>
+        <p>Your ${eventName} with ${hostName} is confirmed for <strong>${escapeEmailHtml(when)}</strong>.</p>
+        <p>Meeting method: <strong>${method}</strong></p>
+        ${booking.googleMeetLink ? `<p>Google Meet: <a href="${escapeEmailHtml(booking.googleMeetLink)}" style="color:#c5f53c">${escapeEmailHtml(booking.googleMeetLink)}</a></p>` : ''}
+      `)
+    }),
+    sendEmail({
+      to: db.user.email,
+      subject: `New booking: ${ev.name} with ${booking.inviteeName}`,
+      html: emailLayout('New booking received', `
+        <p>${inviteeName} booked ${eventName} for <strong>${escapeEmailHtml(when)}</strong>.</p>
+        <p>Email: ${escapeEmailHtml(booking.inviteeEmail)}</p>
+        <p>Meeting method: <strong>${method}</strong></p>
+      `)
+    })
+  ]);
+}
+
+async function sendBookingUpdateEmails(db, booking, ev, action) {
+  const when = formatBookingDateTime(booking, db);
+  const actionText = action === 'cancel' ? 'canceled' : 'rescheduled';
+  const title = action === 'cancel' ? 'Booking canceled' : 'Booking rescheduled';
+  const subject = action === 'cancel'
+    ? `Canceled: ${ev.name} with ${db.user.name}`
+    : `Rescheduled: ${ev.name} with ${db.user.name}`;
+  await Promise.all([
+    sendEmail({
+      to: booking.inviteeEmail,
+      subject,
+      html: emailLayout(title, `
+        <p>Hi ${escapeEmailHtml(booking.inviteeName)},</p>
+        <p>Your ${escapeEmailHtml(ev.name)} with ${escapeEmailHtml(db.user.name)} was ${actionText}.</p>
+        ${action === 'reschedule' ? `<p>New time: <strong>${escapeEmailHtml(when)}</strong></p>` : ''}
+      `)
+    }),
+    sendEmail({
+      to: db.user.email,
+      subject: `${title}: ${ev.name}`,
+      html: emailLayout(title, `
+        <p>The booking with ${escapeEmailHtml(booking.inviteeName)} was ${actionText}.</p>
+        ${action === 'reschedule' ? `<p>New time: <strong>${escapeEmailHtml(when)}</strong></p>` : ''}
+      `)
+    })
+  ]);
+}
+
 async function refreshGoogleAccessToken(db, kind = 'calendar') {
   ensureOAuthStore(db);
   const stored = db.googleTokens?.[kind];
@@ -952,7 +1069,9 @@ async function createBooking(db, input) {
     booking.calendarSyncError = error.message;
   }
   db.bookings.push(booking);
-  return { booking, state: publicState(await writeDb(db)) };
+  const savedState = await writeDb(db);
+  await sendBookingEmails(savedState, booking, ev);
+  return { booking, state: publicState(savedState) };
 }
 
 function publicState(db) {
@@ -1284,15 +1403,23 @@ async function api(req, res, url) {
     const input = await body(req);
     const booking = db.bookings.find(b => b.id === id);
     if (!booking) return send(res, 404, { error: 'Booking not found' });
-    if (input.action === 'cancel') booking.status = 'canceled';
+    const ev = db.eventTypes.find(e => e.id === booking.eventTypeId) || {};
+    let emailAction = '';
+    if (input.action === 'cancel') {
+      booking.status = 'canceled';
+      emailAction = 'cancel';
+    }
     if (input.action === 'reschedule') {
       if (!(await availableSlots(db, booking.eventTypeId, input.date)).includes(input.time)) return send(res, 409, { error: 'That time is no longer available' });
       booking.date = input.date;
       booking.time = input.time;
       booking.status = 'upcoming';
       booking.calendarSyncStatus = booking.googleCalendarEventId ? 'needs-update' : booking.calendarSyncStatus;
+      emailAction = 'reschedule';
     }
-    return send(res, 200, publicState(await writeDb(db)));
+    const savedState = await writeDb(db);
+    if (emailAction) await sendBookingUpdateEmails(savedState, booking, ev, emailAction);
+    return send(res, 200, publicState(savedState));
   }
 
   send(res, 404, { error: 'Not found' });
