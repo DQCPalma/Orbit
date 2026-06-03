@@ -913,7 +913,7 @@ async function statik(req, res, url) {
   }
 }
 
-const server = createServer(async (req, res) => {
+export async function handler(req, res) {
   try {
     const url = new URL(req.url, `http://${req.headers.host}`);
     if (url.pathname.startsWith('/api/')) return api(req, res, url);
@@ -921,14 +921,18 @@ const server = createServer(async (req, res) => {
   } catch (error) {
     send(res, 500, { error: error.message });
   }
-});
+}
 
-server.on('error', error => {
-  if (error.code === 'EADDRINUSE') {
-    console.log(`Orbit server already running at http://localhost:${port}`);
-    return;
-  }
-  throw error;
-});
+if (!process.env.VERCEL) {
+  const server = createServer(handler);
 
-server.listen(port, () => console.log(`Orbit running at http://localhost:${port}`));
+  server.on('error', error => {
+    if (error.code === 'EADDRINUSE') {
+      console.log(`Orbit server already running at http://localhost:${port}`);
+      return;
+    }
+    throw error;
+  });
+
+  server.listen(port, () => console.log(`Orbit running at http://localhost:${port}`));
+}
