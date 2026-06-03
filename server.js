@@ -1,0 +1,934 @@
+import { createServer } from 'node:http';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const publicDir = path.join(__dirname, 'public');
+const dataDir = path.join(__dirname, 'data');
+const dbPath = path.join(dataDir, 'db.json');
+
+function loadDotEnv() {
+  const envPath = path.join(__dirname, '.env');
+  if (!existsSync(envPath)) return;
+  for (const line of readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) continue;
+    const [key, ...valueParts] = trimmed.split('=');
+    process.env[key.trim()] ||= valueParts.join('=').trim().replace(/^["']|["']$/g, '');
+  }
+}
+
+loadDotEnv();
+
+const port = Number(process.env.PORT || 4173);
+const googleClientId = process.env.GOOGLE_CLIENT_ID || '912542276422-6rae315162q9jv937brood4q8b4bl9nq.apps.googleusercontent.com';
+const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
+const googleAuthRedirectUri = process.env.GOOGLE_AUTH_REDIRECT_URI || `http://127.0.0.1:${port}/api/auth/google/callback`;
+const googleCalendarRedirectUri = process.env.GOOGLE_CALENDAR_REDIRECT_URI || `http://127.0.0.1:${port}/api/integrations/google-calendar/callback`;
+const googleOAuthMode = process.env.GOOGLE_OAUTH_MODE || 'real';
+const databaseProvider = process.env.DATABASE_PROVIDER || 'json';
+const supabaseUrl = (process.env.SUPABASE_URL || '').replace(/\/rest\/v1\/?$/, '').replace(/\/$/, '');
+const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const oauthStateStore = new Map();
+
+const seed = {
+  user: {
+    id: 'usr_daniel',
+    name: 'Daniel Carter',
+    email: 'daniel@orbit.local',
+    title: 'Product Consultant',
+    slug: 'daniel',
+    timezone: 'Europe/Lisbon',
+    googleLoggedIn: false,
+    googleCalendarConnected: false
+  },
+  eventTypes: [
+    { id: 'discovery', name: 'Discovery Call', slug: 'discovery', duration: 30, price: 0, active: true, location: 'Google Meet', color: '#c5f53c', description: 'A quick intro to understand your needs and see if we are a good fit.', questions: ['What should we cover?'] },
+    { id: 'strategy', name: 'Strategy Session', slug: 'strategy', duration: 60, price: 150, active: true, location: 'Zoom', color: '#7dd3fc', description: 'A focused session to align on your goals and create a winning plan.', questions: ['What would you like to focus on?', 'Anything else we should know?'] },
+    { id: 'implementation', name: 'Implementation Call', slug: 'implementation', duration: 90, price: 250, active: true, location: 'Microsoft Teams', color: '#f0abfc', description: 'Hands-on working session to get your project shipped.', questions: ['What are we implementing?'] }
+  ],
+  availability: {
+    timezone: 'Europe/Lisbon',
+    rules: { bufferBefore: 10, bufferAfter: 5, minimumNoticeHours: 24 },
+    weekly: [
+      { day: 0, enabled: false, ranges: [] },
+      { day: 1, enabled: true, ranges: [['09:00', '17:00']] },
+      { day: 2, enabled: true, ranges: [['09:00', '12:00'], ['13:00', '17:00']] },
+      { day: 3, enabled: true, ranges: [['09:00', '17:00']] },
+      { day: 4, enabled: true, ranges: [['10:00', '18:00']] },
+      { day: 5, enabled: true, ranges: [['09:00', '15:00']] },
+      { day: 6, enabled: false, ranges: [] }
+    ]
+  },
+  integrations: [
+    { id: 'google-calendar', name: 'Google Calendar', category: 'Calendar', connected: false, description: 'Two-way sync to avoid double bookings.' },
+    { id: 'zoom', name: 'Zoom', category: 'Video', connected: true, description: 'Auto-generate Zoom links.' },
+    { id: 'google-meet', name: 'Google Meet', category: 'Video', connected: true, description: 'Add Meet links to bookings.' },
+    { id: 'teams', name: 'Microsoft Teams', category: 'Video', connected: true, description: 'Create Teams meetings automatically.' },
+    { id: 'stripe', name: 'Stripe', category: 'Payments', connected: true, description: 'Collect deposits and paid appointments.' }
+  ],
+  bookings: [
+    { id: 'bk_seed_1', eventTypeId: 'strategy', date: '2026-06-04', time: '10:00', inviteeName: 'Sarah Johnson', inviteeEmail: 'sarah@northwind.co', meetingMethod: 'Google Meet', status: 'upcoming', paymentStatus: 'paid', answers: { focus: 'Launch plan' }, createdAt: '2026-06-01T09:00:00.000Z' },
+    { id: 'bk_seed_2', eventTypeId: 'discovery', date: '2026-06-05', time: '14:30', inviteeName: 'Marcus Lee', inviteeEmail: 'marcus@brightlabs.io', meetingMethod: 'Zoom', status: 'upcoming', paymentStatus: 'free', answers: { focus: 'Intro call' }, createdAt: '2026-06-01T10:00:00.000Z' }
+  ]
+};
+
+async function ensureDb() {
+  await mkdir(dataDir, { recursive: true });
+  if (!existsSync(dbPath)) await writeFile(dbPath, JSON.stringify(seed, null, 2));
+}
+
+async function readDb() {
+  if (databaseProvider === 'supabase') return readSupabaseDb();
+  await ensureDb();
+  return JSON.parse(await readFile(dbPath, 'utf8'));
+}
+
+async function writeDb(db) {
+  if (databaseProvider === 'supabase') return writeSupabaseDb(db);
+  await writeFile(dbPath, JSON.stringify(db, null, 2));
+  return db;
+}
+
+function supabaseHeaders(extra = {}) {
+  if (!supabaseUrl || !supabaseServiceRoleKey) throw new Error('Supabase is not configured.');
+  return {
+    apikey: supabaseServiceRoleKey,
+    Authorization: `Bearer ${supabaseServiceRoleKey}`,
+    'Content-Type': 'application/json',
+    ...extra
+  };
+}
+
+async function supabaseRequest(table, { method = 'GET', query = '', body: payload, headers = {} } = {}) {
+  const res = await fetch(`${supabaseUrl}/rest/v1/${table}${query}`, {
+    method,
+    headers: supabaseHeaders(method === 'POST' || method === 'PATCH' ? { Prefer: 'return=representation', ...headers } : headers),
+    body: payload === undefined ? undefined : JSON.stringify(payload)
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) throw new Error(data?.message || data?.error || `Supabase ${table} request failed with ${res.status}`);
+  return data;
+}
+
+function isUuid(value) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ''));
+}
+
+function cents(price) {
+  return Math.round(Number(price || 0) * 100);
+}
+
+async function resetSupabaseSeed() {
+  await supabaseRequest('payments', { method: 'DELETE', query: '?id=not.is.null' }).catch(() => null);
+  await supabaseRequest('bookings', { method: 'DELETE', query: '?id=not.is.null' }).catch(() => null);
+  await supabaseRequest('google_calendar_connections', { method: 'DELETE', query: '?id=not.is.null' }).catch(() => null);
+  await supabaseRequest('integrations', { method: 'DELETE', query: '?id=not.is.null' }).catch(() => null);
+  await supabaseRequest('availability_rules', { method: 'DELETE', query: '?id=not.is.null' }).catch(() => null);
+  await supabaseRequest('event_types', { method: 'DELETE', query: '?id=not.is.null' }).catch(() => null);
+  await supabaseRequest('customers', { method: 'DELETE', query: '?id=not.is.null' }).catch(() => null);
+  await supabaseRequest('orbit_users', { method: 'DELETE', query: '?id=not.is.null' }).catch(() => null);
+  return seedSupabase();
+}
+
+async function seedSupabase() {
+  const [user] = await supabaseRequest('orbit_users', {
+    method: 'POST',
+    query: '?select=*',
+    body: {
+      email: seed.user.email,
+      name: seed.user.name,
+      title: seed.user.title,
+      slug: seed.user.slug,
+      timezone: seed.user.timezone,
+      google_logged_in: seed.user.googleLoggedIn,
+      google_calendar_connected: seed.user.googleCalendarConnected
+    }
+  });
+
+  const eventRows = await supabaseRequest('event_types', {
+    method: 'POST',
+    query: '?select=*',
+    body: seed.eventTypes.map(e => ({
+      owner_user_id: user.id,
+      name: e.name,
+      slug: e.slug,
+      duration_minutes: e.duration,
+      price_cents: cents(e.price),
+      active: e.active,
+      location: e.location,
+      color: e.color,
+      description: e.description,
+      questions: e.questions || []
+    }))
+  });
+  const eventIdBySeedId = Object.fromEntries(seed.eventTypes.map((e, i) => [e.id, eventRows[i].id]));
+
+  await supabaseRequest('availability_rules', {
+    method: 'POST',
+    body: {
+      owner_user_id: user.id,
+      timezone: seed.availability.timezone,
+      buffer_before_minutes: seed.availability.rules.bufferBefore,
+      buffer_after_minutes: seed.availability.rules.bufferAfter,
+      minimum_notice_hours: seed.availability.rules.minimumNoticeHours,
+      weekly: seed.availability.weekly
+    }
+  });
+
+  await supabaseRequest('integrations', {
+    method: 'POST',
+    body: seed.integrations.map(i => ({
+      owner_user_id: user.id,
+      provider: i.id,
+      name: i.name,
+      category: i.category,
+      connected: i.connected,
+      description: i.description
+    }))
+  });
+
+  const customerRows = [];
+  for (const booking of seed.bookings) {
+    const existing = customerRows.find(c => c.email === booking.inviteeEmail);
+    if (existing) continue;
+    const [customer] = await supabaseRequest('customers', {
+      method: 'POST',
+      query: '?select=*',
+      body: { owner_user_id: user.id, name: booking.inviteeName, email: booking.inviteeEmail }
+    });
+    customerRows.push(customer);
+  }
+
+  await supabaseRequest('bookings', {
+    method: 'POST',
+    body: seed.bookings.map(b => ({
+      owner_user_id: user.id,
+      customer_id: customerRows.find(c => c.email === b.inviteeEmail)?.id,
+      event_type_id: eventIdBySeedId[b.eventTypeId],
+      booking_date: b.date,
+      booking_time: b.time,
+      invitee_name: b.inviteeName,
+      invitee_email: b.inviteeEmail,
+      meeting_method: b.meetingMethod,
+      status: b.status,
+      payment_status: b.paymentStatus,
+      answers: b.answers || {}
+    }))
+  });
+
+  return readSupabaseDb();
+}
+
+async function ensureSupabaseSeed() {
+  const users = await supabaseRequest('orbit_users', { query: '?select=*&limit=1' });
+  if (!users.length) {
+    await seedSupabase();
+    return;
+  }
+  const [eventTypes, availabilityRows, integrations] = await Promise.all([
+    supabaseRequest('event_types', { query: '?select=id&limit=1' }),
+    supabaseRequest('availability_rules', { query: '?select=id&limit=1' }),
+    supabaseRequest('integrations', { query: '?select=id&limit=1' })
+  ]);
+  if (!eventTypes.length || !availabilityRows.length || !integrations.length) {
+    await resetSupabaseSeed();
+  }
+}
+
+async function readSupabaseDb() {
+  await ensureSupabaseSeed();
+  const [users, eventTypes, availabilityRows, integrations, bookings, calendarConnections] = await Promise.all([
+    supabaseRequest('orbit_users', { query: '?select=*&limit=1' }),
+    supabaseRequest('event_types', { query: '?select=*&order=created_at.asc' }),
+    supabaseRequest('availability_rules', { query: '?select=*&limit=1' }),
+    supabaseRequest('integrations', { query: '?select=*&order=created_at.asc' }),
+    supabaseRequest('bookings', { query: '?select=*&order=created_at.asc' }),
+    supabaseRequest('google_calendar_connections', { query: '?select=*&limit=1' })
+  ]);
+  const userRow = users[0];
+  const availability = availabilityRows[0] || {};
+  const calendar = calendarConnections[0];
+  return {
+    user: {
+      id: userRow.id,
+      name: userRow.name,
+      email: userRow.email,
+      title: userRow.title,
+      slug: userRow.slug,
+      timezone: userRow.timezone,
+      picture: userRow.picture_url,
+      googleLoggedIn: userRow.google_logged_in,
+      googleCalendarConnected: userRow.google_calendar_connected
+    },
+    eventTypes: eventTypes.map(e => ({
+      id: e.id,
+      name: e.name,
+      slug: e.slug,
+      duration: e.duration_minutes,
+      price: Number(e.price_cents || 0) / 100,
+      active: e.active,
+      location: e.location,
+      color: e.color,
+      description: e.description,
+      questions: e.questions || []
+    })),
+    availability: {
+      timezone: availability.timezone || seed.availability.timezone,
+      rules: {
+        bufferBefore: availability.buffer_before_minutes ?? seed.availability.rules.bufferBefore,
+        bufferAfter: availability.buffer_after_minutes ?? seed.availability.rules.bufferAfter,
+        minimumNoticeHours: availability.minimum_notice_hours ?? seed.availability.rules.minimumNoticeHours
+      },
+      weekly: availability.weekly || seed.availability.weekly
+    },
+    integrations: integrations.map(i => ({
+      id: i.provider,
+      name: i.name,
+      category: i.category,
+      connected: i.connected,
+      description: i.description
+    })),
+    bookings: bookings.map(b => ({
+      id: b.id,
+      eventTypeId: b.event_type_id,
+      date: b.booking_date,
+      time: String(b.booking_time).slice(0, 5),
+      inviteeName: b.invitee_name,
+      inviteeEmail: b.invitee_email,
+      meetingMethod: b.meeting_method,
+      status: b.status,
+      paymentStatus: b.payment_status,
+      answers: b.answers || {},
+      googleCalendarEventId: b.google_calendar_event_id,
+      googleCalendarHtmlLink: b.google_calendar_html_link,
+      googleMeetLink: b.google_meet_link,
+      calendarSyncStatus: b.calendar_sync_status,
+      calendarSyncError: b.calendar_sync_error,
+      createdAt: b.created_at
+    })),
+    googleTokens: calendar ? {
+      calendar: {
+        accessToken: calendar.access_token,
+        refreshToken: calendar.refresh_token,
+        expiresAt: calendar.expires_at,
+        scope: calendar.scope,
+        email: calendar.google_email
+      }
+    } : {},
+    oauthStates: Object.fromEntries(oauthStateStore)
+  };
+}
+
+async function writeSupabaseDb(db) {
+  if (!isUuid(db.user?.id)) return resetSupabaseSeed();
+  await supabaseRequest('orbit_users', {
+    method: 'PATCH',
+    query: `?id=eq.${db.user.id}`,
+    body: {
+      email: db.user.email,
+      name: db.user.name,
+      title: db.user.title,
+      slug: db.user.slug,
+      timezone: db.user.timezone,
+      picture_url: db.user.picture,
+      google_logged_in: db.user.googleLoggedIn,
+      google_calendar_connected: db.user.googleCalendarConnected,
+      updated_at: new Date().toISOString()
+    }
+  });
+
+  for (const e of db.eventTypes) {
+    const row = {
+      owner_user_id: db.user.id,
+      name: e.name,
+      slug: e.slug,
+      duration_minutes: e.duration,
+      price_cents: cents(e.price),
+      active: e.active,
+      location: e.location,
+      color: e.color,
+      description: e.description,
+      questions: e.questions || [],
+      updated_at: new Date().toISOString()
+    };
+    if (isUuid(e.id)) {
+      const existing = await supabaseRequest('event_types', { query: `?id=eq.${e.id}&select=id&limit=1` });
+      if (existing.length) await supabaseRequest('event_types', { method: 'PATCH', query: `?id=eq.${e.id}`, body: row });
+      else await supabaseRequest('event_types', { method: 'POST', body: { id: e.id, ...row } });
+    } else {
+      const [inserted] = await supabaseRequest('event_types', { method: 'POST', query: '?select=*', body: row });
+      e.id = inserted.id;
+    }
+  }
+
+  await supabaseRequest('availability_rules', {
+    method: 'PATCH',
+    query: `?owner_user_id=eq.${db.user.id}`,
+    body: {
+      timezone: db.availability.timezone,
+      buffer_before_minutes: db.availability.rules.bufferBefore,
+      buffer_after_minutes: db.availability.rules.bufferAfter,
+      minimum_notice_hours: db.availability.rules.minimumNoticeHours,
+      weekly: db.availability.weekly,
+      updated_at: new Date().toISOString()
+    }
+  });
+
+  for (const i of db.integrations) {
+    const existing = await supabaseRequest('integrations', { query: `?owner_user_id=eq.${db.user.id}&provider=eq.${encodeURIComponent(i.id)}&select=id&limit=1` });
+    const body = { owner_user_id: db.user.id, provider: i.id, connected: i.connected, name: i.name, category: i.category, description: i.description, updated_at: new Date().toISOString() };
+    if (existing.length) await supabaseRequest('integrations', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body });
+    else await supabaseRequest('integrations', { method: 'POST', body });
+  }
+
+  if (db.googleTokens?.calendar) {
+    const existing = await supabaseRequest('google_calendar_connections', { query: `?owner_user_id=eq.${db.user.id}&select=id&limit=1` });
+    const body = {
+      owner_user_id: db.user.id,
+      google_email: db.googleTokens.calendar.email,
+      access_token: db.googleTokens.calendar.accessToken,
+      refresh_token: db.googleTokens.calendar.refreshToken,
+      expires_at: db.googleTokens.calendar.expiresAt,
+      scope: db.googleTokens.calendar.scope,
+      updated_at: new Date().toISOString()
+    };
+    if (existing.length) await supabaseRequest('google_calendar_connections', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body });
+    else await supabaseRequest('google_calendar_connections', { method: 'POST', body });
+  }
+
+  for (const b of db.bookings) {
+    let customer = (await supabaseRequest('customers', { query: `?owner_user_id=eq.${db.user.id}&email=eq.${encodeURIComponent(b.inviteeEmail)}&select=id&limit=1` }))[0];
+    if (!customer) {
+      [customer] = await supabaseRequest('customers', {
+        method: 'POST',
+        query: '?select=*',
+        body: { owner_user_id: db.user.id, name: b.inviteeName, email: b.inviteeEmail }
+      });
+    }
+    const row = {
+      owner_user_id: db.user.id,
+      customer_id: customer.id,
+      event_type_id: b.eventTypeId,
+      booking_date: b.date,
+      booking_time: b.time,
+      invitee_name: b.inviteeName,
+      invitee_email: b.inviteeEmail,
+      meeting_method: b.meetingMethod,
+      status: b.status,
+      payment_status: b.paymentStatus,
+      answers: b.answers || {},
+      google_calendar_event_id: b.googleCalendarEventId,
+      google_calendar_html_link: b.googleCalendarHtmlLink,
+      google_meet_link: b.googleMeetLink,
+      calendar_sync_status: b.calendarSyncStatus,
+      calendar_sync_error: b.calendarSyncError,
+      updated_at: new Date().toISOString()
+    };
+    if (isUuid(b.id)) {
+      const existing = await supabaseRequest('bookings', { query: `?id=eq.${b.id}&select=id&limit=1` });
+      if (existing.length) await supabaseRequest('bookings', { method: 'PATCH', query: `?id=eq.${b.id}`, body: row });
+      else await supabaseRequest('bookings', { method: 'POST', body: { id: b.id, ...row } });
+    }
+    else {
+      const [inserted] = await supabaseRequest('bookings', { method: 'POST', query: '?select=*', body: row });
+      b.id = inserted.id;
+    }
+  }
+  return readSupabaseDb();
+}
+
+function send(res, status, body, type = 'application/json') {
+  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+  res.end(type === 'application/json' ? JSON.stringify(body) : body);
+}
+
+function redirect(res, location) {
+  res.writeHead(302, { Location: location });
+  res.end();
+}
+
+function appRedirect(hash, params = {}) {
+  const qs = new URLSearchParams(params);
+  return `/${hash ? `#${hash}` : ''}${qs.size ? `?${qs}` : ''}`;
+}
+
+async function body(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const raw = Buffer.concat(chunks).toString('utf8');
+  return raw ? JSON.parse(raw) : {};
+}
+
+function minutes(t) {
+  const [h, m] = t.split(':').map(Number);
+  return h * 60 + m;
+}
+
+function hhmm(total) {
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function addDays(iso, days) {
+  const d = new Date(`${iso}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function addMinutesToTime(time, mins) {
+  return hhmm(minutes(time) + mins);
+}
+
+function dayMinutesFromDateTime(value) {
+  const d = new Date(value);
+  return d.getHours() * 60 + d.getMinutes();
+}
+
+async function refreshGoogleAccessToken(db, kind = 'calendar') {
+  ensureOAuthStore(db);
+  const stored = db.googleTokens?.[kind];
+  if (!stored?.accessToken) return null;
+  if (stored.expiresAt && stored.expiresAt > Date.now() + 60_000) return stored.accessToken;
+  if (!stored.refreshToken) return stored.accessToken;
+
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: googleClientId,
+      client_secret: googleClientSecret,
+      refresh_token: stored.refreshToken,
+      grant_type: 'refresh_token'
+    })
+  });
+  const tokens = await tokenRes.json();
+  if (!tokenRes.ok) throw new Error(tokens.error_description || tokens.error || 'Google token refresh failed.');
+
+  stored.accessToken = tokens.access_token;
+  stored.expiresAt = Date.now() + Number(tokens.expires_in || 0) * 1000;
+  stored.scope = tokens.scope || stored.scope;
+  return stored.accessToken;
+}
+
+async function googleCalendarRequest(db, pathName, options = {}) {
+  const accessToken = await refreshGoogleAccessToken(db, 'calendar');
+  if (!accessToken) throw new Error('Google Calendar is not connected.');
+  const res = await fetch(`https://www.googleapis.com/calendar/v3${pathName}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+      ...(options.headers || {})
+    }
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error?.message || data.error_description || 'Google Calendar request failed.');
+  return data;
+}
+
+async function googleBusyIntervals(db, date) {
+  if (!db.user.googleCalendarConnected || !db.googleTokens?.calendar?.accessToken) return [];
+  try {
+    const data = await googleCalendarRequest(db, '/freeBusy', {
+      method: 'POST',
+      body: JSON.stringify({
+        timeMin: `${date}T00:00:00Z`,
+        timeMax: `${addDays(date, 1)}T00:00:00Z`,
+        items: [{ id: 'primary' }]
+      })
+    });
+    return (data.calendars?.primary?.busy || []).map(b => [dayMinutesFromDateTime(b.start), dayMinutesFromDateTime(b.end)]);
+  } catch (error) {
+    db.calendarSyncError = error.message;
+    return [];
+  }
+}
+
+async function createGoogleCalendarEvent(db, booking, ev) {
+  if (!db.user.googleCalendarConnected || !db.googleTokens?.calendar?.accessToken) return null;
+  const timeZone = db.availability.timezone || db.user.timezone || 'Europe/Lisbon';
+  const startDateTime = `${booking.date}T${booking.time}:00`;
+  const endDateTime = `${booking.date}T${addMinutesToTime(booking.time, ev.duration)}:00`;
+  const event = {
+    summary: `${ev.name} with ${booking.inviteeName}`,
+    description: [
+      ev.description,
+      '',
+      `Invitee: ${booking.inviteeName} <${booking.inviteeEmail}>`,
+      booking.answers?.focus ? `Focus: ${booking.answers.focus}` : '',
+      booking.answers?.notes ? `Notes: ${booking.answers.notes}` : ''
+    ].filter(Boolean).join('\n'),
+    start: { dateTime: startDateTime, timeZone },
+    end: { dateTime: endDateTime, timeZone },
+    attendees: [{ email: booking.inviteeEmail, displayName: booking.inviteeName }],
+    reminders: { useDefault: true }
+  };
+  if (booking.meetingMethod === 'Google Meet') {
+    event.conferenceData = {
+      createRequest: {
+        requestId: booking.id,
+        conferenceSolutionKey: { type: 'hangoutsMeet' }
+      }
+    };
+  } else {
+    event.location = booking.meetingMethod;
+  }
+  return googleCalendarRequest(db, '/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all', {
+    method: 'POST',
+    body: JSON.stringify(event)
+  });
+}
+
+async function availableSlots(db, eventTypeId, date) {
+  const ev = db.eventTypes.find(e => e.id === eventTypeId && e.active);
+  if (!ev) return [];
+  const day = new Date(`${date}T00:00:00`).getDay();
+  const weekly = db.availability.weekly.find(w => w.day === day);
+  if (!weekly?.enabled) return [];
+  const localOccupied = db.bookings
+    .filter(b => b.date === date && b.status === 'upcoming')
+    .map(b => {
+      const other = db.eventTypes.find(e => e.id === b.eventTypeId);
+      return [minutes(b.time) - db.availability.rules.bufferBefore, minutes(b.time) + (other?.duration || 30) + db.availability.rules.bufferAfter];
+    });
+  const googleOccupied = await googleBusyIntervals(db, date);
+  const occupied = [...localOccupied, ...googleOccupied];
+  const slots = [];
+  for (const [start, end] of weekly.ranges) {
+    for (let t = minutes(start); t + ev.duration <= minutes(end); t += 30) {
+      const slotEnd = t + ev.duration;
+      if (!occupied.some(([a, b]) => t < b && slotEnd > a)) slots.push(hhmm(t));
+    }
+  }
+  return slots;
+}
+
+function publicState(db) {
+  return {
+    user: db.user,
+    eventTypes: db.eventTypes,
+    availability: db.availability,
+    integrations: db.integrations,
+    bookings: db.bookings
+  };
+}
+
+function googleAuthUrl({ redirectUri, scope, state }) {
+  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  url.searchParams.set('client_id', googleClientId);
+  url.searchParams.set('redirect_uri', redirectUri);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('scope', scope);
+  url.searchParams.set('access_type', 'offline');
+  url.searchParams.set('prompt', 'consent');
+  url.searchParams.set('state', state);
+  return url.toString();
+}
+
+async function exchangeGoogleCode({ code, redirectUri }) {
+  if (!googleClientSecret) {
+    throw new Error('GOOGLE_CLIENT_SECRET is not configured.');
+  }
+  const body = new URLSearchParams({
+    code,
+    client_id: googleClientId,
+    client_secret: googleClientSecret,
+    redirect_uri: redirectUri,
+    grant_type: 'authorization_code'
+  });
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body
+  });
+  const tokens = await tokenRes.json();
+  if (!tokenRes.ok) throw new Error(tokens.error_description || tokens.error || 'Google token exchange failed.');
+
+  const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: `Bearer ${tokens.access_token}` }
+  });
+  const profile = await userRes.json();
+  if (!userRes.ok) throw new Error(profile.error_description || profile.error || 'Google profile fetch failed.');
+  return { tokens, profile };
+}
+
+function ensureOAuthStore(db) {
+  db.oauthStates ||= {};
+  db.googleTokens ||= {};
+}
+
+async function api(req, res, url) {
+  const db = await readDb();
+  const method = req.method;
+
+  if (method === 'POST' && url.pathname === '/api/dev/reset') {
+    return send(res, 200, publicState(await writeDb(JSON.parse(JSON.stringify(seed)))));
+  }
+
+  if (method === 'GET' && url.pathname === '/api/state') return send(res, 200, publicState(db));
+
+  if (method === 'GET' && url.pathname === '/api/oauth/google/status') {
+    return send(res, 200, {
+      clientIdConfigured: Boolean(googleClientId),
+      clientSecretConfigured: Boolean(googleClientSecret),
+      mode: googleOAuthMode,
+      authRedirectUri: googleAuthRedirectUri,
+      calendarRedirectUri: googleCalendarRedirectUri
+    });
+  }
+
+  if (method === 'GET' && url.pathname === '/api/auth/google') {
+    if (googleOAuthMode === 'mock') {
+      db.user.googleLoggedIn = true;
+      return redirect(res, '/#home');
+    }
+    ensureOAuthStore(db);
+    const stateId = crypto.randomUUID();
+    db.oauthStates[stateId] = { flow: 'login', createdAt: new Date().toISOString() };
+    oauthStateStore.set(stateId, db.oauthStates[stateId]);
+    await writeDb(db);
+    return redirect(res, googleAuthUrl({
+      redirectUri: googleAuthRedirectUri,
+      scope: 'openid email profile',
+      state: stateId
+    }));
+  }
+
+  if (method === 'GET' && url.pathname === '/api/auth/google/callback') {
+    try {
+      ensureOAuthStore(db);
+      const stateId = url.searchParams.get('state');
+      const code = url.searchParams.get('code');
+      if (!stateId || !db.oauthStates[stateId] || db.oauthStates[stateId].flow !== 'login') throw new Error('Invalid OAuth state.');
+      if (!code) throw new Error(url.searchParams.get('error') || 'Missing Google authorization code.');
+      delete db.oauthStates[stateId];
+      oauthStateStore.delete(stateId);
+      const { tokens, profile } = await exchangeGoogleCode({ code, redirectUri: googleAuthRedirectUri });
+      db.user.googleLoggedIn = true;
+      db.user.name = profile.name || db.user.name;
+      db.user.email = profile.email || db.user.email;
+      db.user.picture = profile.picture || db.user.picture;
+      db.googleTokens.login = {
+        accessToken: tokens.access_token,
+        refreshToken: tokens.refresh_token || db.googleTokens.login?.refreshToken,
+        expiresAt: Date.now() + Number(tokens.expires_in || 0) * 1000,
+        scope: tokens.scope,
+        email: profile.email
+      };
+      await writeDb(db);
+      return redirect(res, '/#home');
+    } catch (error) {
+      return send(res, 500, { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/google') {
+    db.user.googleLoggedIn = true;
+    return send(res, 200, publicState(await writeDb(db)));
+  }
+
+  if (method === 'POST' && url.pathname === '/api/integrations/google-calendar/connect') {
+    db.user.googleCalendarConnected = true;
+    const g = db.integrations.find(i => i.id === 'google-calendar');
+    if (g) g.connected = true;
+    return send(res, 200, publicState(await writeDb(db)));
+  }
+
+  if (method === 'GET' && url.pathname === '/api/integrations/google-calendar') {
+    if (googleOAuthMode === 'mock') {
+      db.user.googleLoggedIn = true;
+      db.user.googleCalendarConnected = true;
+      const g = db.integrations.find(i => i.id === 'google-calendar');
+      if (g) g.connected = true;
+      await writeDb(db);
+      return redirect(res, '/#home');
+    }
+    ensureOAuthStore(db);
+    const stateId = crypto.randomUUID();
+    db.oauthStates[stateId] = { flow: 'calendar', createdAt: new Date().toISOString() };
+    oauthStateStore.set(stateId, db.oauthStates[stateId]);
+    await writeDb(db);
+    return redirect(res, googleAuthUrl({
+      redirectUri: googleCalendarRedirectUri,
+      scope: [
+        'openid',
+        'email',
+        'profile',
+        'https://www.googleapis.com/auth/calendar.events',
+        'https://www.googleapis.com/auth/calendar.freebusy'
+      ].join(' '),
+      state: stateId
+    }));
+  }
+
+  if (method === 'GET' && url.pathname === '/api/integrations/google-calendar/callback') {
+    try {
+      ensureOAuthStore(db);
+      const stateId = url.searchParams.get('state');
+      const code = url.searchParams.get('code');
+      if (!stateId || !db.oauthStates[stateId] || db.oauthStates[stateId].flow !== 'calendar') throw new Error('Invalid OAuth state.');
+      if (!code) throw new Error(url.searchParams.get('error') || 'Missing Google authorization code.');
+      delete db.oauthStates[stateId];
+      oauthStateStore.delete(stateId);
+      const { tokens, profile } = await exchangeGoogleCode({ code, redirectUri: googleCalendarRedirectUri });
+      db.user.googleLoggedIn = true;
+      db.user.googleCalendarConnected = true;
+      db.user.name = profile.name || db.user.name;
+      db.user.email = profile.email || db.user.email;
+      db.user.picture = profile.picture || db.user.picture;
+      const g = db.integrations.find(i => i.id === 'google-calendar');
+      if (g) g.connected = true;
+      db.googleTokens.calendar = {
+        accessToken: tokens.access_token,
+        refreshToken: tokens.refresh_token || db.googleTokens.calendar?.refreshToken,
+        expiresAt: Date.now() + Number(tokens.expires_in || 0) * 1000,
+        scope: tokens.scope,
+        email: profile.email
+      };
+      await writeDb(db);
+      return redirect(res, '/#home');
+    } catch (error) {
+      return send(res, 500, { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/integrations/toggle') {
+    const { id } = await body(req);
+    const integration = db.integrations.find(i => i.id === id);
+    if (!integration) return send(res, 404, { error: 'Integration not found' });
+    integration.connected = !integration.connected;
+    return send(res, 200, publicState(await writeDb(db)));
+  }
+
+  if (method === 'POST' && url.pathname === '/api/event-types') {
+    const input = await body(req);
+    if (!input.name || !input.duration) return send(res, 400, { error: 'Name and duration are required' });
+    const id = crypto.randomUUID();
+    db.eventTypes.push({
+      id,
+      name: input.name,
+      slug: input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+      duration: Number(input.duration),
+      price: Number(input.price || 0),
+      active: true,
+      location: input.location || 'Google Meet',
+      color: input.color || '#c5f53c',
+      description: input.description || '',
+      questions: input.questions || []
+    });
+    return send(res, 201, publicState(await writeDb(db)));
+  }
+
+  if (method === 'PATCH' && url.pathname.startsWith('/api/event-types/')) {
+    const id = url.pathname.split('/').pop();
+    const input = await body(req);
+    const ev = db.eventTypes.find(e => e.id === id);
+    if (!ev) return send(res, 404, { error: 'Event type not found' });
+    Object.assign(ev, input);
+    if (input.duration) ev.duration = Number(input.duration);
+    if (input.price !== undefined) ev.price = Number(input.price);
+    return send(res, 200, publicState(await writeDb(db)));
+  }
+
+  if (method === 'PUT' && url.pathname === '/api/availability') {
+    const input = await body(req);
+    db.availability = input;
+    return send(res, 200, publicState(await writeDb(db)));
+  }
+
+  if (method === 'GET' && url.pathname === '/api/slots') {
+    const eventTypeId = url.searchParams.get('eventTypeId');
+    const date = url.searchParams.get('date');
+    return send(res, 200, { slots: await availableSlots(db, eventTypeId, date), calendarSyncError: db.calendarSyncError || null });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/bookings') {
+    const input = await body(req);
+    const ev = db.eventTypes.find(e => e.id === input.eventTypeId && e.active);
+    if (!ev) return send(res, 400, { error: 'Event type is not available' });
+    if (!input.inviteeName || !input.inviteeEmail || !input.date || !input.time) return send(res, 400, { error: 'Missing booking fields' });
+    if (!(await availableSlots(db, input.eventTypeId, input.date)).includes(input.time)) return send(res, 409, { error: 'That time is no longer available' });
+    const booking = {
+      id: crypto.randomUUID(),
+      eventTypeId: input.eventTypeId,
+      date: input.date,
+      time: input.time,
+      inviteeName: input.inviteeName,
+      inviteeEmail: input.inviteeEmail,
+      meetingMethod: input.meetingMethod || ev.location,
+      status: 'upcoming',
+      paymentStatus: ev.price > 0 ? 'paid' : 'free',
+      answers: input.answers || {},
+      createdAt: new Date().toISOString()
+    };
+    try {
+      const googleEvent = await createGoogleCalendarEvent(db, booking, ev);
+      if (googleEvent) {
+        booking.googleCalendarEventId = googleEvent.id;
+        booking.googleCalendarHtmlLink = googleEvent.htmlLink;
+        booking.googleMeetLink = googleEvent.hangoutLink || googleEvent.conferenceData?.entryPoints?.find(p => p.entryPointType === 'video')?.uri;
+        booking.calendarSyncStatus = 'synced';
+      }
+    } catch (error) {
+      booking.calendarSyncStatus = 'failed';
+      booking.calendarSyncError = error.message;
+    }
+    db.bookings.push(booking);
+    return send(res, 201, { booking, state: publicState(await writeDb(db)) });
+  }
+
+  if (method === 'PATCH' && url.pathname.startsWith('/api/bookings/')) {
+    const id = url.pathname.split('/').pop();
+    const input = await body(req);
+    const booking = db.bookings.find(b => b.id === id);
+    if (!booking) return send(res, 404, { error: 'Booking not found' });
+    if (input.action === 'cancel') booking.status = 'canceled';
+    if (input.action === 'reschedule') {
+      if (!(await availableSlots(db, booking.eventTypeId, input.date)).includes(input.time)) return send(res, 409, { error: 'That time is no longer available' });
+      booking.date = input.date;
+      booking.time = input.time;
+      booking.status = 'upcoming';
+      booking.calendarSyncStatus = booking.googleCalendarEventId ? 'needs-update' : booking.calendarSyncStatus;
+    }
+    return send(res, 200, publicState(await writeDb(db)));
+  }
+
+  send(res, 404, { error: 'Not found' });
+}
+
+async function statik(req, res, url) {
+  let file = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+  const target = path.normalize(path.join(publicDir, file));
+  if (!target.startsWith(publicDir)) return send(res, 403, 'Forbidden', 'text/plain');
+  const ext = path.extname(target);
+  const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
+  try {
+    send(res, 200, await readFile(target), types[ext] || 'application/octet-stream');
+  } catch {
+    send(res, 404, 'Not found', 'text/plain');
+  }
+}
+
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    if (url.pathname.startsWith('/api/')) return api(req, res, url);
+    return statik(req, res, url);
+  } catch (error) {
+    send(res, 500, { error: error.message });
+  }
+});
+
+server.on('error', error => {
+  if (error.code === 'EADDRINUSE') {
+    console.log(`Orbit server already running at http://localhost:${port}`);
+    return;
+  }
+  throw error;
+});
+
+server.listen(port, () => console.log(`Orbit running at http://localhost:${port}`));

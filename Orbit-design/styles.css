@@ -1,0 +1,127 @@
+/* ============================================================
+   Orbit — shared design system
+   Dark UI · lime accent · neutral grotesque
+   ============================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap');
+
+:root {
+  /* surfaces — deep near-black */
+  --bg:        #050506;
+  --surface:   #0d0e10;
+  --surface-2: #15161a;
+  --surface-3: #1d1e23;
+  --inset:     #09090b;
+
+  /* borders */
+  --border:     rgba(255,255,255,0.06);
+  --border-2:   rgba(255,255,255,0.11);
+  --border-lime: rgba(197,245,60,0.5);
+
+  /* text */
+  --text:    #f4f4f3;
+  --text-2:  #b3b3b6;
+  --muted:   #76767c;
+  --faint:   #4d4d52;
+
+  /* accent */
+  --lime:      #c5f53c;
+  --lime-soft: rgba(197,245,60,0.14);
+  --lime-dim:  #a9d62f;
+  --on-lime:   #0c1400;
+
+  /* status */
+  --green-dot: #5fdc7e;
+
+  --radius:    16px;
+  --radius-sm: 11px;
+  --radius-lg: 22px;
+
+  --shadow: 0 1px 0 rgba(255,255,255,0.03) inset, 0 18px 40px -24px rgba(0,0,0,0.8);
+
+  --font: 'Onest', system-ui, -apple-system, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button { font-family: inherit; cursor: pointer; }
+input, textarea, select { font-family: inherit; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 20px; border: 2px solid var(--bg); }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ---- shared primitives ---- */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.lime-btn {
+  background: var(--lime);
+  color: var(--on-lime);
+  border: none;
+  border-radius: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: filter .15s ease, transform .05s ease;
+}
+.lime-btn:hover { filter: brightness(1.06); }
+.lime-btn:active { transform: translateY(1px); }
+
+.ghost-btn {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  font-weight: 500;
+  transition: background .15s ease, border-color .15s ease;
+}
+.ghost-btn:hover { background: var(--surface-3); border-color: var(--border-2); }
+
+.dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--green-dot);
+  box-shadow: 0 0 8px 0 rgba(95,220,126,0.6);
+  display: inline-block;
+}
+
+.pill-tag {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 500;
+  padding: 3px 9px; border-radius: 999px;
+  background: var(--lime-soft); color: var(--lime);
+}
+
+/* monogram avatar fallback */
+.mono {
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; font-weight: 600; color: var(--on-lime);
+  background: linear-gradient(140deg, var(--lime), var(--lime-dim));
+  flex: none;
+}
+
+/* striped image placeholder */
+.img-ph {
+  background:
+    repeating-linear-gradient(45deg, rgba(255,255,255,0.035) 0 10px, rgba(255,255,255,0) 10px 20px),
+    var(--surface-2);
+  border: 1px dashed var(--border-2);
+  color: var(--muted);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  display: flex; align-items: center; justify-content: center;
+  letter-spacing: 0.02em;
+}
+
+.scroll-area { overflow-y: auto; }
