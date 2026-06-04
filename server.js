@@ -459,8 +459,8 @@ async function findOrCreateSupabaseGoogleUser(profile, { tokens, calendar = fals
       method: 'PATCH',
       query: `?id=eq.${user.id}&select=*`,
       body: {
-        name: profile.name || user.name,
-        picture_url: profile.picture || user.picture_url,
+        name: user.name || profile.name,
+        picture_url: user.picture_url || profile.picture,
         google_logged_in: true,
         google_calendar_connected: calendar ? true : user.google_calendar_connected,
         updated_at: new Date().toISOString()
@@ -1176,14 +1176,18 @@ async function api(req, res, url) {
     try {
       const input = await body(req);
       if (databaseProvider === 'supabase') {
-        return send(res, 200, publicState(await updateSupabaseProfile(db, input)));
+        const nextDb = await updateSupabaseProfile(db, input);
+        setSession(res, nextDb.user.id);
+        return send(res, 200, publicState(nextDb));
       }
       db.user.name = String(input.name || db.user.name).trim();
       db.user.title = String(input.title || '').trim();
       db.user.slug = slugify(input.slug || db.user.slug, db.user.slug);
       db.user.timezone = String(input.timezone || db.user.timezone || seed.availability.timezone).trim();
       db.availability.timezone = db.user.timezone;
-      return send(res, 200, publicState(await writeDb(db)));
+      const nextDb = await writeDb(db);
+      setSession(res, nextDb.user.id);
+      return send(res, 200, publicState(nextDb));
     } catch (error) {
       return send(res, error.statusCode || 400, { error: error.message });
     }
@@ -1191,7 +1195,9 @@ async function api(req, res, url) {
 
   if (method === 'POST' && url.pathname === '/api/onboarding') {
     try {
-      return send(res, 200, publicState(await saveOnboarding(db, await body(req))));
+      const nextDb = await saveOnboarding(db, await body(req));
+      setSession(res, nextDb.user.id);
+      return send(res, 200, publicState(nextDb));
     } catch (error) {
       return send(res, error.statusCode || 400, { error: error.message });
     }
