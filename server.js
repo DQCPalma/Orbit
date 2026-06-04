@@ -176,6 +176,11 @@ function sessionUserId(req) {
   return unpackCookie(parseCookies(req).orbit_session);
 }
 
+function requestUserId(req) {
+  const headerUserId = req.headers['x-orbit-user-id'];
+  return sessionUserId(req) || (isUuid(headerUserId) ? headerUserId : null);
+}
+
 function setCookie(res, name, value, options = {}) {
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
@@ -298,7 +303,7 @@ async function seedSupabase() {
     }))
   });
 
-  return readSupabaseDb({ userId: db.user.id });
+  return readSupabaseDb({ userId: user.id });
 }
 
 async function uniqueUserSlug(base) {
@@ -319,7 +324,7 @@ async function validateUserSlug(slug, userId) {
     throw error;
   }
   const existing = await supabaseRequest('orbit_users', { query: `?slug=eq.${encodeURIComponent(clean)}&select=id&limit=1` });
-  if (existing.length && existing[0].id !== userId) {
+  if (existing.length && String(existing[0].id) !== String(userId)) {
     const error = new Error('That booking link is already taken.');
     error.statusCode = 409;
     throw error;
@@ -1136,7 +1141,7 @@ function ensureOAuthStore(db) {
 }
 
 async function api(req, res, url) {
-  const db = await readDb({ userId: sessionUserId(req) });
+  const db = await readDb({ userId: requestUserId(req) });
   const method = req.method;
 
   if (method === 'POST' && url.pathname === '/api/dev/reset') {

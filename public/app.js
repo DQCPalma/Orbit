@@ -31,13 +31,18 @@ const I = {
 };
 
 const api = async (url, options = {}) => {
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  const workspaceId = state?.user?.id || localStorage.getItem('orbit_workspace_id');
+  if (!isPublicBookingPage && workspaceId) headers['X-Orbit-User-Id'] = workspaceId;
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
     ...options,
+    headers,
     body: options.body ? JSON.stringify(options.body) : undefined
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Request failed');
+  if (!isPublicBookingPage && data?.user?.id) localStorage.setItem('orbit_workspace_id', data.user.id);
+  if (!isPublicBookingPage && data?.state?.user?.id) localStorage.setItem('orbit_workspace_id', data.state.user.id);
   return data;
 };
 
