@@ -1,9 +1,12 @@
 const $ = (q, el = document) => el.querySelector(q);
 const app = $('#app');
 let state;
-const publicSlug = location.pathname.split('/').filter(Boolean)[0] || '';
+const pathSlug = location.pathname.split('/').filter(Boolean)[0] || '';
+const marketingRoutes = new Set(['', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy']);
+const isMarketingPage = marketingRoutes.has(pathSlug) && !location.hash;
+const publicSlug = marketingRoutes.has(pathSlug) ? '' : pathSlug;
 const isPublicBookingPage = Boolean(publicSlug);
-let page = isPublicBookingPage ? 'guest' : (location.hash.replace('#', '') || 'home');
+let page = isMarketingPage ? (pathSlug || 'landing') : isPublicBookingPage ? 'guest' : (location.hash.replace('#', '') || 'home');
 let modal = '';
 
 const workspaceParam = new URLSearchParams(location.search).get('workspace');
@@ -33,6 +36,7 @@ const I = {
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>',
   link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg>',
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1A2 2 0 1 1 4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1A2 2 0 1 1 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1A2 2 0 1 1 19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.6 1Z"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>',
 };
 
@@ -62,11 +66,53 @@ const platformColor = p => ({ 'Google Meet': '#00897b', Zoom: '#2d8cff', 'Micros
 const platformTag = p => ({ 'Google Meet': 'M', Zoom: 'Z', 'Microsoft Teams': 'T' }[p] || '?');
 const dayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 
+function hexToRgb(hex) {
+  const clean = String(hex || '').replace('#', '');
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return [197, 245, 60];
+  return [0, 2, 4].map(i => parseInt(clean.slice(i, i + 2), 16));
+}
+
+function shadeHex(hex, amount = 0) {
+  const [r, g, b] = hexToRgb(hex).map(v => Math.max(0, Math.min(255, v + amount)));
+  return `#${[r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function applyBranding() {
+  const prefs = state?.settings?.preferences || {};
+  const branding = state?.settings?.branding || {};
+  const accent = /^#[0-9a-f]{6}$/i.test(branding.accentColor || '') ? branding.accentColor : '#c5f53c';
+  const [r, g, b] = hexToRgb(accent);
+  const theme = prefs.theme === 'Light minimal'
+    ? 'light'
+    : prefs.theme === 'System' && window.matchMedia?.('(prefers-color-scheme: light)').matches
+      ? 'light'
+      : 'dark';
+
+  document.body.dataset.theme = theme;
+  document.documentElement.style.setProperty('--lime', accent);
+  document.documentElement.style.setProperty('--lime-soft', `rgba(${r},${g},${b},0.14)`);
+  document.documentElement.style.setProperty('--border-lime', `rgba(${r},${g},${b},0.5)`);
+  document.documentElement.style.setProperty('--lime-dim', shadeHex(accent, -28));
+}
+
 function toast(message) {
   const t = $('#toast');
   t.textContent = message;
   t.hidden = false;
   setTimeout(() => { t.hidden = true; }, 1600);
+}
+
+async function withBusy(button, label, task) {
+  if (!button) return task();
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = label;
+  try {
+    return await task();
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
 }
 
 function go(next) {
@@ -100,6 +146,7 @@ function sidebar() {
     ['integrations', 'Integrations', I.integ],
     ['guest', 'Guest Page', I.ext],
     ['profile', 'Profile', I.edit],
+    ['settings', 'Settings', I.settings],
   ];
   return `
     <nav class="sidebar">
@@ -123,6 +170,7 @@ function sidebar() {
 }
 
 function shell(content) {
+  applyBranding();
   app.innerHTML = isPublicBookingPage
     ? `${content}${modal}`
     : `<div class="app">${sidebar()}<main class="main">${content}</main></div>${modal}`;
@@ -324,9 +372,25 @@ function bookingEmailStatus(b) {
   return '';
 }
 
+function bookingPaymentStatus(b) {
+  if (b.paymentStatus === 'pending_payment') return ' - Payment pending';
+  if (b.paymentStatus === 'payment_setup_failed') return ' - Payment setup failed';
+  if (b.paymentStatus === 'paid') return b.answers?._payment?.provider === 'mock' ? ' - Mock paid' : ' - Paid';
+  if (b.paymentStatus === 'free') return '';
+  return b.paymentStatus ? ` - ${b.paymentStatus}` : '';
+}
+
+function bookingAnswerSummary(b) {
+  const response = (b.answers?.responses || []).find(r => r.answer);
+  if (response) return `<div class="book-answer">${escapeHtml(response.question)}: ${escapeHtml(response.answer)}</div>`;
+  if (b.answers?.focus) return `<div class="book-answer">Focus: ${escapeHtml(b.answers.focus)}</div>`;
+  return '';
+}
+
 function bookingRow(b) {
   const e = eventById(b.eventTypeId);
   const email = bookingEmailStatus(b);
+  const payment = bookingPaymentStatus(b);
   const sync = b.calendarSyncStatus === 'synced' ? ' · Calendar synced' : b.calendarSyncStatus === 'failed' ? ' · Calendar sync failed' : '';
   return `
     <div class="book-row">
@@ -335,13 +399,70 @@ function bookingRow(b) {
       <div class="book-mid">
         <div class="book-type">${e.name} with ${b.inviteeName}</div>
         <div class="book-who">${avatar(b.inviteeName, 22)}<span class="book-name">${b.inviteeName}</span><span class="book-email">${b.inviteeEmail}</span></div>
+        ${bookingAnswerSummary(b)}
         ${b.googleCalendarHtmlLink ? `<div class="book-who"><a class="link-btn" href="${b.googleCalendarHtmlLink}" target="_blank" rel="noreferrer">Open Google Calendar event</a></div>` : ''}
       </div>
-      <span class="book-plat" style="color:${platformColor(b.meetingMethod)}">${I.video}${b.meetingMethod}${sync}${email}</span>
+      <span class="book-plat" style="color:${platformColor(b.meetingMethod)}">${I.video}${b.meetingMethod}${payment}${sync}${email}</span>
       ${b.status === 'upcoming'
         ? `<div class="book-actions"><button class="ghost-btn sm" data-reschedule="${b.id}">Reschedule</button><button class="ghost-btn sm danger" data-cancel="${b.id}">Cancel</button></div>`
         : `<span class="book-status ${b.status}">${b.status === 'past' ? 'Completed' : 'Canceled'}</span>`}
     </div>`;
+}
+
+async function openRescheduleModal(id, selectedDate = '') {
+  const booking = state.bookings.find(b => b.id === id);
+  if (!booking) return toast('Booking not found');
+  const ev = eventById(booking.eventTypeId);
+  const date = selectedDate || booking.date;
+  let slots = [];
+  let errorMessage = '';
+  try {
+    const result = await api(`/api/slots?eventTypeId=${booking.eventTypeId}&date=${date}`);
+    slots = result.slots || [];
+  } catch (error) {
+    errorMessage = error.message;
+  }
+  modal = `
+    <div class="modal-backdrop">
+      <div class="modal reschedule-modal">
+        <h2>Reschedule booking</h2>
+        <p class="muted-p">${escapeHtml(ev.name || 'Meeting')} with ${escapeHtml(booking.inviteeName)} is currently set for ${fmtDate(booking.date)} at ${fmtTime(booking.time)}.</p>
+        <div class="form-stack">
+          <label>New date<input class="form-input" id="rescheduleDate" type="date" value="${date}"></label>
+          <div class="slots-title">Available times</div>
+          <div class="slots reschedule-slots">
+            ${errorMessage ? `<p class="muted-p">${escapeHtml(errorMessage)}</p>` : slots.length ? slots.map(s => `<button type="button" class="slot${s === booking.time ? ' selected' : ''}" data-reschedule-time="${s}">${fmtTime(s)}</button>`).join('') : '<p class="muted-p">No available slots for this day.</p>'}
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn head-btn" data-close-modal>Cancel</button>
+          <button type="button" class="lime-btn head-btn" id="saveReschedule" ${slots.length ? '' : 'disabled'}>Save new time</button>
+        </div>
+      </div>
+    </div>`;
+  render();
+  let selectedTime = slots.includes(booking.time) ? booking.time : '';
+  $('#rescheduleDate').onchange = e => openRescheduleModal(id, e.target.value);
+  document.querySelectorAll('[data-reschedule-time]').forEach(b => b.onclick = () => {
+    selectedTime = b.dataset.rescheduleTime;
+    document.querySelectorAll('[data-reschedule-time]').forEach(x => x.classList.remove('selected'));
+    b.classList.add('selected');
+    $('#saveReschedule').disabled = false;
+  });
+  $('#saveReschedule')?.addEventListener('click', async e => {
+    if (!selectedTime) return toast('Choose a time first');
+    try {
+      state = await withBusy(e.currentTarget, 'Saving...', () => api(`/api/bookings/${booking.id}`, {
+        method: 'PATCH',
+        body: { action: 'reschedule', date, time: selectedTime }
+      }));
+      modal = '';
+      toast('Booking rescheduled');
+      render();
+    } catch (error) {
+      toast(error.message);
+    }
+  });
 }
 
 function availability() {
@@ -367,10 +488,27 @@ function availability() {
             ${ruleRow('Buffer after', 'Free time after a meeting', 'bufferAfter', state.availability.rules.bufferAfter)}
             ${ruleRow('Minimum notice', 'Earliest someone can book', 'minimumNoticeHours', state.availability.rules.minimumNoticeHours)}
           </div>
+          ${dateOverridesCard()}
         </div>
       </div>
     </div>`);
   $('#timezone').value = state.availability.timezone;
+}
+
+function dateOverridesCard() {
+  const overrides = state.availability.overrides || state.settings?.dateOverrides || [];
+  const first = overrides[0] || { date: '', enabled: true, ranges: [['10:00', '15:00']] };
+  return `
+    <div class="card av-buffer form-stack">
+      <div class="card-head"><h3>Date override</h3><span class="muted-tag">${overrides.length} saved</span></div>
+      <p class="muted-p">Override availability for one specific day. More date override rows can be added later.</p>
+      <label>Date<input class="form-input" id="overrideDate" type="date" value="${first.date || ''}"></label>
+      <div class="form-2">
+        <label>Start<input class="form-input" id="overrideStart" type="time" value="${first.ranges?.[0]?.[0] || '10:00'}"></label>
+        <label>End<input class="form-input" id="overrideEnd" type="time" value="${first.ranges?.[0]?.[1] || '15:00'}"></label>
+      </div>
+      <label class="setting-check"><input id="overrideEnabled" type="checkbox" ${first.enabled !== false ? 'checked' : ''}><span><strong>Available on this date</strong><small>Turn off to block this date completely.</small></span></label>
+    </div>`;
 }
 
 function dayRow(w) {
@@ -443,6 +581,244 @@ function profile() {
   $('[name="timezone"]').value = state.user.timezone || state.availability.timezone;
 }
 
+function settings() {
+  const settings = state.settings || {};
+  const prefs = settings.preferences || {};
+  const branding = settings.branding || {};
+  const billing = settings.billing || {};
+  shell(`
+    <div class="page">
+      ${pageHead('Settings', 'Control workspace preferences, guest policies, reminders, branding, and payment behavior.', `<button class="lime-btn head-btn" data-save-settings>${I.check} Save settings</button>`)}
+      <form id="settingsForm" class="settings-grid">
+        <section class="card settings-card form-stack">
+          <div class="card-head"><h3>Workspace preferences</h3><span class="muted-tag">General</span></div>
+          <div class="form-2">
+            <label>Language<select class="form-select" name="language">${['English','Portuguese','Spanish','French','German'].map(x => `<option>${x}</option>`).join('')}</select></label>
+            <label>Date format<select class="form-select" name="dateFormat">${['Month day, year','Day month year','ISO date'].map(x => `<option>${x}</option>`).join('')}</select></label>
+          </div>
+          <div class="form-2">
+            <label>Start of week<select class="form-select" name="startOfWeek">${['Monday','Sunday'].map(x => `<option>${x}</option>`).join('')}</select></label>
+            <label>Default meeting method<select class="form-select" name="defaultMeetingMethod">${['Google Meet','Zoom','Microsoft Teams','Phone call','In person'].map(x => `<option>${x}</option>`).join('')}</select></label>
+          </div>
+        </section>
+        <section class="card settings-card form-stack">
+          <div class="card-head"><h3>Booking policy</h3><span class="muted-tag">Guests</span></div>
+          <div class="form-3">
+            <label>Booking window days<input class="form-input" name="bookingWindowDays" type="number" min="7" max="180" value="${prefs.bookingWindowDays || 28}"></label>
+            <label>Max bookings/day<input class="form-input" name="maxBookingsPerDay" type="number" min="0" value="${prefs.maxBookingsPerDay || 0}"></label>
+            <label>Cancel notice hours<input class="form-input" name="cancellationNoticeHours" type="number" min="0" value="${prefs.cancellationNoticeHours || 0}"></label>
+          </div>
+          ${settingCheck('allowGuestReschedule', 'Allow guests to reschedule', 'Guests can use their email link to pick a new time.', prefs.allowGuestReschedule)}
+          ${settingCheck('allowGuestCancel', 'Allow guests to cancel', 'Guests can cancel from their booking management link.', prefs.allowGuestCancel)}
+          ${settingCheck('requireApproval', 'Require host approval', 'Mark new paid or sensitive bookings for review later.', prefs.requireApproval)}
+          ${settingCheck('collectPhoneNumber', 'Collect phone number', 'Adds an optional phone field to guest booking forms.', prefs.collectPhoneNumber)}
+        </section>
+        <section class="card settings-card form-stack">
+          <div class="card-head"><h3>Notifications</h3><span class="muted-tag">Email</span></div>
+          ${settingCheck('emailConfirmations', 'Send confirmation emails', 'Email guests and hosts when a booking is created.', prefs.emailConfirmations)}
+          ${settingCheck('emailReminders', 'Send reminder emails', 'Prepare reminder timing for future automation.', prefs.emailReminders)}
+          <label>Reminder hours before<input class="form-input" name="reminderHoursBefore" type="number" min="1" value="${prefs.reminderHoursBefore || 24}"></label>
+        </section>
+        <section class="card settings-card form-stack">
+          <div class="card-head"><h3>Public page branding</h3><span class="muted-tag">Design</span></div>
+          <div class="form-2">
+            <label>Accent color<input class="form-input" name="accentColor" type="color" value="${escapeHtml(branding.accentColor || '#c5f53c')}"></label>
+            <label>Theme<select class="form-select" name="theme">${['Dark lime','Light minimal','System'].map(x => `<option>${x}</option>`).join('')}</select></label>
+          </div>
+          <label>Public intro<textarea class="form-textarea" name="publicIntro">${escapeHtml(branding.publicIntro || '')}</textarea></label>
+          <div class="brand-preview">
+            <span class="brand-preview-dot"></span>
+            <div>
+              <strong>Booking page preview</strong>
+              <small>Buttons, selected slots, badges, and Orbit marks use this accent.</small>
+            </div>
+            <button type="button" class="lime-btn mini-lime">Confirm booking</button>
+          </div>
+          ${settingCheck('showPricesOnPublicPage', 'Show prices on public page', 'Display free or paid appointment pricing to guests.', prefs.showPricesOnPublicPage)}
+        </section>
+        <section class="card settings-card form-stack">
+          <div class="card-head"><h3>Payments</h3><span class="muted-tag">Stripe-ready</span></div>
+          <div class="form-2">
+            <label>Provider<select class="form-select" name="paymentProvider"><option>stripe</option><option>mock</option></select></label>
+            <label>Currency<select class="form-select" name="currency">${['USD','EUR','GBP'].map(x => `<option>${x}</option>`).join('')}</select></label>
+          </div>
+          <label>Checkout mode<select class="form-select" name="paymentMode"><option value="auto">Use Stripe when configured</option><option value="mock">Mock payments only</option></select></label>
+          <p class="muted-p">Stripe checkout is ${billing.checkoutReady ? 'ready on this environment' : 'waiting for STRIPE_SECRET_KEY in Vercel'}. Mock mode keeps paid booking tests moving before launch.</p>
+        </section>
+        <section class="card settings-card form-stack">
+          <div class="card-head"><h3>Account</h3><span class="muted-tag">Security</span></div>
+          <div class="account-row">${avatar(state.user.name, 42)}<div><strong>${escapeHtml(state.user.name)}</strong><small>${escapeHtml(state.user.email || 'No email connected')}</small></div></div>
+          <p class="muted-p">Google account is ${state.user.googleLoggedIn ? 'connected' : 'not connected'}. Calendar is ${state.user.googleCalendarConnected ? 'connected' : 'not connected'}.</p>
+          <button type="button" class="ghost-btn head-btn danger" data-logout>Sign out on this device</button>
+        </section>
+      </form>
+    </div>`);
+  const form = $('#settingsForm');
+  form.language.value = prefs.language || 'English';
+  form.dateFormat.value = prefs.dateFormat || 'Month day, year';
+  form.startOfWeek.value = prefs.startOfWeek || 'Monday';
+  form.defaultMeetingMethod.value = prefs.defaultMeetingMethod || 'Google Meet';
+  form.theme.value = prefs.theme || 'Dark lime';
+  form.paymentProvider.value = billing.provider || 'stripe';
+  form.currency.value = billing.currency || 'USD';
+  form.paymentMode.value = billing.mode || 'auto';
+}
+
+function settingCheck(name, title, sub, checked) {
+  return `<label class="setting-check"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span><strong>${title}</strong><small>${sub}</small></span></label>`;
+}
+
+function marketing(route = 'landing') {
+  const nav = ['features', 'solutions', 'resources', 'pricing', 'contact'];
+  const pages = {
+    landing: {
+      title: 'Orbit',
+      sub: 'Scheduling, calendar coordination, payments, and meeting operations for modern teams.',
+      cta: 'Open app',
+      sections: [
+        ['Connect calendars', 'Sync availability, avoid conflicts, and keep meetings organized from the first booking.'],
+        ['Share booking pages', 'Give every host a clean public link with event types, forms, payments, and video preferences.'],
+        ['Run the workflow', 'Confirmations, reminders, rescheduling, cancellations, and team rules live in one place.']
+      ]
+    },
+    features: {
+      title: 'Scheduling features that feel calm under pressure',
+      sub: 'Orbit combines booking pages, event types, availability rules, calendar sync, and guest workflows.',
+      sections: [
+        ['Event types', 'Create paid or free meeting types with custom duration, location, colors, questions, and booking rules.'],
+        ['Availability', 'Weekly hours, buffers, minimum notice, date overrides, and daily booking limits.'],
+        ['Guest controls', 'Guests can confirm, reschedule, or cancel when your workspace policy allows it.']
+      ]
+    },
+    solutions: {
+      title: 'Built for people who live by their calendar',
+      sub: 'Use Orbit for consulting, sales, customer success, recruiting, education, and professional services.',
+      sections: [
+        ['Consultants', 'Package strategy sessions, implementation calls, and discovery conversations.'],
+        ['Teams', 'Prepare for collective and round-robin scheduling as your workspace grows.'],
+        ['Revenue workflows', 'Collect payment intent, keep meeting details together, and reduce back-and-forth.']
+      ]
+    },
+    resources: {
+      title: 'Resources',
+      sub: 'Guides, launch notes, and practical scheduling playbooks for Orbit customers.',
+      sections: [
+        ['Getting started', 'Connect Google, create event types, set availability, and publish your booking link.'],
+        ['Scheduling rules', 'Use buffers, notice windows, and date overrides to protect focus time.'],
+        ['Launch checklist', 'Set domain, email sender, Stripe, support, privacy, and analytics before inviting customers.']
+      ]
+    },
+    pricing: {
+      title: 'Simple pricing for every stage',
+      sub: 'Start lean, then add advanced scheduling and team operations when the business needs them.',
+      sections: [
+        ['Free', 'One user, core booking page, Google Calendar, and basic event types.'],
+        ['Pro - $10/seat', 'Unlimited event types, branded pages, reminders, payments, and advanced availability.'],
+        ['Teams - $16/seat', 'Team scheduling, shared pages, roles, routing, and workspace controls.']
+      ]
+    },
+    contact: {
+      title: 'Contact Orbit',
+      sub: 'Talk to us about support, sales, onboarding, or product feedback.',
+      sections: [
+        ['Support', 'Email support@orbit.app for account and booking issues.'],
+        ['Sales', 'Use Orbit to run paid consultations, demos, and team scheduling.'],
+        ['Security', 'Report sensitive issues privately so we can respond quickly.']
+      ]
+    },
+    terms: {
+      title: 'Terms of Service',
+      sub: 'Use Orbit responsibly, keep account access secure, and respect guest data.',
+      sections: [
+        ['Accounts', 'You are responsible for the activity in your workspace and for keeping credentials private.'],
+        ['Bookings', 'Hosts define availability, pricing, cancellation policies, and guest-facing booking details.'],
+        ['Service changes', 'Orbit may improve or change features as the product develops.']
+      ]
+    },
+    privacy: {
+      title: 'Privacy Policy',
+      sub: 'Orbit stores the information needed to schedule, manage, and communicate about meetings.',
+      sections: [
+        ['Data we process', 'Profile, booking, customer, calendar, email, and payment-related configuration data.'],
+        ['How data is used', 'To provide scheduling, prevent conflicts, send notifications, and improve reliability.'],
+        ['Your choices', 'You can disconnect integrations, update profile data, and request account deletion.']
+      ]
+    }
+  };
+  const content = pages[route] || pages.landing;
+  app.innerHTML = `
+    <div class="marketing">
+      <header class="marketing-nav">
+        <a class="marketing-brand" href="/">${logo()}</a>
+        <nav>${nav.map(n => `<a href="/${n}">${cap(n)}</a>`).join('')}</nav>
+        <a class="ghost-btn marketing-login" href="/#home">Log in</a>
+      </header>
+      <main>
+        <section class="marketing-hero">
+          <div>
+            <p class="eyebrow">Scheduling operations</p>
+            <h1>${content.title}</h1>
+            <p>${content.sub}</p>
+            <div class="marketing-actions"><a class="lime-btn head-btn" href="/#home">${content.cta || 'Get started'}</a><a class="ghost-btn head-btn" href="/features">Explore features</a></div>
+          </div>
+          <div class="marketing-product card">
+            <div class="mini-window-bar"><span></span><span></span><span></span></div>
+            <div class="marketing-metric"><strong>12</strong><span>meetings protected this week</span></div>
+            <div class="marketing-slots"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+            <div class="marketing-booking"><b>Strategy Session</b><small>Google Calendar synced - Email sent</small></div>
+          </div>
+        </section>
+        <section class="marketing-section">
+          ${content.sections.map(([title, text]) => `<article class="marketing-card card"><h2>${title}</h2><p>${text}</p></article>`).join('')}
+        </section>
+        ${route === 'pricing' ? pricingTable() : ''}
+        ${route === 'contact' ? contactForm() : ''}
+      </main>
+      <footer class="marketing-footer">
+        <span>Orbit</span>
+        <a href="/terms">Terms</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/contact">Support</a>
+      </footer>
+    </div>`;
+  const contact = $('#contactForm');
+  if (contact) contact.onsubmit = submitContactForm;
+}
+
+async function submitContactForm(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const result = $('#contactResult');
+  result.hidden = true;
+  try {
+    const fd = new FormData(form);
+    const response = await withBusy(e.submitter, 'Submitting...', () => api('/api/support/contact', {
+      method: 'POST',
+      body: Object.fromEntries(fd.entries())
+    }));
+    result.textContent = response.message || 'Request sent.';
+    result.hidden = false;
+    form.reset();
+  } catch (error) {
+    result.textContent = error.message;
+    result.hidden = false;
+  }
+}
+
+function pricingTable() {
+  return `<section class="pricing-grid">
+    ${[
+      ['Free', '$0', 'Core scheduling for one person'],
+      ['Pro', '$10', 'Advanced controls for professionals'],
+      ['Teams', '$16', 'Shared scheduling for growing teams']
+    ].map(([name, price, sub]) => `<div class="card price-card"><h3>${name}</h3><strong>${price}</strong><p>${sub}</p><a class="lime-btn head-btn" href="/#home">Start</a></div>`).join('')}
+  </section>`;
+}
+
+function contactForm() {
+  return `<form id="contactForm" class="card contact-panel"><h2>Send a message</h2><p class="muted-p">Send support, sales, onboarding, or security questions to the Orbit team.</p><div class="form-2"><input class="form-input" name="name" placeholder="Name" required><input class="form-input" name="email" type="email" placeholder="Email" required></div><select class="form-select" name="topic"><option>Support</option><option>Sales</option><option>Onboarding</option><option>Security</option><option>Product feedback</option></select><textarea class="form-textarea" name="message" placeholder="How can we help?" required></textarea><button class="lime-btn head-btn">Submit request</button><p class="contact-result" id="contactResult" hidden></p></form>`;
+}
+
 function onboarding() {
   const timezones = ['Europe/Lisbon','America/Los_Angeles','America/New_York','Europe/London','Europe/Paris','UTC'];
   const weekdays = [1, 2, 3, 4, 5];
@@ -502,16 +878,104 @@ function onboarding() {
   $('[name="timezone"]').value = state.user.timezone || state.availability.timezone;
 }
 
-async function guest(eventTypeId, selectedDate = '2026-06-08', selectedTime = '') {
+async function guestManage(selectedDate = '') {
+  const params = new URLSearchParams(location.search);
+  const bookingId = params.get('booking');
+  const token = params.get('token');
+  if (!bookingId || !token) return false;
+  const { booking, eventType, settings } = await api(`/api/public/${state.user.slug}/bookings/${bookingId}?token=${encodeURIComponent(token)}`);
+  const date = selectedDate || booking.date;
+  const { slots } = await api(`/api/public/${state.user.slug}/slots?eventTypeId=${booking.eventTypeId}&date=${date}`);
+  const prefs = settings?.preferences || {};
+  shell(`
+    <div class="booking-page">
+      <div class="booking-shell manage-shell">
+        <section class="identity">
+          ${logo()}
+          <div class="profile-row"><div class="profile-pic">${avatar(state.user.name, 62)}</div><div><div class="profile-name">${state.user.name}</div><div class="profile-title">${state.user.title}</div></div></div>
+          <h1 class="event-title">Manage booking</h1>
+          <p class="event-desc">${eventType?.name || 'Meeting'} with ${state.user.name}</p>
+          <div class="event-meta"><span>${I.clock} ${eventType?.duration || 30} min</span><span>${fmtDate(booking.date)} at ${fmtTime(booking.time)}</span><span>${booking.status}</span></div>
+        </section>
+        <section class="scheduler">
+          <div class="sched-head"><h2>Reschedule or cancel</h2></div>
+          ${prefs.allowGuestReschedule ? `
+            <label class="field-label">New date</label>
+            <input class="form-input" id="manageDate" type="date" value="${date}">
+            <div class="slots-title">${fmtDateLong(date)}</div>
+            <div class="slots">${slots.length ? slots.map(s => `<button class="slot" data-manage-time="${s}">${fmtTime(s)}</button>`).join('') : '<p class="muted-p">No slots available for this day.</p>'}</div>
+            <button class="lime-btn confirm-btn" id="rescheduleBooking" disabled>Reschedule booking</button>
+          ` : '<p class="muted-p">This host has disabled guest rescheduling.</p>'}
+          ${prefs.allowGuestCancel ? `<button class="ghost-btn confirm-btn danger" id="cancelBooking">Cancel booking</button>` : '<p class="muted-p">This host has disabled guest cancellation.</p>'}
+        </section>
+      </div>
+    </div>`);
+  let selectedTime = '';
+  $('#manageDate')?.addEventListener('change', e => guestManage(e.target.value));
+  document.querySelectorAll('[data-manage-time]').forEach(b => b.onclick = () => {
+    selectedTime = b.dataset.manageTime;
+    document.querySelectorAll('[data-manage-time]').forEach(x => x.classList.remove('selected'));
+    b.classList.add('selected');
+    $('#rescheduleBooking').disabled = false;
+  });
+  $('#rescheduleBooking')?.addEventListener('click', async () => {
+    await api(`/api/public/${state.user.slug}/bookings/${booking.id}?token=${encodeURIComponent(token)}`, { method: 'PATCH', body: { action: 'reschedule', date, time: selectedTime } });
+    toast('Booking rescheduled');
+    history.replaceState(null, '', `/${state.user.slug}`);
+    location.reload();
+  });
+  $('#cancelBooking')?.addEventListener('click', async () => {
+    await api(`/api/public/${state.user.slug}/bookings/${booking.id}?token=${encodeURIComponent(token)}`, { method: 'PATCH', body: { action: 'cancel' } });
+    toast('Booking canceled');
+    history.replaceState(null, '', `/${state.user.slug}`);
+    location.reload();
+  });
+  return true;
+}
+
+function eventQuestionFields(ev) {
+  const questions = ev.questions?.length ? ev.questions : ['What would you like to focus on?', 'Anything else we should know?'];
+  return questions.map((question, index) => `
+    <label>
+      <span class="field-label">${escapeHtml(question)}</span>
+      ${index === 0
+        ? `<input class="form-input" name="question_${index}" data-question="${escapeHtml(question)}" value="${index === 0 ? 'Project planning' : ''}">`
+        : `<textarea class="form-textarea" name="question_${index}" data-question="${escapeHtml(question)}">${index === 1 ? 'Looking forward to the call.' : ''}</textarea>`}
+    </label>
+  `).join('');
+}
+
+function collectBookingAnswers(fd, ev) {
+  const questions = ev.questions?.length ? ev.questions : ['What would you like to focus on?', 'Anything else we should know?'];
+  const responses = questions.map((question, index) => ({
+    question,
+    answer: String(fd.get(`question_${index}`) || '').trim()
+  }));
+  return {
+    responses,
+    focus: responses[0]?.answer || '',
+    notes: responses[1]?.answer || '',
+    phone: fd.get('phone') || ''
+  };
+}
+
+async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
+  if (await guestManage()) return;
   const ev = state.eventTypes.find(e => e.id === eventTypeId) || state.eventTypes.find(e => e.active) || state.eventTypes[0];
+  const bookingWindowDays = Number(state.settings?.preferences?.bookingWindowDays || 28);
+  const prefs = state.settings?.preferences || {};
+  const branding = state.settings?.branding || {};
+  selectedDate ||= new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   const slotUrl = isPublicBookingPage
     ? `/api/public/${state.user.slug}/slots?eventTypeId=${ev.id}&date=${selectedDate}`
     : `/api/slots?eventTypeId=${ev.id}&date=${selectedDate}`;
   const { slots } = await api(slotUrl);
   selectedTime ||= slots[0] || '';
-  const dates = Array.from({ length: 28 }, (_, i) => {
-    const d = new Date('2026-06-08T00:00:00');
-    d.setDate(d.getDate() + i);
+  const meetingMethods = ['Google Meet','Zoom','Microsoft Teams'];
+  const selectedMethod = meetingMethods.includes(prefs.defaultMeetingMethod) ? prefs.defaultMeetingMethod : ev.location;
+  const dates = Array.from({ length: bookingWindowDays }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1 + i);
     return d.toISOString().slice(0, 10);
   });
   shell(`
@@ -528,6 +992,7 @@ async function guest(eventTypeId, selectedDate = '2026-06-08', selectedTime = ''
           <h1 class="event-title">${ev.name}</h1>
           <div class="event-meta"><span>${I.clock} ${ev.duration} min</span><span class="price">${money(ev.price)}</span><span>${I.video} ${ev.location}</span></div>
           <p class="event-desc">${ev.description}</p>
+          ${branding.publicIntro ? `<p class="event-desc">${escapeHtml(branding.publicIntro)}</p>` : ''}
           <div class="included">
             <h4>Included</h4>
             <ul>
@@ -554,11 +1019,11 @@ async function guest(eventTypeId, selectedDate = '2026-06-08', selectedTime = ''
           <form id="bookingForm" class="form-grid">
             <div class="form-head"><span class="badge">${I.home}</span><h3>Your information</h3></div>
             <div class="row-2"><label><span class="field-label">Full name</span><input class="form-input" name="inviteeName" required value="Alex Morgan"></label><label><span class="field-label">Email</span><input class="form-input" name="inviteeEmail" type="email" required value="alex@example.com"></label></div>
-            <label><span class="field-label">What would you like to focus on?</span><select class="form-select" name="focus"><option>Project planning</option><option>Sales process</option><option>Hiring</option></select></label>
-            <label><span class="field-label">Anything else we should know?</span><textarea class="form-textarea" name="notes">Looking forward to the call.</textarea></label>
+            ${prefs.collectPhoneNumber ? `<label><span class="field-label">Phone number</span><input class="form-input" name="phone" placeholder="+1 555 000 0000"></label>` : ''}
+            ${eventQuestionFields(ev)}
             <div>
               <label class="field-label">How would you like to meet?</label>
-              <div class="meet-opts">${['Google Meet','Zoom','Microsoft Teams'].map((m, i) => `<button type="button" class="meet${i === 0 ? ' selected' : ''}" data-meet="${m}"><span class="ico" style="background:${platformColor(m)}">${platformTag(m)}</span>${m}</button>`).join('')}</div>
+              <div class="meet-opts">${meetingMethods.map(m => `<button type="button" class="meet${m === selectedMethod ? ' selected' : ''}" data-meet="${m}"><span class="ico" style="background:${platformColor(m)}">${platformTag(m)}</span>${m}</button>`).join('')}</div>
             </div>
             <div class="summary"><div class="summary-line"><span>${ev.name}</span><strong>${money(ev.price)}</strong></div><div class="summary-line"><span>${fmtDate(selectedDate)} · ${selectedTime ? fmtTime(selectedTime) : 'No time selected'}</span><span>${ev.duration} min</span></div></div>
             <button class="lime lime-btn confirm-btn" ${selectedTime ? '' : 'disabled'}>Confirm booking</button>
@@ -585,16 +1050,21 @@ async function guest(eventTypeId, selectedDate = '2026-06-08', selectedTime = ''
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     const bookingUrl = isPublicBookingPage ? `/api/public/${state.user.slug}/bookings` : '/api/bookings';
-    const result = await api(bookingUrl, { method: 'POST', body: {
-      eventTypeId: ev.id,
-      date: selectedDate,
-      time: selectedTime,
-      inviteeName: fd.get('inviteeName'),
-      inviteeEmail: fd.get('inviteeEmail'),
-      meetingMethod: $('[data-meet].selected').dataset.meet,
-      answers: { focus: fd.get('focus'), notes: fd.get('notes') }
-    }});
+    const result = await withBusy(e.submitter, 'Confirming...', () => api(bookingUrl, { method: 'POST', body: {
+        eventTypeId: ev.id,
+        date: selectedDate,
+        time: selectedTime,
+        inviteeName: fd.get('inviteeName'),
+        inviteeEmail: fd.get('inviteeEmail'),
+        meetingMethod: $('[data-meet].selected').dataset.meet,
+        answers: collectBookingAnswers(fd, ev)
+      }}));
     state = result.state;
+    if (result.checkoutUrl) {
+      toast('Opening secure checkout');
+      window.location.href = result.checkoutUrl;
+      return;
+    }
     toast('Booking confirmed');
     modal = `<div class="modal-backdrop"><div class="modal confirmation"><div class="conf-check">${I.check}</div><h2 class="conf-h">Booking confirmed</h2><p class="conf-sub">A calendar invite is on its way to <b>${fd.get('inviteeEmail')}</b> with the meeting link and options to reschedule or cancel.</p><button class="lime-btn head-btn" data-close-modal>Done</button></div></div>`;
     guest(ev.id, selectedDate);
@@ -602,16 +1072,19 @@ async function guest(eventTypeId, selectedDate = '2026-06-08', selectedTime = ''
 }
 
 function openEventModal(id) {
-  const ev = state.eventTypes.find(e => e.id === id) || { name: '', duration: 30, price: 0, location: 'Google Meet', description: '' };
+  const ev = state.eventTypes.find(e => e.id === id) || { name: '', slug: '', duration: 30, price: 0, location: state.settings?.preferences?.defaultMeetingMethod || 'Google Meet', color: '#c5f53c', active: true, description: '', questions: [] };
   modal = `
     <div class="modal-backdrop">
       <div class="modal">
         <h2>${id ? 'Edit' : 'New'} event type</h2>
         <form id="eventForm" data-id="${id || ''}" class="form-stack">
           <label>Name<input name="name" required value="${escapeHtml(ev.name)}"></label>
-          <div class="form-2"><label>Duration<input name="duration" type="number" required value="${ev.duration}"></label><label>Price<input name="price" type="number" value="${ev.price || 0}"></label></div>
+          <label>Public slug<input name="slug" value="${escapeHtml(ev.slug || '')}" placeholder="strategy-session"></label>
+          <div class="form-3"><label>Duration<input name="duration" type="number" required value="${ev.duration}"></label><label>Price<input name="price" type="number" value="${ev.price || 0}"></label><label>Color<input name="color" type="color" value="${ev.color || '#c5f53c'}"></label></div>
           <label>Location<select name="location"><option>Google Meet</option><option>Zoom</option><option>Microsoft Teams</option></select></label>
           <label>Description<textarea name="description">${escapeHtml(ev.description || '')}</textarea></label>
+          <label>Invitee questions<textarea name="questions" placeholder="One question per line">${escapeHtml((ev.questions || []).join('\n'))}</textarea></label>
+          <label class="setting-check"><input type="checkbox" name="active" ${ev.active !== false ? 'checked' : ''}><span><strong>Active booking page</strong><small>Guests can book this event type when active.</small></span></label>
           <div class="modal-actions"><button type="button" class="ghost-btn head-btn" data-close-modal>Cancel</button><button class="lime lime-btn head-btn">Save</button></div>
         </form>
       </div>
@@ -625,7 +1098,9 @@ async function saveEvent(e) {
   const fd = new FormData(e.currentTarget);
   const id = e.currentTarget.dataset.id;
   const payload = Object.fromEntries(fd.entries());
-  state = await api(id ? `/api/event-types/${id}` : '/api/event-types', { method: id ? 'PATCH' : 'POST', body: payload });
+  payload.active = fd.has('active');
+  payload.questions = String(payload.questions || '').split('\n').map(q => q.trim()).filter(Boolean);
+  state = await withBusy(e.submitter, 'Saving...', () => api(id ? `/api/event-types/${id}` : '/api/event-types', { method: id ? 'PATCH' : 'POST', body: payload }));
   modal = '';
   toast('Event type saved');
   render();
@@ -640,15 +1115,23 @@ async function saveAvailability() {
       ranges: [...row.querySelectorAll('.av-range')].map(r => [r.querySelector('[data-start]').value, r.querySelector('[data-end]').value])
     };
   });
-  state = await api('/api/availability', { method: 'PUT', body: {
+  const overrides = $('#overrideDate')?.value
+    ? [{
+      date: $('#overrideDate').value,
+      enabled: $('#overrideEnabled').checked,
+      ranges: $('#overrideEnabled').checked ? [[$('#overrideStart').value, $('#overrideEnd').value]] : []
+    }]
+    : [];
+  state = await withBusy(document.querySelector('[data-save-availability]'), 'Saving...', () => api('/api/availability', { method: 'PUT', body: {
     timezone: $('#timezone').value,
     rules: {
       bufferBefore: Number($('#bufferBefore').value),
       bufferAfter: Number($('#bufferAfter').value),
       minimumNoticeHours: Number($('#minimumNoticeHours').value)
     },
-    weekly
-  }});
+    weekly,
+    overrides
+  }}));
   toast('Availability saved');
   render();
 }
@@ -658,12 +1141,61 @@ async function saveProfile(e) {
   const form = $('#profileForm');
   const fd = new FormData(form);
   try {
-    state = await api('/api/profile', { method: 'PATCH', body: Object.fromEntries(fd.entries()) });
+    state = await withBusy(document.querySelector('[data-save-profile]'), 'Saving...', () => api('/api/profile', { method: 'PATCH', body: Object.fromEntries(fd.entries()) }));
     toast('Profile saved');
     render();
   } catch (error) {
     toast(error.message);
   }
+}
+
+async function saveSettings(e) {
+  e?.preventDefault();
+  const form = $('#settingsForm');
+  const fd = new FormData(form);
+  const next = {
+    ...(state.settings || {}),
+    preferences: {
+      ...(state.settings?.preferences || {}),
+      language: fd.get('language'),
+      dateFormat: fd.get('dateFormat'),
+      startOfWeek: fd.get('startOfWeek'),
+      defaultMeetingMethod: fd.get('defaultMeetingMethod'),
+      theme: fd.get('theme'),
+      bookingWindowDays: Number(fd.get('bookingWindowDays')),
+      maxBookingsPerDay: Number(fd.get('maxBookingsPerDay')),
+      cancellationNoticeHours: Number(fd.get('cancellationNoticeHours')),
+      reminderHoursBefore: Number(fd.get('reminderHoursBefore')),
+      allowGuestReschedule: fd.has('allowGuestReschedule'),
+      allowGuestCancel: fd.has('allowGuestCancel'),
+      requireApproval: fd.has('requireApproval'),
+      collectPhoneNumber: fd.has('collectPhoneNumber'),
+      emailConfirmations: fd.has('emailConfirmations'),
+      emailReminders: fd.has('emailReminders'),
+      showPricesOnPublicPage: fd.has('showPricesOnPublicPage')
+    },
+    branding: {
+      ...(state.settings?.branding || {}),
+      accentColor: fd.get('accentColor'),
+      publicIntro: fd.get('publicIntro')
+    },
+    billing: {
+      ...(state.settings?.billing || {}),
+      provider: fd.get('paymentProvider'),
+      currency: fd.get('currency'),
+      mode: fd.get('paymentMode') || 'auto'
+    }
+  };
+  state = await withBusy(document.querySelector('[data-save-settings]'), 'Saving...', () => api('/api/settings', { method: 'PUT', body: next }));
+  toast('Settings saved');
+  render();
+}
+
+async function logout() {
+  await api('/api/auth/logout', { method: 'POST' });
+  localStorage.removeItem('orbit_workspace_id');
+  toast('Signed out');
+  window.location.href = '/';
 }
 
 async function completeOnboarding(e) {
@@ -741,12 +1273,14 @@ function bind() {
   const search = $('#bookingSearch');
   if (search) search.oninput = () => { sessionStorage.setItem('bookingSearch', search.value); bookings(); };
   document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { state = await api(`/api/bookings/${b.dataset.cancel}`, { method: 'PATCH', body: { action: 'cancel' } }); toast('Booking canceled'); render(); });
-  document.querySelectorAll('[data-reschedule]').forEach(b => b.onclick = async () => { state = await api(`/api/bookings/${b.dataset.reschedule}`, { method: 'PATCH', body: { action: 'reschedule', date: '2026-06-09', time: '09:00' } }); toast('Booking rescheduled'); render(); });
+  document.querySelectorAll('[data-reschedule]').forEach(b => b.onclick = () => openRescheduleModal(b.dataset.reschedule));
   document.querySelectorAll('[data-av-toggle]').forEach(b => b.onclick = () => { const day = state.availability.weekly.find(w => w.day === Number(b.dataset.avToggle)); day.enabled = !day.enabled; if (day.enabled && !day.ranges.length) day.ranges = [['09:00','17:00']]; render(); });
   document.querySelectorAll('[data-add-range]').forEach(b => b.onclick = () => { const day = state.availability.weekly.find(w => w.day === Number(b.dataset.addRange)); day.ranges.push(['14:00','16:00']); render(); });
   document.querySelectorAll('[data-remove-range]').forEach(b => b.onclick = () => { const day = state.availability.weekly.find(w => w.day === Number(b.dataset.removeRange)); day.ranges.pop(); render(); });
   document.querySelectorAll('[data-save-availability]').forEach(b => b.onclick = saveAvailability);
   document.querySelectorAll('[data-save-profile]').forEach(b => b.onclick = saveProfile);
+  document.querySelectorAll('[data-save-settings]').forEach(b => b.onclick = saveSettings);
+  document.querySelectorAll('[data-logout]').forEach(b => b.onclick = logout);
   document.querySelectorAll('[data-open-public]').forEach(b => b.onclick = () => window.open(`/${state.user.slug}`, '_blank'));
   document.querySelectorAll('[data-onboard-day]').forEach(b => b.onclick = () => b.classList.toggle('active'));
   document.querySelectorAll('[data-complete-onboarding]').forEach(b => b.onclick = completeOnboarding);
@@ -757,11 +1291,14 @@ function bind() {
   if (eventForm) eventForm.onsubmit = saveEvent;
   const profileForm = $('#profileForm');
   if (profileForm) profileForm.onsubmit = saveProfile;
+  const settingsForm = $('#settingsForm');
+  if (settingsForm) settingsForm.onsubmit = saveSettings;
   const onboardingForm = $('#onboardingForm');
   if (onboardingForm) onboardingForm.onsubmit = completeOnboarding;
 }
 
 function render() {
+  if (isMarketingPage) return marketing(page);
   if (!isPublicBookingPage && state.user.googleLoggedIn && !state.user.onboardingCompleted && page !== 'onboarding') {
     page = 'onboarding';
     location.hash = 'onboarding';
@@ -774,6 +1311,8 @@ function render() {
   if (page === 'integrations') return integrations();
   if (page === 'guest') return guest();
   if (page === 'profile') return profile();
+  if (page === 'settings') return settings();
+  if (['landing', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy'].includes(page)) return marketing(page);
   return home();
 }
 
@@ -807,5 +1346,5 @@ window.addEventListener('hashchange', () => {
   render();
 });
 
-state = await api(isPublicBookingPage ? `/api/public/${publicSlug}/state` : '/api/state');
+state = isMarketingPage ? null : await api(isPublicBookingPage ? `/api/public/${publicSlug}/state` : '/api/state');
 render();

@@ -35,7 +35,7 @@ try {
       calendarRedirectUri: `${base}/api/integrations/google-calendar/callback`
     })
   }));
-  await page.goto(base, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/#home`, { waitUntil: 'networkidle' });
   await assertVisible('text=Schedule command center');
 
   await page.click('text=Login with Google');

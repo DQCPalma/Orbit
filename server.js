@@ -9,6 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, 'public');
 const dataDir = path.join(__dirname, 'data');
 const dbPath = path.join(dataDir, 'db.json');
+const supportRequestsPath = path.join(dataDir, 'support-requests.json');
 
 function loadDotEnv() {
   const envPath = path.join(__dirname, '.env');
@@ -35,7 +36,42 @@ const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const sessionSecret = process.env.ORBIT_SESSION_SECRET || googleClientSecret || supabaseServiceRoleKey || 'orbit-local-dev-secret';
 const resendApiKey = process.env.RESEND_API_KEY || '';
 const emailFrom = process.env.EMAIL_FROM || 'Orbit <onboarding@resend.dev>';
+const supportEmail = process.env.SUPPORT_EMAIL || process.env.EMAIL_FROM || '';
 const oauthStateStore = new Map();
+const appUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : `http://127.0.0.1:${port}`)).replace(/\/$/, '');
+const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
+
+const defaultSettings = {
+  preferences: {
+    language: 'English',
+    dateFormat: 'Month day, year',
+    startOfWeek: 'Monday',
+    defaultMeetingMethod: 'Google Meet',
+    theme: 'Dark lime',
+    bookingWindowDays: 28,
+    maxBookingsPerDay: 8,
+    allowGuestReschedule: true,
+    allowGuestCancel: true,
+    cancellationNoticeHours: 4,
+    emailConfirmations: true,
+    emailReminders: true,
+    reminderHoursBefore: 24,
+    showPricesOnPublicPage: true,
+    collectPhoneNumber: false,
+    requireApproval: false
+  },
+  branding: {
+    accentColor: '#c5f53c',
+    publicIntro: 'Pick a time that works for you. Orbit will keep calendars, reminders, and meeting links in sync.'
+  },
+  dateOverrides: [],
+  billing: {
+    provider: 'stripe',
+    mode: 'auto',
+    currency: 'USD',
+    checkoutReady: false
+  }
+};
 
 const seed = {
   user: {
@@ -73,6 +109,7 @@ const seed = {
     { id: 'teams', name: 'Microsoft Teams', category: 'Video', connected: true, description: 'Create Teams meetings automatically.' },
     { id: 'stripe', name: 'Stripe', category: 'Payments', connected: true, description: 'Collect deposits and paid appointments.' }
   ],
+  settings: defaultSettings,
   bookings: [
     { id: 'bk_seed_1', eventTypeId: 'strategy', date: '2026-06-04', time: '10:00', inviteeName: 'Sarah Johnson', inviteeEmail: 'sarah@northwind.co', meetingMethod: 'Google Meet', status: 'upcoming', paymentStatus: 'paid', answers: { focus: 'Launch plan' }, createdAt: '2026-06-01T09:00:00.000Z' },
     { id: 'bk_seed_2', eventTypeId: 'discovery', date: '2026-06-05', time: '14:30', inviteeName: 'Marcus Lee', inviteeEmail: 'marcus@brightlabs.io', meetingMethod: 'Zoom', status: 'upcoming', paymentStatus: 'free', answers: { focus: 'Intro call' }, createdAt: '2026-06-01T10:00:00.000Z' }
@@ -103,6 +140,16 @@ async function writeDb(db) {
     }
   }
   return db;
+}
+
+async function saveSupportRequest(entry) {
+  await mkdir(dataDir, { recursive: true });
+  let requests = [];
+  if (existsSync(supportRequestsPath)) {
+    requests = JSON.parse(await readFile(supportRequestsPath, 'utf8'));
+  }
+  requests.push(entry);
+  await writeFile(supportRequestsPath, JSON.stringify(requests.slice(-250), null, 2));
 }
 
 function supabaseHeaders(extra = {}) {
@@ -141,6 +188,22 @@ function slugify(value, fallback = 'user') {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
   return slug || fallback;
+}
+
+function deepMerge(base, override = {}) {
+  const output = Array.isArray(base) ? [...base] : { ...base };
+  for (const [key, value] of Object.entries(override || {})) {
+    if (value && typeof value === 'object' && !Array.isArray(value) && base?.[key] && typeof base[key] === 'object' && !Array.isArray(base[key])) {
+      output[key] = deepMerge(base[key], value);
+    } else if (value !== undefined) {
+      output[key] = value;
+    }
+  }
+  return output;
+}
+
+function normalizeSettings(settings = {}) {
+  return deepMerge(defaultSettings, settings);
 }
 
 function parseCookies(req) {
@@ -187,7 +250,7 @@ function setCookie(res, name, value, options = {}) {
     'Path=/',
     'HttpOnly',
     'SameSite=Lax',
-    `Max-Age=${options.maxAge || 60 * 60 * 24 * 90}`
+    `Max-Age=${options.maxAge ?? 60 * 60 * 24 * 90}`
   ];
   if (process.env.VERCEL || process.env.NODE_ENV === 'production') parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
@@ -195,6 +258,10 @@ function setCookie(res, name, value, options = {}) {
 
 function setSession(res, userId) {
   setCookie(res, 'orbit_session', packCookie(userId));
+}
+
+function clearSession(res) {
+  setCookie(res, 'orbit_session', '', { maxAge: 0 });
 }
 
 function setOAuthState(res, stateId, flow) {
@@ -556,6 +623,22 @@ async function ensureSupabaseUserResources(userId) {
       }))
     });
   }
+
+  const settings = await supabaseRequest('integrations', { query: `?owner_user_id=eq.${userId}&provider=eq.settings&select=id&limit=1` });
+  if (!settings.length) {
+    await supabaseRequest('integrations', {
+      method: 'POST',
+      body: {
+        owner_user_id: userId,
+        provider: 'settings',
+        name: 'Settings',
+        category: 'System',
+        connected: true,
+        description: 'Stores workspace preferences, branding, and booking policies.',
+        metadata: defaultSettings
+      }
+    });
+  }
 }
 
 async function readSupabaseDb({ userId, slug } = {}) {
@@ -581,6 +664,7 @@ async function readSupabaseDb({ userId, slug } = {}) {
   const availability = availabilityRows[0] || {};
   const calendar = calendarConnections[0];
   const onboarding = integrations.find(i => i.provider === 'onboarding');
+  const settings = normalizeSettings(integrations.find(i => i.provider === 'settings')?.metadata || {});
   return {
     user: {
       id: userRow.id,
@@ -613,9 +697,11 @@ async function readSupabaseDb({ userId, slug } = {}) {
         bufferAfter: availability.buffer_after_minutes ?? seed.availability.rules.bufferAfter,
         minimumNoticeHours: availability.minimum_notice_hours ?? seed.availability.rules.minimumNoticeHours
       },
-      weekly: availability.weekly || seed.availability.weekly
+      weekly: availability.weekly || seed.availability.weekly,
+      overrides: settings.dateOverrides || []
     },
-    integrations: integrations.filter(i => i.provider !== 'onboarding').map(i => ({
+    settings,
+    integrations: integrations.filter(i => !['onboarding', 'settings'].includes(i.provider)).map(i => ({
       id: i.provider,
       name: i.name,
       category: i.category,
@@ -728,6 +814,26 @@ async function writeSupabaseDb(db) {
     };
     if (existing.length) await supabaseRequest('google_calendar_connections', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body });
     else await supabaseRequest('google_calendar_connections', { method: 'POST', body });
+  }
+
+  if (db.settings) {
+    const existing = await supabaseRequest('integrations', { query: `?owner_user_id=eq.${db.user.id}&provider=eq.settings&select=id&limit=1` });
+    const settings = normalizeSettings({
+      ...db.settings,
+      dateOverrides: db.availability?.overrides || db.settings.dateOverrides || []
+    });
+    const body = {
+      owner_user_id: db.user.id,
+      provider: 'settings',
+      name: 'Settings',
+      category: 'System',
+      connected: true,
+      description: 'Stores workspace preferences, branding, and booking policies.',
+      metadata: settings,
+      updated_at: new Date().toISOString()
+    };
+    if (existing.length) await supabaseRequest('integrations', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body });
+    else await supabaseRequest('integrations', { method: 'POST', body });
   }
 
   for (const b of db.bookings) {
@@ -885,6 +991,69 @@ function applyBookingEmailStatus(booking, type, results = {}) {
   };
 }
 
+function bookingManageToken(booking) {
+  return crypto
+    .createHmac('sha256', sessionSecret)
+    .update(`${booking.id}:${booking.inviteeEmail}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
+function publicBookingManageLink(db, booking) {
+  return `${appUrl}/${db.user.slug}?booking=${encodeURIComponent(booking.id)}&token=${bookingManageToken(booking)}`;
+}
+
+function bookingResponseLines(booking) {
+  if (Array.isArray(booking.answers?.responses)) {
+    return booking.answers.responses
+      .filter(r => r?.answer)
+      .map(r => `${r.question}: ${r.answer}`);
+  }
+  return [
+    booking.answers?.focus ? `Focus: ${booking.answers.focus}` : '',
+    booking.answers?.notes ? `Notes: ${booking.answers.notes}` : ''
+  ].filter(Boolean);
+}
+
+function stripeCheckoutEnabled(db) {
+  db.settings = normalizeSettings(db.settings);
+  return Boolean(stripeSecretKey && db.settings.billing.provider === 'stripe' && db.settings.billing.mode !== 'mock');
+}
+
+function stripeCurrency(db) {
+  return String(db.settings?.billing?.currency || 'USD').toLowerCase();
+}
+
+async function createStripeCheckoutSession(db, booking, ev) {
+  if (!stripeCheckoutEnabled(db) || Number(ev.price || 0) <= 0) return null;
+  const token = bookingManageToken(booking);
+  const params = new URLSearchParams();
+  params.set('mode', 'payment');
+  params.set('success_url', `${appUrl}/api/payments/stripe/success?slug=${encodeURIComponent(db.user.slug)}&booking=${encodeURIComponent(booking.id)}&token=${token}&session_id={CHECKOUT_SESSION_ID}`);
+  params.set('cancel_url', publicBookingManageLink(db, booking));
+  params.set('customer_email', booking.inviteeEmail);
+  params.set('client_reference_id', booking.id);
+  params.set('line_items[0][quantity]', '1');
+  params.set('line_items[0][price_data][currency]', stripeCurrency(db));
+  params.set('line_items[0][price_data][unit_amount]', String(cents(ev.price)));
+  params.set('line_items[0][price_data][product_data][name]', ev.name);
+  params.set('line_items[0][price_data][product_data][description]', `${ev.duration} minute booking with ${db.user.name}`);
+  params.set('metadata[booking_id]', booking.id);
+  params.set('metadata[host_user_id]', db.user.id);
+
+  const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${stripeSecretKey}`,
+      'Content-Type': 'application/x-www-form-urlencoded'
+    },
+    body: params
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error?.message || `Stripe checkout failed with ${res.status}`);
+  return data;
+}
+
 async function sendEmail({ to, subject, html }) {
   if (!resendApiKey || !to) return { skipped: true };
   try {
@@ -912,6 +1081,8 @@ async function sendBookingEmails(db, booking, ev) {
   const inviteeName = escapeEmailHtml(booking.inviteeName);
   const method = escapeEmailHtml(booking.meetingMethod);
   const meetingLink = booking.googleMeetLink || booking.googleCalendarHtmlLink || '';
+  const manageLink = publicBookingManageLink(db, booking);
+  const responses = bookingResponseLines(booking);
   const [guest, host] = await Promise.all([
     sendEmail({
       to: booking.inviteeEmail,
@@ -925,6 +1096,7 @@ async function sendBookingEmails(db, booking, ev) {
           ['Meeting method', method]
         ])}
         ${emailActionLink(booking.googleMeetLink ? 'Join Google Meet' : 'Open calendar event', meetingLink)}
+        <p style="margin-top:18px;color:#a7afb7">Need to make a change? <a href="${escapeEmailHtml(manageLink)}" style="color:#c5f53c">Reschedule or cancel this booking</a>.</p>
       `)
     }),
     sendEmail({
@@ -938,6 +1110,7 @@ async function sendBookingEmails(db, booking, ev) {
           ['Invitee', `${inviteeName}<br><span style="font-weight:400;color:#a7afb7">${escapeEmailHtml(booking.inviteeEmail)}</span>`],
           ['Meeting method', method]
         ])}
+        ${responses.length ? `<div style="margin-top:18px"><strong>Invitee answers</strong><ul>${responses.map(line => `<li>${escapeEmailHtml(line)}</li>`).join('')}</ul></div>` : ''}
         ${emailActionLink('Open calendar event', booking.googleCalendarHtmlLink)}
       `)
     })
@@ -1056,8 +1229,7 @@ async function createGoogleCalendarEvent(db, booking, ev) {
       ev.description,
       '',
       `Invitee: ${booking.inviteeName} <${booking.inviteeEmail}>`,
-      booking.answers?.focus ? `Focus: ${booking.answers.focus}` : '',
-      booking.answers?.notes ? `Notes: ${booking.answers.notes}` : ''
+      ...bookingResponseLines(booking)
     ].filter(Boolean).join('\n'),
     start: { dateTime: startDateTime, timeZone },
     end: { dateTime: endDateTime, timeZone },
@@ -1083,8 +1255,14 @@ async function createGoogleCalendarEvent(db, booking, ev) {
 async function availableSlots(db, eventTypeId, date) {
   const ev = db.eventTypes.find(e => e.id === eventTypeId && e.active);
   if (!ev) return [];
+  db.settings = normalizeSettings(db.settings);
+  const maxBookingsPerDay = Number(db.settings.preferences.maxBookingsPerDay || 0);
+  if (maxBookingsPerDay && db.bookings.filter(b => b.date === date && b.status === 'upcoming').length >= maxBookingsPerDay) return [];
   const day = new Date(`${date}T00:00:00`).getDay();
-  const weekly = db.availability.weekly.find(w => w.day === day);
+  const override = (db.availability.overrides || db.settings.dateOverrides || []).find(o => o.date === date);
+  const weekly = override
+    ? { day, enabled: override.enabled !== false, ranges: override.ranges || [] }
+    : db.availability.weekly.find(w => w.day === day);
   if (!weekly?.enabled) return [];
   const localOccupied = db.bookings
     .filter(b => b.date === date && b.status === 'upcoming')
@@ -1122,7 +1300,7 @@ async function createBooking(db, input) {
     inviteeEmail: input.inviteeEmail,
     meetingMethod: input.meetingMethod || ev.location,
     status: 'upcoming',
-    paymentStatus: ev.price > 0 ? 'paid' : 'free',
+    paymentStatus: ev.price > 0 ? (stripeCheckoutEnabled(db) ? 'pending_payment' : 'paid') : 'free',
     answers: input.answers || {},
     createdAt: new Date().toISOString()
   };
@@ -1141,21 +1319,67 @@ async function createBooking(db, input) {
   db.bookings.push(booking);
   const savedState = await writeDb(db);
   const savedBooking = savedState.bookings.find(b => b.id === booking.id) || booking;
-  const emailResults = await sendBookingEmails(savedState, savedBooking, ev).catch(error => {
-    console.error('Booking email task failed:', error.message);
-    return { guest: { error: error.message }, host: { error: error.message } };
-  });
-  applyBookingEmailStatus(savedBooking, 'confirmation', emailResults);
+  let checkoutUrl = '';
+  if (Number(ev.price || 0) > 0 && stripeCheckoutEnabled(savedState)) {
+    try {
+      const checkout = await createStripeCheckoutSession(savedState, savedBooking, ev);
+      savedBooking.answers ||= {};
+      savedBooking.answers._payment = {
+        provider: 'stripe',
+        status: 'checkout_created',
+        checkoutSessionId: checkout?.id || '',
+        checkoutUrl: checkout?.url || '',
+        amountCents: cents(ev.price),
+        currency: stripeCurrency(savedState).toUpperCase(),
+        createdAt: new Date().toISOString()
+      };
+      checkoutUrl = checkout?.url || '';
+    } catch (error) {
+      savedBooking.paymentStatus = 'payment_setup_failed';
+      savedBooking.answers ||= {};
+      savedBooking.answers._payment = {
+        provider: 'stripe',
+        status: 'checkout_failed',
+        error: error.message,
+        amountCents: cents(ev.price),
+        currency: stripeCurrency(savedState).toUpperCase(),
+        createdAt: new Date().toISOString()
+      };
+    }
+  } else if (Number(ev.price || 0) > 0) {
+    savedBooking.answers ||= {};
+    savedBooking.answers._payment = {
+      provider: 'mock',
+      status: 'mock_paid',
+      amountCents: cents(ev.price),
+      currency: String(savedState.settings?.billing?.currency || 'USD').toUpperCase(),
+      createdAt: new Date().toISOString()
+    };
+  }
+  savedState.settings = normalizeSettings(savedState.settings);
+  if (savedState.settings.preferences.emailConfirmations) {
+    const emailResults = await sendBookingEmails(savedState, savedBooking, ev).catch(error => {
+      console.error('Booking email task failed:', error.message);
+      return { guest: { error: error.message }, host: { error: error.message } };
+    });
+    applyBookingEmailStatus(savedBooking, 'confirmation', emailResults);
+  } else {
+    applyBookingEmailStatus(savedBooking, 'confirmation', { guest: { skipped: true }, host: { skipped: true } });
+  }
   const finalState = await writeDb(savedState);
-  return { booking: savedBooking, state: publicState(finalState) };
+  return { booking: savedBooking, checkoutUrl, state: publicState(finalState) };
 }
 
 function publicState(db) {
+  db.settings = normalizeSettings(db.settings);
+  db.settings.billing.checkoutReady = Boolean(stripeSecretKey);
+  db.availability.overrides ||= db.settings.dateOverrides || [];
   return {
     user: db.user,
     eventTypes: db.eventTypes,
     availability: db.availability,
     integrations: db.integrations,
+    settings: db.settings,
     bookings: db.bookings
   };
 }
@@ -1222,6 +1446,42 @@ async function api(req, res, url) {
     return send(res, 200, publicState(await writeDb(JSON.parse(JSON.stringify(seed)))));
   }
 
+  if (method === 'GET' && url.pathname === '/api/payments/stripe/success') {
+    try {
+      const slug = url.searchParams.get('slug');
+      const bookingId = url.searchParams.get('booking');
+      const token = url.searchParams.get('token');
+      const sessionId = url.searchParams.get('session_id') || '';
+      const paymentDb = await readDb({ slug });
+      const booking = paymentDb.bookings.find(b => b.id === bookingId);
+      if (!booking || token !== bookingManageToken(booking)) throw new Error('Invalid payment return link.');
+      if (stripeSecretKey && sessionId) {
+        const stripeRes = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`, {
+          headers: { Authorization: `Bearer ${stripeSecretKey}` }
+        });
+        const stripeSession = await stripeRes.json().catch(() => ({}));
+        if (!stripeRes.ok) throw new Error(stripeSession.error?.message || 'Could not verify Stripe payment.');
+        if (stripeSession.client_reference_id !== booking.id || stripeSession.payment_status !== 'paid') {
+          throw new Error('Stripe payment has not been completed.');
+        }
+      }
+      booking.paymentStatus = 'paid';
+      booking.answers ||= {};
+      booking.answers._payment = {
+        ...(booking.answers._payment || {}),
+        provider: 'stripe',
+        status: 'paid',
+        checkoutSessionId: sessionId,
+        paidAt: new Date().toISOString()
+      };
+      const saved = await writeDb(paymentDb);
+      const savedBooking = saved.bookings.find(b => b.id === booking.id) || booking;
+      return redirect(res, `${publicBookingManageLink(saved, savedBooking)}&payment=success`);
+    } catch (error) {
+      return send(res, 400, { error: error.message });
+    }
+  }
+
   if (method === 'GET' && url.pathname.startsWith('/api/public/')) {
     const [, , , slug, action] = url.pathname.split('/');
     const publicDb = await readDb({ slug });
@@ -1231,6 +1491,12 @@ async function api(req, res, url) {
       const date = url.searchParams.get('date');
       return send(res, 200, { slots: await availableSlots(publicDb, eventTypeId, date), calendarSyncError: publicDb.calendarSyncError || null });
     }
+    if (action === 'bookings') {
+      const id = url.pathname.split('/')[5];
+      const booking = publicDb.bookings.find(b => b.id === id);
+      if (!booking || url.searchParams.get('token') !== bookingManageToken(booking)) return send(res, 404, { error: 'Booking not found' });
+      return send(res, 200, { booking, eventType: publicDb.eventTypes.find(e => e.id === booking.eventTypeId), settings: publicDb.settings });
+    }
   }
 
   if (method === 'POST' && url.pathname.startsWith('/api/public/')) {
@@ -1239,10 +1505,53 @@ async function api(req, res, url) {
       const publicDb = await readDb({ slug });
       try {
         const result = await createBooking(publicDb, await body(req));
-        return send(res, 201, { booking: result.booking, state: publicBookingState(result.state) });
+        return send(res, 201, { booking: result.booking, checkoutUrl: result.checkoutUrl, state: publicBookingState(result.state) });
       } catch (error) {
         return send(res, error.statusCode || 400, { error: error.message });
       }
+    }
+  }
+
+  if (method === 'PATCH' && url.pathname.startsWith('/api/public/')) {
+    const parts = url.pathname.split('/');
+    const slug = parts[3];
+    const action = parts[4];
+    const id = parts[5];
+    if (action === 'bookings') {
+      const publicDb = await readDb({ slug });
+      const booking = publicDb.bookings.find(b => b.id === id);
+      if (!booking || url.searchParams.get('token') !== bookingManageToken(booking)) return send(res, 404, { error: 'Booking not found' });
+      const input = await body(req);
+      publicDb.settings = normalizeSettings(publicDb.settings);
+      const prefs = publicDb.settings.preferences;
+      if (input.action === 'cancel' && !prefs.allowGuestCancel) return send(res, 403, { error: 'Guest cancellation is disabled by the host.' });
+      if (input.action === 'reschedule' && !prefs.allowGuestReschedule) return send(res, 403, { error: 'Guest rescheduling is disabled by the host.' });
+      const ev = publicDb.eventTypes.find(e => e.id === booking.eventTypeId) || {};
+      let emailAction = '';
+      if (input.action === 'cancel') {
+        booking.status = 'canceled';
+        emailAction = 'cancel';
+      }
+      if (input.action === 'reschedule') {
+        if (!(await availableSlots(publicDb, booking.eventTypeId, input.date)).includes(input.time)) return send(res, 409, { error: 'That time is no longer available' });
+        booking.date = input.date;
+        booking.time = input.time;
+        booking.status = 'upcoming';
+        booking.calendarSyncStatus = booking.googleCalendarEventId ? 'needs-update' : booking.calendarSyncStatus;
+        emailAction = 'reschedule';
+      }
+      const savedState = await writeDb(publicDb);
+      if (emailAction) {
+      const savedBooking = savedState.bookings.find(b => b.id === booking.id) || booking;
+      savedState.settings = normalizeSettings(savedState.settings);
+      const emailResults = savedState.settings.preferences.emailConfirmations
+        ? await sendBookingUpdateEmails(savedState, savedBooking, ev, emailAction).catch(error => ({ guest: { error: error.message }, host: { error: error.message } }))
+        : { guest: { skipped: true }, host: { skipped: true } };
+      applyBookingEmailStatus(savedBooking, emailAction, emailResults);
+        const finalState = await writeDb(savedState);
+        return send(res, 200, { booking: savedBooking, state: publicBookingState(finalState) });
+      }
+      return send(res, 200, { booking, state: publicBookingState(savedState) });
     }
   }
 
@@ -1279,6 +1588,17 @@ async function api(req, res, url) {
     }
   }
 
+  if (method === 'PUT' && url.pathname === '/api/settings') {
+    try {
+      const input = await body(req);
+      db.settings = normalizeSettings(input);
+      db.availability.overrides = db.settings.dateOverrides || [];
+      return send(res, 200, publicState(await writeDb(db)));
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
+  }
+
   if (method === 'GET' && url.pathname === '/api/oauth/google/status') {
     return send(res, 200, {
       clientIdConfigured: Boolean(googleClientId),
@@ -1287,6 +1607,52 @@ async function api(req, res, url) {
       authRedirectUri: googleAuthRedirectUri,
       calendarRedirectUri: googleCalendarRedirectUri
     });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/logout') {
+    clearSession(res);
+    return send(res, 200, { ok: true });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/support/contact') {
+    try {
+      const input = await body(req);
+      const name = String(input.name || '').trim();
+      const email = String(input.email || '').trim().toLowerCase();
+      const topic = String(input.topic || 'Support').trim();
+      const message = String(input.message || '').trim();
+      if (!name || !email || !message) return send(res, 400, { error: 'Name, email, and message are required.' });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(res, 400, { error: 'Enter a valid email address.' });
+      const entry = {
+        id: crypto.randomUUID(),
+        name,
+        email,
+        topic,
+        message,
+        source: 'marketing_contact',
+        createdAt: new Date().toISOString()
+      };
+      await saveSupportRequest(entry);
+      const emailResult = await sendEmail({
+        to: supportEmail,
+        subject: `Orbit contact: ${topic} from ${name}`,
+        html: emailLayout('New Orbit contact request', `
+          ${emailSummary([
+            ['Name', escapeEmailHtml(name)],
+            ['Email', escapeEmailHtml(email)],
+            ['Topic', escapeEmailHtml(topic)]
+          ])}
+          <p style="white-space:pre-line">${escapeEmailHtml(message)}</p>
+        `)
+      });
+      return send(res, 200, {
+        ok: true,
+        delivery: emailDeliveryState(emailResult),
+        message: emailResult?.skipped ? 'Request saved. Configure SUPPORT_EMAIL and RESEND_API_KEY to send it by email.' : 'Request sent.'
+      });
+    } catch (error) {
+      return send(res, 400, { error: error.message });
+    }
   }
 
   if (method === 'GET' && url.pathname === '/api/auth/google') {
@@ -1437,14 +1803,14 @@ async function api(req, res, url) {
     db.eventTypes.push({
       id,
       name: input.name,
-      slug: input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+      slug: slugify(input.slug || input.name, 'event'),
       duration: Number(input.duration),
       price: Number(input.price || 0),
-      active: true,
+      active: input.active === undefined ? true : Boolean(input.active),
       location: input.location || 'Google Meet',
       color: input.color || '#c5f53c',
       description: input.description || '',
-      questions: input.questions || []
+      questions: Array.isArray(input.questions) ? input.questions : String(input.questions || '').split('\n').map(q => q.trim()).filter(Boolean)
     });
     return send(res, 201, publicState(await writeDb(db)));
   }
@@ -1455,14 +1821,24 @@ async function api(req, res, url) {
     const ev = db.eventTypes.find(e => e.id === id);
     if (!ev) return send(res, 404, { error: 'Event type not found' });
     Object.assign(ev, input);
+    if (input.slug !== undefined) ev.slug = slugify(input.slug || input.name || ev.name, ev.slug);
     if (input.duration) ev.duration = Number(input.duration);
     if (input.price !== undefined) ev.price = Number(input.price);
+    if (input.questions !== undefined) ev.questions = Array.isArray(input.questions) ? input.questions : String(input.questions || '').split('\n').map(q => q.trim()).filter(Boolean);
+    if (input.active !== undefined) ev.active = Boolean(input.active);
     return send(res, 200, publicState(await writeDb(db)));
   }
 
   if (method === 'PUT' && url.pathname === '/api/availability') {
     const input = await body(req);
-    db.availability = input;
+    db.availability = {
+      ...input,
+      overrides: input.overrides || db.availability.overrides || db.settings?.dateOverrides || []
+    };
+    db.settings = normalizeSettings({
+      ...db.settings,
+      dateOverrides: db.availability.overrides
+    });
     return send(res, 200, publicState(await writeDb(db)));
   }
 
@@ -1502,10 +1878,13 @@ async function api(req, res, url) {
     const savedState = await writeDb(db);
     if (emailAction) {
       const savedBooking = savedState.bookings.find(b => b.id === booking.id) || booking;
-      const emailResults = await sendBookingUpdateEmails(savedState, savedBooking, ev, emailAction).catch(error => {
-        console.error('Booking update email task failed:', error.message);
-        return { guest: { error: error.message }, host: { error: error.message } };
-      });
+      savedState.settings = normalizeSettings(savedState.settings);
+      const emailResults = savedState.settings.preferences.emailConfirmations
+        ? await sendBookingUpdateEmails(savedState, savedBooking, ev, emailAction).catch(error => {
+          console.error('Booking update email task failed:', error.message);
+          return { guest: { error: error.message }, host: { error: error.message } };
+        })
+        : { guest: { skipped: true }, host: { skipped: true } };
       applyBookingEmailStatus(savedBooking, emailAction, emailResults);
       const finalState = await writeDb(savedState);
       return send(res, 200, publicState(finalState));
