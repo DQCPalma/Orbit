@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import crypto from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const supportRequestsPath = path.join(__dirname, '..', 'data', 'support-requests.json');
 process.env.GOOGLE_OAUTH_MODE = 'mock';
+process.env.DATABASE_PROVIDER = 'json';
+process.env.RESEND_API_KEY = '';
+process.env.STRIPE_SECRET_KEY = '';
 
 await import('../server.js');
+await removeSupportTestEntries();
 
 const base = 'http://localhost:4173';
 for (let i = 0; i < 30; i++) {
@@ -60,6 +71,16 @@ try {
   await assert.equal(await page.locator('input[name="title"]').inputValue(), 'Principal Consultant');
   await assertVisible(`text=${base}/daniel-carter`);
 
+  await page.click('[data-nav="settings"]');
+  await assertVisible('text=Settings');
+  await page.locator('input[name="accentColor"]').fill('#7dd3fc');
+  await page.selectOption('select[name="theme"]', { label: 'Light minimal' });
+  await page.fill('textarea[name="publicIntro"]', 'A calm branded booking page for Orbit guests.');
+  await page.click('text=Save settings');
+  await assertVisible('text=Settings saved');
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--lime').trim() === '#7dd3fc');
+  assert.equal(await page.evaluate(() => document.body.dataset.theme), 'light');
+
   await page.click('[data-nav="events"]');
   await assertVisible('text=Event Types');
   await page.click('text=New event type');
@@ -95,11 +116,18 @@ try {
   await page.click('[data-nav="bookings"]');
   await assertVisible('text=Bookings');
   await assertVisible('text=Alex Morgan');
+  await page.locator('[data-reschedule]').first().click();
+  await assertVisible('text=Reschedule booking');
+  await page.locator('[data-reschedule-time]').first().click();
+  await page.click('text=Save new time');
+  await assertVisible('text=Booking rescheduled');
   await page.locator('[data-cancel]').first().click();
   await assertVisible('text=Booking canceled');
 
   await page.goto(`${base}/daniel-carter`, { waitUntil: 'networkidle' });
   await assertVisible('text=Select a date & time');
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--lime').trim() === '#7dd3fc');
+  await assertVisible('text=A calm branded booking page for Orbit guests.');
   const publicStrategyEventId = await page.locator('#guestEvent option', { hasText: 'Strategy Session' }).first().getAttribute('value');
   await page.selectOption('#guestEvent', publicStrategyEventId);
   await page.locator('[data-guest-time]').nth(1).click();
@@ -107,12 +135,36 @@ try {
   await page.locator('input[name="inviteeEmail"]').fill('public.guest@example.com');
   await page.click('#bookingForm .lime');
   await assertVisible('text=Booking confirmed');
+  const hostState = await fetch(`${base}/api/state`).then(r => r.json());
+  const publicBooking = hostState.bookings.find(b => b.inviteeEmail === 'public.guest@example.com');
+  assert.ok(publicBooking, 'public booking was persisted');
+  const manageToken = bookingManageToken(publicBooking);
+  await page.goto(`${base}/daniel-carter?booking=${publicBooking.id}&token=${manageToken}`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Manage booking');
+  await page.locator('[data-manage-time]').first().click();
+  await page.click('text=Reschedule booking');
+  await page.waitForURL(`${base}/daniel-carter`, { timeout: 8000 });
+  const afterManage = await fetch(`${base}/api/state`).then(r => r.json());
+  const managedBooking = afterManage.bookings.find(b => b.id === publicBooking.id);
+  assert.equal(managedBooking.status, 'upcoming');
 
-  console.log('E2E passed: auth, calendar, events, availability, integrations, guest booking, payments, and cancellation.');
+  await page.goto(`${base}/pricing`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Simple pricing for every stage');
+  await page.goto(`${base}/contact`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Talk to us');
+  await page.fill('input[name="name"]', 'QA Visitor');
+  await page.fill('input[name="email"]', 'qa@example.com');
+  await page.selectOption('select[name="topic"]', { label: 'Product feedback' });
+  await page.fill('textarea[name="message"]', 'Testing the support flow before launch.');
+  await page.click('text=Submit request');
+  await assertVisible('text=Request saved.');
+
+  console.log('E2E passed: auth, calendar, events, settings, branding, availability, integrations, guest booking, rescheduling, payments, cancellation, marketing, and support.');
 } catch (error) {
   failed = error;
   console.error(error);
 } finally {
+  await removeSupportTestEntries();
   await browser.close();
   process.exit(failed ? 1 : 0);
 }
@@ -120,4 +172,22 @@ try {
 async function assertVisible(selector) {
   await page.locator(selector).first().waitFor({ state: 'visible', timeout: 8000 });
   assert.equal(await page.locator(selector).first().isVisible(), true);
+}
+
+function bookingManageToken(booking) {
+  const secret = process.env.ORBIT_SESSION_SECRET || process.env.GOOGLE_CLIENT_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || 'orbit-local-dev-secret';
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`${booking.id}:${booking.inviteeEmail}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
+async function removeSupportTestEntries() {
+  if (!existsSync(supportRequestsPath)) return;
+  const entries = JSON.parse(await readFile(supportRequestsPath, 'utf8'));
+  const cleaned = entries.filter(entry => entry.email !== 'qa@example.com');
+  if (cleaned.length !== entries.length) {
+    await writeFile(supportRequestsPath, JSON.stringify(cleaned, null, 2));
+  }
 }
