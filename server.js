@@ -560,11 +560,14 @@ async function ensureSupabaseUserResources(userId) {
 
 async function readSupabaseDb({ userId, slug } = {}) {
   await ensureSupabaseSeed();
-  const users = userId
+  let users = userId
     ? await supabaseRequest('orbit_users', { query: `?id=eq.${userId}&select=*&limit=1` })
     : slug
       ? await supabaseRequest('orbit_users', { query: `?slug=eq.${encodeURIComponent(slug)}&select=*&limit=1` })
-      : await supabaseRequest('orbit_users', { query: '?select=*&order=created_at.asc&limit=1' });
+      : await supabaseRequest('orbit_users', { query: '?email=neq.daniel%40orbit.local&select=*&order=updated_at.desc&limit=1' });
+  if (!users.length && !userId && !slug) {
+    users = await supabaseRequest('orbit_users', { query: '?select=*&order=updated_at.desc&limit=1' });
+  }
   const userRow = users[0];
   if (!userRow) return readSupabaseDb();
   await ensureSupabaseUserResources(userRow.id);
