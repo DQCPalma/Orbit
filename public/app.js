@@ -313,8 +313,20 @@ function bookings() {
     </div>`);
 }
 
+function bookingEmailStatus(b) {
+  const email = b.answers?._email || {};
+  const latest = email.reschedule || email.cancel || email.confirmation;
+  if (!latest) return '';
+  const states = [latest.guest, latest.host].filter(Boolean);
+  if (states.includes('failed')) return ' · Email failed';
+  if (states.includes('sent')) return ' · Email sent';
+  if (states.length && states.every(s => s === 'skipped')) return ' · Email skipped';
+  return '';
+}
+
 function bookingRow(b) {
   const e = eventById(b.eventTypeId);
+  const email = bookingEmailStatus(b);
   const sync = b.calendarSyncStatus === 'synced' ? ' · Calendar synced' : b.calendarSyncStatus === 'failed' ? ' · Calendar sync failed' : '';
   return `
     <div class="book-row">
@@ -325,7 +337,7 @@ function bookingRow(b) {
         <div class="book-who">${avatar(b.inviteeName, 22)}<span class="book-name">${b.inviteeName}</span><span class="book-email">${b.inviteeEmail}</span></div>
         ${b.googleCalendarHtmlLink ? `<div class="book-who"><a class="link-btn" href="${b.googleCalendarHtmlLink}" target="_blank" rel="noreferrer">Open Google Calendar event</a></div>` : ''}
       </div>
-      <span class="book-plat" style="color:${platformColor(b.meetingMethod)}">${I.video}${b.meetingMethod}${sync}</span>
+      <span class="book-plat" style="color:${platformColor(b.meetingMethod)}">${I.video}${b.meetingMethod}${sync}${email}</span>
       ${b.status === 'upcoming'
         ? `<div class="book-actions"><button class="ghost-btn sm" data-reschedule="${b.id}">Reschedule</button><button class="ghost-btn sm danger" data-cancel="${b.id}">Cancel</button></div>`
         : `<span class="book-status ${b.status}">${b.status === 'past' ? 'Completed' : 'Canceled'}</span>`}

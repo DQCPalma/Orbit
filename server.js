@@ -850,6 +850,41 @@ function emailLayout(title, body) {
     </div>`;
 }
 
+function emailSummary(rows) {
+  return `
+    <div style="background:#0b0d0e;border:1px solid #25282b;border-radius:12px;margin:18px 0;padding:16px">
+      ${rows.map(([label, value]) => `
+        <div style="display:flex;gap:16px;justify-content:space-between;border-bottom:1px solid #202326;padding:10px 0">
+          <span style="color:#8f969e">${escapeEmailHtml(label)}</span>
+          <strong style="color:#f7f8f8;text-align:right">${value}</strong>
+        </div>
+      `).join('')}
+    </div>`;
+}
+
+function emailActionLink(label, href) {
+  if (!href) return '';
+  return `<p style="margin-top:22px"><a href="${escapeEmailHtml(href)}" style="display:inline-block;background:#c5f53c;color:#111315;text-decoration:none;font-weight:700;border-radius:10px;padding:12px 16px">${escapeEmailHtml(label)}</a></p>`;
+}
+
+function emailDeliveryState(result) {
+  if (result?.skipped) return 'skipped';
+  if (result?.error) return 'failed';
+  return 'sent';
+}
+
+function applyBookingEmailStatus(booking, type, results = {}) {
+  booking.answers ||= {};
+  booking.answers._email ||= {};
+  booking.answers._email[type] = {
+    guest: emailDeliveryState(results.guest),
+    host: emailDeliveryState(results.host),
+    guestError: results.guest?.error || '',
+    hostError: results.host?.error || '',
+    at: new Date().toISOString()
+  };
+}
+
 async function sendEmail({ to, subject, html }) {
   if (!resendApiKey || !to) return { skipped: true };
   try {
@@ -876,27 +911,38 @@ async function sendBookingEmails(db, booking, ev) {
   const hostName = escapeEmailHtml(db.user.name);
   const inviteeName = escapeEmailHtml(booking.inviteeName);
   const method = escapeEmailHtml(booking.meetingMethod);
-  await Promise.all([
+  const meetingLink = booking.googleMeetLink || booking.googleCalendarHtmlLink || '';
+  const [guest, host] = await Promise.all([
     sendEmail({
       to: booking.inviteeEmail,
       subject: `Confirmed: ${ev.name} with ${db.user.name}`,
       html: emailLayout('Booking confirmed', `
         <p>Hi ${inviteeName},</p>
-        <p>Your ${eventName} with ${hostName} is confirmed for <strong>${escapeEmailHtml(when)}</strong>.</p>
-        <p>Meeting method: <strong>${method}</strong></p>
-        ${booking.googleMeetLink ? `<p>Google Meet: <a href="${escapeEmailHtml(booking.googleMeetLink)}" style="color:#c5f53c">${escapeEmailHtml(booking.googleMeetLink)}</a></p>` : ''}
+        <p>Your meeting with ${hostName} is confirmed. We saved the details below so everything is easy to find.</p>
+        ${emailSummary([
+          ['Event', eventName],
+          ['Time', escapeEmailHtml(when)],
+          ['Meeting method', method]
+        ])}
+        ${emailActionLink(booking.googleMeetLink ? 'Join Google Meet' : 'Open calendar event', meetingLink)}
       `)
     }),
     sendEmail({
       to: db.user.email,
       subject: `New booking: ${ev.name} with ${booking.inviteeName}`,
       html: emailLayout('New booking received', `
-        <p>${inviteeName} booked ${eventName} for <strong>${escapeEmailHtml(when)}</strong>.</p>
-        <p>Email: ${escapeEmailHtml(booking.inviteeEmail)}</p>
-        <p>Meeting method: <strong>${method}</strong></p>
+        <p>${inviteeName} booked time with you.</p>
+        ${emailSummary([
+          ['Event', eventName],
+          ['Time', escapeEmailHtml(when)],
+          ['Invitee', `${inviteeName}<br><span style="font-weight:400;color:#a7afb7">${escapeEmailHtml(booking.inviteeEmail)}</span>`],
+          ['Meeting method', method]
+        ])}
+        ${emailActionLink('Open calendar event', booking.googleCalendarHtmlLink)}
       `)
     })
   ]);
+  return { guest, host };
 }
 
 async function sendBookingUpdateEmails(db, booking, ev, action) {
@@ -906,14 +952,19 @@ async function sendBookingUpdateEmails(db, booking, ev, action) {
   const subject = action === 'cancel'
     ? `Canceled: ${ev.name} with ${db.user.name}`
     : `Rescheduled: ${ev.name} with ${db.user.name}`;
-  await Promise.all([
+  const [guest, host] = await Promise.all([
     sendEmail({
       to: booking.inviteeEmail,
       subject,
       html: emailLayout(title, `
         <p>Hi ${escapeEmailHtml(booking.inviteeName)},</p>
         <p>Your ${escapeEmailHtml(ev.name)} with ${escapeEmailHtml(db.user.name)} was ${actionText}.</p>
-        ${action === 'reschedule' ? `<p>New time: <strong>${escapeEmailHtml(when)}</strong></p>` : ''}
+        ${emailSummary([
+          ['Event', escapeEmailHtml(ev.name)],
+          ['Status', escapeEmailHtml(actionText)],
+          ...(action === 'reschedule' ? [['New time', escapeEmailHtml(when)]] : [])
+        ])}
+        ${action === 'reschedule' ? emailActionLink(booking.googleMeetLink ? 'Join Google Meet' : 'Open calendar event', booking.googleMeetLink || booking.googleCalendarHtmlLink) : ''}
       `)
     }),
     sendEmail({
@@ -921,10 +972,17 @@ async function sendBookingUpdateEmails(db, booking, ev, action) {
       subject: `${title}: ${ev.name}`,
       html: emailLayout(title, `
         <p>The booking with ${escapeEmailHtml(booking.inviteeName)} was ${actionText}.</p>
-        ${action === 'reschedule' ? `<p>New time: <strong>${escapeEmailHtml(when)}</strong></p>` : ''}
+        ${emailSummary([
+          ['Event', escapeEmailHtml(ev.name)],
+          ['Invitee', `${escapeEmailHtml(booking.inviteeName)}<br><span style="font-weight:400;color:#a7afb7">${escapeEmailHtml(booking.inviteeEmail)}</span>`],
+          ['Status', escapeEmailHtml(actionText)],
+          ...(action === 'reschedule' ? [['New time', escapeEmailHtml(when)]] : [])
+        ])}
+        ${emailActionLink('Open calendar event', booking.googleCalendarHtmlLink)}
       `)
     })
   ]);
+  return { guest, host };
 }
 
 async function refreshGoogleAccessToken(db, kind = 'calendar') {
@@ -1082,8 +1140,14 @@ async function createBooking(db, input) {
   }
   db.bookings.push(booking);
   const savedState = await writeDb(db);
-  sendBookingEmails(savedState, booking, ev).catch(error => console.error('Booking email task failed:', error.message));
-  return { booking, state: publicState(savedState) };
+  const savedBooking = savedState.bookings.find(b => b.id === booking.id) || booking;
+  const emailResults = await sendBookingEmails(savedState, savedBooking, ev).catch(error => {
+    console.error('Booking email task failed:', error.message);
+    return { guest: { error: error.message }, host: { error: error.message } };
+  });
+  applyBookingEmailStatus(savedBooking, 'confirmation', emailResults);
+  const finalState = await writeDb(savedState);
+  return { booking: savedBooking, state: publicState(finalState) };
 }
 
 function publicState(db) {
@@ -1436,7 +1500,16 @@ async function api(req, res, url) {
       emailAction = 'reschedule';
     }
     const savedState = await writeDb(db);
-    if (emailAction) sendBookingUpdateEmails(savedState, booking, ev, emailAction).catch(error => console.error('Booking update email task failed:', error.message));
+    if (emailAction) {
+      const savedBooking = savedState.bookings.find(b => b.id === booking.id) || booking;
+      const emailResults = await sendBookingUpdateEmails(savedState, savedBooking, ev, emailAction).catch(error => {
+        console.error('Booking update email task failed:', error.message);
+        return { guest: { error: error.message }, host: { error: error.message } };
+      });
+      applyBookingEmailStatus(savedBooking, emailAction, emailResults);
+      const finalState = await writeDb(savedState);
+      return send(res, 200, publicState(finalState));
+    }
     return send(res, 200, publicState(savedState));
   }
 
