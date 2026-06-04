@@ -6,6 +6,12 @@ const isPublicBookingPage = Boolean(publicSlug);
 let page = isPublicBookingPage ? 'guest' : (location.hash.replace('#', '') || 'home');
 let modal = '';
 
+const workspaceParam = new URLSearchParams(location.search).get('workspace');
+if (!isPublicBookingPage && workspaceParam) {
+  localStorage.setItem('orbit_workspace_id', workspaceParam);
+  history.replaceState(null, '', `${location.pathname}${location.hash || '#home'}`);
+}
+
 const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
   events: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',

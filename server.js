@@ -783,6 +783,10 @@ function appRedirect(hash, params = {}) {
   return `/${hash ? `#${hash}` : ''}${qs.size ? `?${qs}` : ''}`;
 }
 
+function workspaceRedirect(userId, hash = 'home') {
+  return `/?workspace=${encodeURIComponent(userId)}#${hash}`;
+}
+
 async function body(req) {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
@@ -1222,7 +1226,7 @@ async function api(req, res, url) {
     if (googleOAuthMode === 'mock') {
       db.user.googleLoggedIn = true;
       setSession(res, db.user.id);
-      return redirect(res, '/#home');
+      return redirect(res, workspaceRedirect(db.user.id));
     }
     const stateId = crypto.randomUUID();
     oauthStateStore.set(stateId, { flow: 'login', createdAt: new Date().toISOString() });
@@ -1266,7 +1270,7 @@ async function api(req, res, url) {
           }
         });
       setSession(res, nextDb.user.id);
-      return redirect(res, '/#home');
+      return redirect(res, workspaceRedirect(nextDb.user.id));
     } catch (error) {
       return send(res, 500, { error: error.message });
     }
@@ -1293,7 +1297,7 @@ async function api(req, res, url) {
       if (g) g.connected = true;
       const nextDb = await writeDb(db);
       setSession(res, nextDb.user.id);
-      return redirect(res, '/#home');
+      return redirect(res, workspaceRedirect(nextDb.user.id));
     }
     const stateId = crypto.randomUUID();
     oauthStateStore.set(stateId, { flow: 'calendar', userId: db.user.id, createdAt: new Date().toISOString() });
@@ -1345,7 +1349,7 @@ async function api(req, res, url) {
           }
         });
       setSession(res, nextDb.user.id);
-      return redirect(res, '/#home');
+      return redirect(res, workspaceRedirect(nextDb.user.id));
     } catch (error) {
       return send(res, 500, { error: error.message });
     }
