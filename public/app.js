@@ -1473,18 +1473,55 @@ async function applyAuthStatus() {
     const status = await api('/api/auth/status');
     document.querySelectorAll('[data-provider]').forEach(button => {
       const key = button.dataset.provider === 'azure' ? 'microsoft' : button.dataset.provider;
-      button.hidden = status[key] === false;
+      setAuthOptionAvailability(button, status[key] !== false);
     });
     document.querySelectorAll('[data-action="passkey-login"]').forEach(button => {
-      button.hidden = !status.passkeys || !window.PublicKeyCredential;
+      setAuthOptionAvailability(button, Boolean(status.passkeys && window.PublicKeyCredential));
     });
     document.querySelectorAll('[data-action="sso-login"]').forEach(button => {
-      button.hidden = !status.sso;
+      setAuthOptionAvailability(button, Boolean(status.sso));
     });
-    document.querySelectorAll('[data-email-auth], [data-action="magic-link"], .auth-text-link, [data-email-only]').forEach(element => {
-      element.hidden = !status.email;
+    document.querySelectorAll('[data-email-auth]').forEach(form => {
+      form.classList.toggle('auth-option-unavailable', !status.email);
+      form.querySelectorAll('input, button').forEach(control => { control.disabled = !status.email; });
+      const submit = form.querySelector('button[type="submit"]');
+      if (submit) {
+        submit.dataset.readyLabel ||= submit.textContent;
+        submit.textContent = status.email ? submit.dataset.readyLabel : 'Email setup required';
+      }
     });
+    document.querySelectorAll('[data-action="magic-link"]').forEach(button => {
+      setAuthOptionAvailability(button, Boolean(status.email));
+    });
+    document.querySelectorAll('.auth-text-link').forEach(link => {
+      link.classList.toggle('auth-link-unavailable', !status.email);
+      link.setAttribute('aria-disabled', String(!status.email));
+      link.onclick = status.email ? null : event => event.preventDefault();
+    });
+    const unavailable = [
+      !status.email && 'email',
+      !status.microsoft && 'Microsoft',
+      !status.apple && 'Apple',
+      !status.passkeys && 'passkeys',
+      !status.sso && 'company SSO'
+    ].filter(Boolean);
+    if (unavailable.length) authFeedback(`${unavailable.join(', ')} require administrator setup before they can be used.`);
   } catch {}
+}
+
+function setAuthOptionAvailability(element, available) {
+  element.disabled = !available;
+  element.classList.toggle('auth-option-unavailable', !available);
+  element.setAttribute('aria-disabled', String(!available));
+  if (!available) element.title = 'This method requires administrator setup.';
+  let badge = element.querySelector('.auth-setup-badge');
+  if (!available && !badge) {
+    badge = document.createElement('small');
+    badge.className = 'auth-setup-badge';
+    badge.textContent = 'Setup required';
+    element.appendChild(badge);
+  }
+  if (available) badge?.remove();
 }
 
 function authFeedback(message, error = false) {
