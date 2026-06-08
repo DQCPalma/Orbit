@@ -4,12 +4,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import {
-  generateAuthenticationOptions,
-  generateRegistrationOptions,
-  verifyAuthenticationResponse,
-  verifyRegistrationResponse
-} from '@simplewebauthn/server';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, 'public');
@@ -2246,6 +2240,7 @@ async function api(req, res, url) {
 
   if (method === 'POST' && url.pathname === '/api/auth/passkeys/options') {
     try {
+      const { generateAuthenticationOptions } = await import('@simplewebauthn/server');
       const options = await generateAuthenticationOptions({
         rpID: webauthnRpId,
         userVerification: 'required'
@@ -2263,6 +2258,7 @@ async function api(req, res, url) {
       const challenge = webAuthnChallenge(req);
       const passkey = await findPasskey(input.id);
       if (!challenge || challenge.type !== 'authentication' || !passkey) throw new Error('Passkey verification expired. Try again.');
+      const { verifyAuthenticationResponse } = await import('@simplewebauthn/server');
       const credential = {
         id: passkeyField(passkey, 'credentialId', 'credential_id'),
         publicKey: Buffer.from(passkeyField(passkey, 'publicKey', 'public_key'), 'base64url'),
@@ -2384,6 +2380,7 @@ async function api(req, res, url) {
 
   if (method === 'POST' && url.pathname === '/api/auth/passkeys/register-options') {
     try {
+      const { generateRegistrationOptions } = await import('@simplewebauthn/server');
       const passkeys = await readPasskeys(db);
       const options = await generateRegistrationOptions({
         rpName: 'Orbit',
@@ -2415,6 +2412,7 @@ async function api(req, res, url) {
       if (!challenge || challenge.type !== 'registration' || challenge.userId !== db.user.id) {
         throw new Error('Passkey registration expired. Try again.');
       }
+      const { verifyRegistrationResponse } = await import('@simplewebauthn/server');
       const verification = await verifyRegistrationResponse({
         response: input.credential,
         expectedChallenge: challenge.challenge,
