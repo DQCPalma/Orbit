@@ -4,6 +4,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse
+} from '@simplewebauthn/server';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, 'public');
@@ -36,6 +42,7 @@ const googleOAuthMode = process.env.GOOGLE_OAUTH_MODE || 'real';
 const databaseProvider = process.env.DATABASE_PROVIDER || 'json';
 const supabaseUrl = (process.env.SUPABASE_URL || '').replace(/\/rest\/v1\/?$/, '').replace(/\/$/, '');
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || '';
 const sessionSecret = process.env.ORBIT_SESSION_SECRET || googleClientSecret || supabaseServiceRoleKey || 'orbit-local-dev-secret';
 const tokenEncryptionSecret = process.env.TOKEN_ENCRYPTION_KEY || sessionSecret;
 const resendApiKey = process.env.RESEND_API_KEY || '';
@@ -45,6 +52,11 @@ const oauthStateStore = new Map();
 const appUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : `http://127.0.0.1:${port}`)).replace(/\/$/, '');
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
+const webauthnRpId = process.env.WEBAUTHN_RP_ID || new URL(appUrl).hostname;
+const webauthnOrigin = process.env.WEBAUTHN_ORIGIN || appUrl;
+const microsoftAuthEnabled = process.env.MICROSOFT_AUTH_ENABLED === 'true';
+const appleAuthEnabled = process.env.APPLE_AUTH_ENABLED === 'true';
+const enterpriseSsoEnabled = process.env.ENTERPRISE_SSO_ENABLED === 'true';
 
 const defaultSettings = {
   preferences: {
@@ -191,6 +203,149 @@ async function optionalSupabaseRequest(table, options = {}) {
     if (error.statusCode === 404 || ['PGRST205', '42P01'].includes(error.code)) return null;
     throw error;
   }
+}
+
+async function supabaseAuthRequest(endpoint, { method = 'GET', body: payload, accessToken = '', query = '' } = {}) {
+  if (!supabaseUrl || !supabaseServiceRoleKey) throw new Error('Supabase Auth is not configured.');
+  const response = await fetch(`${supabaseUrl}/auth/v1/${endpoint}${query}`, {
+    method,
+    headers: {
+      apikey: supabaseAnonKey || supabaseServiceRoleKey,
+      Authorization: `Bearer ${accessToken || supabaseServiceRoleKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: payload === undefined ? undefined : JSON.stringify(payload)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.msg || data.message || data.error_description || data.error || `Authentication failed (${response.status}).`);
+    error.statusCode = response.status;
+    error.code = data.error_code || data.code;
+    throw error;
+  }
+  return data;
+}
+
+function authProviderName(identity = {}) {
+  return identity.provider || identity.identity_data?.provider || 'email';
+}
+
+async function workspaceForSupabaseAuthUser(authUser, { createIfMissing = false, provider = 'email' } = {}) {
+  if (!authUser?.id || !authUser.email) throw new Error('The authentication provider did not return a valid user.');
+  let user = (await supabaseRequest('orbit_users', {
+    query: `?auth_user_id=eq.${authUser.id}&select=*&limit=1`
+  }))[0];
+  if (!user) {
+    user = (await supabaseRequest('orbit_users', {
+      query: `?email=eq.${encodeURIComponent(String(authUser.email).toLowerCase())}&select=*&limit=1`
+    }))[0];
+  }
+  if (!user && !createIfMissing) {
+    const error = new Error('No Orbit account exists for this address. Sign up first.');
+    error.code = 'account_not_found';
+    throw error;
+  }
+  const profile = authUser.user_metadata || {};
+  if (!user) {
+    [user] = await supabaseRequest('orbit_users', {
+      method: 'POST',
+      query: '?select=*',
+      body: {
+        auth_user_id: authUser.id,
+        email: String(authUser.email).toLowerCase(),
+        name: profile.full_name || profile.name || String(authUser.email).split('@')[0],
+        title: 'Scheduling host',
+        slug: await uniqueUserSlug(profile.full_name || profile.name || String(authUser.email).split('@')[0]),
+        timezone: seed.availability.timezone,
+        picture_url: profile.avatar_url || profile.picture || null,
+        google_logged_in: provider === 'google',
+        google_calendar_connected: false
+      }
+    });
+  } else {
+    [user] = await supabaseRequest('orbit_users', {
+      method: 'PATCH',
+      query: `?id=eq.${user.id}&select=*`,
+      body: {
+        auth_user_id: authUser.id,
+        google_logged_in: provider === 'google' ? true : user.google_logged_in,
+        picture_url: user.picture_url || profile.avatar_url || profile.picture || null,
+        updated_at: new Date().toISOString()
+      }
+    });
+  }
+  await ensureSupabaseUserResources(user.id);
+  return readSupabaseDb({ userId: user.id });
+}
+
+async function completeSupabaseAuthentication(res, session, { intent = 'login' } = {}) {
+  const authUser = session.user || await supabaseAuthRequest('user', { accessToken: session.access_token });
+  const provider = authProviderName(authUser.identities?.[0] || authUser.app_metadata || {});
+  const nextDb = await workspaceForSupabaseAuthUser(authUser, {
+    createIfMissing: intent === 'signup',
+    provider
+  });
+  setSession(res, nextDb.user.id);
+  setSupabaseAuthSession(res, session);
+  return nextDb;
+}
+
+async function readPasskeys(db) {
+  if (databaseProvider === 'supabase') {
+    return await optionalSupabaseRequest('user_passkeys', {
+      query: `?owner_user_id=eq.${db.user.id}&select=*&order=created_at.asc`
+    }) || [];
+  }
+  db.passkeys ||= [];
+  return db.passkeys.filter(item => item.ownerUserId === db.user.id);
+}
+
+async function savePasskey(db, passkey) {
+  if (databaseProvider === 'supabase') {
+    const [saved] = await supabaseRequest('user_passkeys', { method: 'POST', query: '?select=*', body: passkey });
+    return saved;
+  }
+  db.passkeys ||= [];
+  const saved = {
+    ...passkey,
+    id: passkey.id || crypto.randomUUID(),
+    ownerUserId: db.user.id,
+    createdAt: new Date().toISOString()
+  };
+  db.passkeys.push(saved);
+  await writeDb(db);
+  return saved;
+}
+
+async function updatePasskeyCounter(db, credentialId, counter) {
+  if (databaseProvider === 'supabase') {
+    await supabaseRequest('user_passkeys', {
+      method: 'PATCH',
+      query: `?credential_id=eq.${encodeURIComponent(credentialId)}`,
+      body: { counter, last_used_at: new Date().toISOString() }
+    });
+    return;
+  }
+  const passkey = (db.passkeys || []).find(item => (item.credentialId || item.credential_id) === credentialId);
+  if (passkey) {
+    passkey.counter = counter;
+    passkey.lastUsedAt = new Date().toISOString();
+    await writeDb(db);
+  }
+}
+
+async function findPasskey(credentialId) {
+  if (databaseProvider === 'supabase') {
+    return (await optionalSupabaseRequest('user_passkeys', {
+      query: `?credential_id=eq.${encodeURIComponent(credentialId)}&select=*&limit=1`
+    }))?.[0] || null;
+  }
+  const local = await readDb();
+  return (local.passkeys || []).find(item => (item.credentialId || item.credential_id) === credentialId) || null;
+}
+
+function passkeyField(passkey, camel, snake) {
+  return passkey[camel] ?? passkey[snake];
 }
 
 function isUuid(value) {
@@ -391,7 +546,9 @@ function setCookie(res, name, value, options = {}) {
     `Max-Age=${options.maxAge ?? 60 * 60 * 24 * 90}`
   ];
   if (process.env.VERCEL || process.env.NODE_ENV === 'production') parts.push('Secure');
-  res.setHeader('Set-Cookie', parts.join('; '));
+  const nextCookie = parts.join('; ');
+  const current = res.getHeader('Set-Cookie');
+  res.setHeader('Set-Cookie', current ? [...(Array.isArray(current) ? current : [current]), nextCookie] : nextCookie);
 }
 
 function setSession(res, userId) {
@@ -400,6 +557,25 @@ function setSession(res, userId) {
 
 function clearSession(res) {
   setCookie(res, 'orbit_session', '', { maxAge: 0 });
+  setCookie(res, 'orbit_auth_access', '', { maxAge: 0 });
+  setCookie(res, 'orbit_auth_refresh', '', { maxAge: 0 });
+}
+
+function setSupabaseAuthSession(res, session = {}) {
+  if (session.access_token) {
+    setCookie(res, 'orbit_auth_access', encryptToken(session.access_token), { maxAge: Number(session.expires_in || 3600) });
+  }
+  if (session.refresh_token) {
+    setCookie(res, 'orbit_auth_refresh', encryptToken(session.refresh_token), { maxAge: 60 * 60 * 24 * 90 });
+  }
+}
+
+function supabaseAccessToken(req) {
+  try {
+    return decryptToken(parseCookies(req).orbit_auth_access);
+  } catch {
+    return '';
+  }
 }
 
 function setOAuthState(res, stateId, flow, context = '') {
@@ -415,6 +591,21 @@ function oauthStateContext(req, stateId, flow) {
   const value = unpackCookie(parseCookies(req).orbit_oauth_state);
   if (!value?.startsWith(`${stateId}:${flow}:`)) return '';
   return value.slice(`${stateId}:${flow}:`.length);
+}
+
+function setWebAuthnChallenge(res, payload) {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  setCookie(res, 'orbit_webauthn_challenge', packCookie(encoded), { maxAge: 300 });
+}
+
+function webAuthnChallenge(req) {
+  const encoded = unpackCookie(parseCookies(req).orbit_webauthn_challenge);
+  if (!encoded) return null;
+  try {
+    return JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
 }
 
 async function resetSupabaseSeed() {
@@ -827,6 +1018,7 @@ async function readSupabaseDb({ userId, slug } = {}) {
   return {
     user: {
       id: userRow.id,
+      authUserId: userRow.auth_user_id,
       name: userRow.name,
       email: userRow.email,
       title: userRow.title,
@@ -1665,12 +1857,25 @@ function ensureOAuthStore(db) {
 async function api(req, res, url) {
   const method = req.method;
   const userId = requestUserId(req);
+  const publicAuthRoute = [
+    '/api/auth/status',
+    '/api/auth/email/signup',
+    '/api/auth/email/login',
+    '/api/auth/email/magic-link',
+    '/api/auth/email/forgot-password',
+    '/api/auth/supabase/session',
+    '/api/auth/oauth',
+    '/api/auth/sso',
+    '/api/auth/passkeys/options',
+    '/api/auth/passkeys/verify'
+  ].includes(url.pathname);
   const publicWithoutSession =
     url.pathname.startsWith('/api/public/') ||
     url.pathname === '/api/support/contact' ||
     url.pathname === '/api/oauth/google/status' ||
     url.pathname === '/api/auth/google' ||
     url.pathname === '/api/auth/google/callback' ||
+    publicAuthRoute ||
     url.pathname === '/api/payments/stripe/success' ||
     url.pathname === '/api/payments/stripe/webhook' ||
     (url.pathname === '/api/dev/reset' && !process.env.VERCEL && process.env.NODE_ENV !== 'production');
@@ -1683,6 +1888,7 @@ async function api(req, res, url) {
     url.pathname.startsWith('/api/public/') ||
     url.pathname === '/api/support/contact' ||
     url.pathname === '/api/oauth/google/status' ||
+    publicAuthRoute ||
     url.pathname === '/api/payments/stripe/success' ||
     url.pathname === '/api/payments/stripe/webhook';
   const db = skipsDefaultWorkspace ? null : await readDb(userId ? { userId } : {});
@@ -1891,7 +2097,362 @@ async function api(req, res, url) {
     }
   }
 
+  if (method === 'GET' && url.pathname === '/api/auth/status') {
+    const authUserColumn = databaseProvider === 'supabase'
+      ? await optionalSupabaseRequest('orbit_users', { query: '?select=auth_user_id&limit=1' })
+      : [];
+    const passkeyTable = databaseProvider === 'supabase'
+      ? await optionalSupabaseRequest('user_passkeys', { query: '?select=id&limit=1' })
+      : [];
+    const authReady = authUserColumn !== null && Boolean(supabaseUrl && supabaseServiceRoleKey);
+    return send(res, 200, {
+      email: authReady,
+      google: Boolean(googleClientId && googleClientSecret),
+      microsoft: Boolean(authReady && microsoftAuthEnabled),
+      apple: Boolean(authReady && appleAuthEnabled),
+      passkeys: passkeyTable !== null,
+      sso: Boolean(authReady && enterpriseSsoEnabled)
+    });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/email/signup') {
+    try {
+      const input = await body(req);
+      const email = String(input.email || '').trim().toLowerCase();
+      const password = String(input.password || '');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.');
+      if (password.length < 8) throw new Error('Use at least 8 characters for your password.');
+      const result = await supabaseAuthRequest('signup', {
+        method: 'POST',
+        query: `?redirect_to=${encodeURIComponent(`${appUrl}/auth/complete?intent=signup`)}`,
+        body: {
+          email,
+          password,
+          data: { full_name: String(input.name || '').trim() || email.split('@')[0] }
+        }
+      });
+      if (result.access_token) {
+        const nextDb = await completeSupabaseAuthentication(res, result, { intent: 'signup' });
+        return send(res, 200, { authenticated: true, state: publicState(nextDb) });
+      }
+      return send(res, 202, { authenticated: false, message: 'Check your email to confirm your Orbit account.' });
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/email/login') {
+    try {
+      const input = await body(req);
+      const result = await supabaseAuthRequest('token', {
+        method: 'POST',
+        query: '?grant_type=password',
+        body: {
+          email: String(input.email || '').trim().toLowerCase(),
+          password: String(input.password || '')
+        }
+      });
+      const nextDb = await completeSupabaseAuthentication(res, result, { intent: 'login' });
+      return send(res, 200, { authenticated: true, state: publicState(nextDb) });
+    } catch (error) {
+      return send(res, error.code === 'account_not_found' ? 404 : (error.statusCode || 400), { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/email/magic-link') {
+    try {
+      const input = await body(req);
+      const intent = input.intent === 'signup' ? 'signup' : 'login';
+      const email = String(input.email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.');
+      await supabaseAuthRequest('otp', {
+        method: 'POST',
+        query: `?redirect_to=${encodeURIComponent(`${appUrl}/auth/complete?intent=${intent}`)}`,
+        body: {
+          email,
+          create_user: intent === 'signup',
+          data: { orbit_intent: intent }
+        }
+      });
+      return send(res, 200, { message: 'Magic link sent. Check your email.' });
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/email/forgot-password') {
+    try {
+      const input = await body(req);
+      const email = String(input.email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.');
+      await supabaseAuthRequest('recover', {
+        method: 'POST',
+        query: `?redirect_to=${encodeURIComponent(`${appUrl}/reset-password`)}`,
+        body: { email }
+      });
+      return send(res, 200, { message: 'If that account exists, a recovery link is on its way.' });
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/supabase/session') {
+    try {
+      const input = await body(req);
+      const session = {
+        access_token: String(input.accessToken || ''),
+        refresh_token: String(input.refreshToken || ''),
+        expires_in: Number(input.expiresIn || 3600)
+      };
+      session.user = await supabaseAuthRequest('user', { accessToken: session.access_token });
+      const nextDb = await completeSupabaseAuthentication(res, session, {
+        intent: input.intent === 'signup' ? 'signup' : 'login'
+      });
+      return send(res, 200, { authenticated: true, state: publicState(nextDb) });
+    } catch (error) {
+      return send(res, error.code === 'account_not_found' ? 404 : (error.statusCode || 400), { error: error.message });
+    }
+  }
+
+  if (method === 'GET' && url.pathname === '/api/auth/oauth') {
+    const provider = ['azure', 'apple'].includes(url.searchParams.get('provider')) ? url.searchParams.get('provider') : '';
+    const intent = url.searchParams.get('intent') === 'signup' ? 'signup' : 'login';
+    const enabled = provider === 'azure' ? microsoftAuthEnabled : appleAuthEnabled;
+    if (!provider || !supabaseUrl || !enabled) return send(res, 400, { error: 'That sign-in provider is not configured.' });
+    setCookie(res, 'orbit_auth_intent', packCookie(intent), { maxAge: 600 });
+    const redirectTo = `${appUrl}/auth/complete?intent=${intent}`;
+    const authorizeUrl = new URL(`${supabaseUrl}/auth/v1/authorize`);
+    authorizeUrl.searchParams.set('provider', provider);
+    authorizeUrl.searchParams.set('redirect_to', redirectTo);
+    if (provider === 'azure') authorizeUrl.searchParams.set('scopes', 'email openid profile');
+    return redirect(res, authorizeUrl.toString());
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/sso') {
+    try {
+      if (!enterpriseSsoEnabled) throw new Error('Enterprise SSO is not enabled for this Orbit environment.');
+      const input = await body(req);
+      const email = String(input.email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter your company email address.');
+      const result = await supabaseAuthRequest('sso', {
+        method: 'POST',
+        body: { domain: email.split('@')[1], redirect_to: `${appUrl}/auth/complete?intent=login` }
+      });
+      return send(res, 200, { url: result.url });
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/passkeys/options') {
+    try {
+      const options = await generateAuthenticationOptions({
+        rpID: webauthnRpId,
+        userVerification: 'required'
+      });
+      setWebAuthnChallenge(res, { challenge: options.challenge, type: 'authentication' });
+      return send(res, 200, options);
+    } catch (error) {
+      return send(res, 400, { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/passkeys/verify') {
+    try {
+      const input = await body(req);
+      const challenge = webAuthnChallenge(req);
+      const passkey = await findPasskey(input.id);
+      if (!challenge || challenge.type !== 'authentication' || !passkey) throw new Error('Passkey verification expired. Try again.');
+      const credential = {
+        id: passkeyField(passkey, 'credentialId', 'credential_id'),
+        publicKey: Buffer.from(passkeyField(passkey, 'publicKey', 'public_key'), 'base64url'),
+        counter: Number(passkey.counter || 0),
+        transports: passkey.transports || []
+      };
+      const verification = await verifyAuthenticationResponse({
+        response: input,
+        expectedChallenge: challenge.challenge,
+        expectedOrigin: webauthnOrigin,
+        expectedRPID: webauthnRpId,
+        credential,
+        requireUserVerification: true
+      });
+      if (!verification.verified) throw new Error('Passkey verification failed.');
+      const ownerUserId = passkeyField(passkey, 'ownerUserId', 'owner_user_id');
+      const nextDb = await readDb({ userId: ownerUserId });
+      await updatePasskeyCounter(nextDb, credential.id, verification.authenticationInfo.newCounter);
+      setSession(res, nextDb.user.id);
+      return send(res, 200, { authenticated: true, state: publicState(nextDb) });
+    } catch (error) {
+      return send(res, 400, { error: error.message });
+    }
+  }
+
   if (method === 'GET' && url.pathname === '/api/state') return send(res, 200, publicState(db));
+
+  if (method === 'GET' && url.pathname === '/api/auth/methods') {
+    const passkeys = await readPasskeys(db);
+    let identities = [];
+    let factors = [];
+    if (databaseProvider === 'supabase' && db.user.authUserId) {
+      const authUser = await supabaseAuthRequest(`admin/users/${db.user.authUserId}`).catch(() => null);
+      identities = (authUser?.identities || []).map(identity => ({
+        provider: identity.provider,
+        email: identity.identity_data?.email || authUser.email,
+        createdAt: identity.created_at
+      }));
+      factors = (authUser?.factors || []).map(factor => ({
+        id: factor.id,
+        type: factor.factor_type,
+        status: factor.status,
+        friendlyName: factor.friendly_name
+      }));
+    } else if (db.user.googleLoggedIn) {
+      identities = [{ provider: 'google', email: db.user.email }];
+    }
+    return send(res, 200, {
+      identities,
+      factors,
+      canManageSupabaseAuth: Boolean(db.user.authUserId && supabaseAccessToken(req)),
+      passkeys: passkeys.map(passkey => ({
+        id: passkey.id,
+        name: passkey.name || 'Passkey',
+        createdAt: passkey.created_at || passkey.createdAt,
+        lastUsedAt: passkey.last_used_at || passkey.lastUsedAt
+      }))
+    });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/password') {
+    try {
+      const accessToken = supabaseAccessToken(req);
+      const input = await body(req);
+      if (!accessToken) throw new Error('Log in with email or a linked provider before setting a password.');
+      if (String(input.password || '').length < 8) throw new Error('Use at least 8 characters for your password.');
+      await supabaseAuthRequest('user', {
+        method: 'PUT',
+        accessToken,
+        body: { password: String(input.password) }
+      });
+      return send(res, 200, { ok: true, message: 'Password updated.' });
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/mfa/enroll') {
+    try {
+      const accessToken = supabaseAccessToken(req);
+      if (!accessToken) throw new Error('Log in through Supabase Auth before enabling MFA.');
+      const result = await supabaseAuthRequest('factors', {
+        method: 'POST',
+        accessToken,
+        body: { factor_type: 'totp', friendly_name: 'Orbit authenticator' }
+      });
+      return send(res, 200, {
+        id: result.id,
+        qrCode: result.totp?.qr_code,
+        secret: result.totp?.secret,
+        uri: result.totp?.uri
+      });
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/mfa/verify') {
+    try {
+      const accessToken = supabaseAccessToken(req);
+      const input = await body(req);
+      if (!accessToken) throw new Error('Your authentication session has expired.');
+      const challenge = await supabaseAuthRequest(`factors/${encodeURIComponent(input.factorId)}/challenge`, {
+        method: 'POST',
+        accessToken,
+        body: {}
+      });
+      const verified = await supabaseAuthRequest(`factors/${encodeURIComponent(input.factorId)}/verify`, {
+        method: 'POST',
+        accessToken,
+        body: { challenge_id: challenge.id, code: String(input.code || '').trim() }
+      });
+      setSupabaseAuthSession(res, verified);
+      return send(res, 200, { ok: true, message: 'Authenticator app enabled.' });
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/passkeys/register-options') {
+    try {
+      const passkeys = await readPasskeys(db);
+      const options = await generateRegistrationOptions({
+        rpName: 'Orbit',
+        rpID: webauthnRpId,
+        userName: db.user.email,
+        userID: Buffer.from(db.user.id),
+        userDisplayName: db.user.name,
+        attestationType: 'none',
+        excludeCredentials: passkeys.map(passkey => ({
+          id: passkeyField(passkey, 'credentialId', 'credential_id'),
+          transports: passkey.transports || []
+        })),
+        authenticatorSelection: {
+          residentKey: 'required',
+          userVerification: 'required'
+        }
+      });
+      setWebAuthnChallenge(res, { challenge: options.challenge, type: 'registration', userId: db.user.id });
+      return send(res, 200, options);
+    } catch (error) {
+      return send(res, 400, { error: error.message });
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/passkeys/register-verify') {
+    try {
+      const input = await body(req);
+      const challenge = webAuthnChallenge(req);
+      if (!challenge || challenge.type !== 'registration' || challenge.userId !== db.user.id) {
+        throw new Error('Passkey registration expired. Try again.');
+      }
+      const verification = await verifyRegistrationResponse({
+        response: input.credential,
+        expectedChallenge: challenge.challenge,
+        expectedOrigin: webauthnOrigin,
+        expectedRPID: webauthnRpId,
+        requireUserVerification: true
+      });
+      if (!verification.verified) throw new Error('Passkey registration failed.');
+      const credential = verification.registrationInfo.credential;
+      const saved = await savePasskey(db, {
+        owner_user_id: db.user.id,
+        credential_id: credential.id,
+        public_key: Buffer.from(credential.publicKey).toString('base64url'),
+        counter: credential.counter,
+        transports: input.credential.response?.transports || [],
+        device_type: verification.registrationInfo.credentialDeviceType,
+        backed_up: verification.registrationInfo.credentialBackedUp,
+        name: String(input.name || 'This device').trim().slice(0, 80)
+      });
+      return send(res, 201, { id: saved.id, name: saved.name, message: 'Passkey added.' });
+    } catch (error) {
+      return send(res, 400, { error: error.message });
+    }
+  }
+
+  if (method === 'DELETE' && url.pathname.startsWith('/api/auth/passkeys/')) {
+    const id = url.pathname.split('/').pop();
+    if (databaseProvider === 'supabase') {
+      await supabaseRequest('user_passkeys', {
+        method: 'DELETE',
+        query: `?id=eq.${encodeURIComponent(id)}&owner_user_id=eq.${db.user.id}`
+      });
+    } else {
+      db.passkeys = (db.passkeys || []).filter(item => !(item.id === id && item.ownerUserId === db.user.id));
+      await writeDb(db);
+    }
+    return send(res, 200, { ok: true });
+  }
 
   if (method === 'PATCH' && url.pathname === '/api/profile') {
     try {

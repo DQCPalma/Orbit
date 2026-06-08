@@ -2,7 +2,7 @@ const $ = (q, el = document) => el.querySelector(q);
 const app = $('#app');
 let state;
 const pathSlug = location.pathname.split('/').filter(Boolean)[0] || '';
-const marketingRoutes = new Set(['', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy', 'login', 'signup']);
+const marketingRoutes = new Set(['', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy', 'login', 'signup', 'forgot-password', 'reset-password', 'auth']);
 const isMarketingPage = marketingRoutes.has(pathSlug) && !location.hash;
 const publicSlug = marketingRoutes.has(pathSlug) ? '' : pathSlug;
 const isPublicBookingPage = Boolean(publicSlug);
@@ -137,7 +137,7 @@ function signIn() {
         <p class="eyebrow">Orbit workspace</p>
         <h1>Sign in to manage your schedule</h1>
         <p>Your bookings, availability, integrations, payments, and settings stay private until you authenticate.</p>
-        <button class="lime-btn auth-gate-button" data-action="google-login" data-auth-intent="login">Continue with Google</button>
+        <a class="lime-btn auth-gate-button" href="/login">Choose a sign-in method</a>
         <p class="auth-gate-switch">New to Orbit? <a href="/signup">Create a free account</a></p>
         <a href="/" class="auth-gate-link">Return to Orbit</a>
       </div>
@@ -658,9 +658,14 @@ function settings() {
           <p class="muted-p">Stripe checkout is ${billing.checkoutReady ? 'ready on this environment' : 'waiting for STRIPE_SECRET_KEY in Vercel'}. Mock mode keeps paid booking tests moving before launch.</p>
         </section>
         <section class="card settings-card form-stack">
-          <div class="card-head"><h3>Account</h3><span class="muted-tag">Security</span></div>
+          <div class="card-head"><h3>Account security</h3><span class="muted-tag">Access</span></div>
           <div class="account-row">${avatar(state.user.name, 42)}<div><strong>${escapeHtml(state.user.name)}</strong><small>${escapeHtml(state.user.email || 'No email connected')}</small></div></div>
-          <p class="muted-p">Google account is ${state.user.googleLoggedIn ? 'connected' : 'not connected'}. Calendar is ${state.user.googleCalendarConnected ? 'connected' : 'not connected'}.</p>
+          <div id="authMethods" class="auth-methods"><p class="muted-p">Loading connected sign-in methods...</p></div>
+          <div class="security-actions">
+            <button type="button" class="ghost-btn head-btn" data-add-passkey>Add a passkey</button>
+            <button type="button" class="ghost-btn head-btn" data-enable-mfa>Enable authenticator app</button>
+            <button type="button" class="ghost-btn head-btn" data-set-password>Set or change password</button>
+          </div>
           <button type="button" class="ghost-btn head-btn danger" data-logout>Sign out on this device</button>
         </section>
       </form>
@@ -674,6 +679,7 @@ function settings() {
   form.paymentProvider.value = billing.provider || 'stripe';
   form.currency.value = billing.currency || 'USD';
   form.paymentMode.value = billing.mode || 'auto';
+  loadAuthMethods();
 }
 
 function settingCheck(name, title, sub, checked) {
@@ -814,10 +820,10 @@ function authMarketing(mode) {
         <div>
           <p class="eyebrow">${signup ? 'Start free' : 'Welcome back'}</p>
           <h1>${signup ? 'Create a scheduling workspace that feels like yours.' : 'Return to your Orbit workspace.'}</h1>
-          <p>${signup ? 'Google creates your secure account, then Orbit guides you through your profile, availability, calendar, and first event types.' : 'Use the Google account connected to your Orbit workspace.'}</p>
+          <p>${signup ? 'Choose your preferred secure sign-up method, then Orbit guides you through your profile, availability, calendar, and first event types.' : 'Use any sign-in method connected to your Orbit account.'}</p>
         </div>
         <ol class="signup-steps">
-          <li><span>1</span><div><strong>Continue with Google</strong><small>Secure account access without another password.</small></div></li>
+          <li><span>1</span><div><strong>Choose how to sign in</strong><small>Google, Microsoft, Apple, email, SSO, or a passkey.</small></div></li>
           <li><span>2</span><div><strong>Set your availability</strong><small>Choose working hours, buffers, and booking rules.</small></div></li>
           <li><span>3</span><div><strong>Share your booking link</strong><small>Start accepting meetings in a few minutes.</small></div></li>
         </ol>
@@ -825,15 +831,58 @@ function authMarketing(mode) {
       <section class="signup-action">
         <div class="signup-panel">
           <h2>${signup ? 'Create your free account' : 'Log in to Orbit'}</h2>
-          <p>${signup ? 'No credit card required.' : 'Continue with your connected Google account.'}</p>
+          <p>${signup ? 'No credit card required. Choose the method that suits you.' : 'Use any method already connected to your account.'}</p>
           ${errorMessage ? `<p class="auth-error">${errorMessage}</p>` : ''}
-          <button class="google-auth-button" data-action="google-login" data-auth-intent="${mode}"><span>G</span>${signup ? 'Sign up with Google' : 'Continue with Google'}</button>
-          <div class="auth-divider"><span>Secure Google authentication</span></div>
+          <div class="social-auth-grid">
+            <button class="provider-auth-button" data-action="google-login" data-auth-intent="${mode}"><span class="provider-mark google-mark">G</span>Google</button>
+            <button class="provider-auth-button" data-action="oauth-login" data-provider="azure" data-auth-intent="${mode}"><span class="provider-mark microsoft-mark">M</span>Microsoft</button>
+            <button class="provider-auth-button" data-action="oauth-login" data-provider="apple" data-auth-intent="${mode}"><span class="provider-mark apple-mark">A</span>Apple</button>
+            ${signup ? '' : `<button class="provider-auth-button" data-action="passkey-login"><span class="provider-mark passkey-mark">${I.check}</span>Passkey</button>`}
+          </div>
+          <div class="auth-divider" data-email-only><span>or continue with email</span></div>
+          <form class="email-auth-form" data-email-auth="${mode}">
+            ${signup ? '<label>Full name<input class="form-input" name="name" autocomplete="name" required placeholder="Your name"></label>' : ''}
+            <label>Email<input class="form-input" name="email" type="email" autocomplete="email" required placeholder="you@company.com"></label>
+            <label>Password<input class="form-input" name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="8" required placeholder="At least 8 characters"></label>
+            <button class="lime-btn auth-submit" type="submit">${signup ? 'Create account' : 'Log in'}</button>
+          </form>
+          <button class="auth-text-button" data-action="magic-link" data-auth-intent="${mode}">Email me a magic link instead</button>
+          ${signup ? '' : '<a class="auth-text-link" href="/forgot-password">Forgot your password?</a>'}
+          ${signup ? '' : '<button class="auth-text-button" data-action="sso-login">Log in with company SSO</button>'}
+          <p class="auth-feedback" data-auth-feedback></p>
           <p class="auth-legal">${signup ? 'By signing up, you agree to the' : 'By continuing, you agree to the'} <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
           <p class="auth-switch">${signup ? 'Already have an account?' : 'New to Orbit?'} <a href="/${signup ? 'login' : 'signup'}">${signup ? 'Log in' : 'Sign up free'}</a></p>
         </div>
       </section>
     </main>`;
+}
+
+function recoveryMarketing(mode) {
+  const reset = mode === 'reset-password';
+  return `
+    <main class="signup-page auth-compact-page">
+      <section class="signup-story">
+        <a class="marketing-brand" href="/">${logo()}</a>
+        <div><p class="eyebrow">Account recovery</p><h1>${reset ? 'Choose a new password.' : 'Get back into your workspace.'}</h1><p>${reset ? 'Use a strong password that you do not use elsewhere.' : 'We will send a secure recovery link if an Orbit account exists for that email.'}</p></div>
+      </section>
+      <section class="signup-action">
+        <div class="signup-panel">
+          <h2>${reset ? 'Reset password' : 'Forgot password'}</h2>
+          <form data-recovery-form="${reset ? 'reset' : 'request'}" class="email-auth-form">
+            ${reset
+              ? '<label>New password<input class="form-input" name="password" type="password" minlength="8" autocomplete="new-password" required></label>'
+              : '<label>Email<input class="form-input" name="email" type="email" autocomplete="email" required placeholder="you@company.com"></label>'}
+            <button class="lime-btn auth-submit" type="submit">${reset ? 'Update password' : 'Send recovery link'}</button>
+          </form>
+          <p class="auth-feedback" data-auth-feedback></p>
+          <p class="auth-switch"><a href="/login">Return to login</a></p>
+        </div>
+      </section>
+    </main>`;
+}
+
+function authCompleteMarketing() {
+  return `<main class="auth-complete"><div class="signup-panel"><div class="auth-spinner"></div><h2>Completing secure sign-in</h2><p data-auth-feedback>Please keep this page open for a moment.</p></div></main>`;
 }
 
 function marketing(route = 'landing') {
@@ -905,6 +954,17 @@ function marketing(route = 'landing') {
   if (route === 'login' || route === 'signup') {
     app.innerHTML = `<div class="marketing auth-marketing">${authMarketing(route)}</div>`;
     bind();
+    return;
+  }
+  if (route === 'forgot-password' || route === 'reset-password') {
+    app.innerHTML = `<div class="marketing auth-marketing">${recoveryMarketing(route)}</div>`;
+    bind();
+    if (route === 'reset-password') completeAuthRedirect({ stayOnPage: true });
+    return;
+  }
+  if (route === 'auth') {
+    app.innerHTML = `<div class="marketing auth-marketing">${authCompleteMarketing()}</div>`;
+    completeAuthRedirect();
     return;
   }
   if (route === 'landing') {
@@ -1405,7 +1465,302 @@ async function startGoogleLogin(event) {
   state = await api('/api/auth/google', { method: 'POST', body: { intent } });
   signedOut = false;
   toast('Google Client Secret needed for real login');
+  window.location.href = '/#home';
+}
+
+async function applyAuthStatus() {
+  try {
+    const status = await api('/api/auth/status');
+    document.querySelectorAll('[data-provider]').forEach(button => {
+      const key = button.dataset.provider === 'azure' ? 'microsoft' : button.dataset.provider;
+      button.hidden = status[key] === false;
+    });
+    document.querySelectorAll('[data-action="passkey-login"]').forEach(button => {
+      button.hidden = !status.passkeys || !window.PublicKeyCredential;
+    });
+    document.querySelectorAll('[data-action="sso-login"]').forEach(button => {
+      button.hidden = !status.sso;
+    });
+    document.querySelectorAll('[data-email-auth], [data-action="magic-link"], .auth-text-link, [data-email-only]').forEach(element => {
+      element.hidden = !status.email;
+    });
+  } catch {}
+}
+
+function authFeedback(message, error = false) {
+  const target = document.querySelector('[data-auth-feedback]');
+  if (!target) return;
+  target.textContent = message;
+  target.classList.toggle('error', error);
+}
+
+async function submitEmailAuth(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const intent = form.dataset.emailAuth;
+  const values = Object.fromEntries(new FormData(form).entries());
+  try {
+    const result = await withBusy(form.querySelector('button[type="submit"]'), intent === 'signup' ? 'Creating...' : 'Logging in...', () => api(`/api/auth/email/${intent}`, {
+      method: 'POST',
+      body: values
+    }));
+    if (result.authenticated) {
+      window.location.href = '/#home';
+      return;
+    }
+    authFeedback(result.message || 'Check your email.');
+  } catch (error) {
+    authFeedback(error.message, true);
+  }
+}
+
+async function requestMagicLink(event) {
+  const panel = event.currentTarget.closest('.signup-panel');
+  const email = panel?.querySelector('input[name="email"]')?.value.trim();
+  if (!email) {
+    authFeedback('Enter your email address first.', true);
+    panel?.querySelector('input[name="email"]')?.focus();
+    return;
+  }
+  try {
+    const result = await withBusy(event.currentTarget, 'Sending...', () => api('/api/auth/email/magic-link', {
+      method: 'POST',
+      body: { email, intent: event.currentTarget.dataset.authIntent }
+    }));
+    authFeedback(result.message);
+  } catch (error) {
+    authFeedback(error.message, true);
+  }
+}
+
+function startOAuthLogin(event) {
+  const provider = event.currentTarget.dataset.provider;
+  const intent = event.currentTarget.dataset.authIntent || 'login';
+  window.location.href = `/api/auth/oauth?provider=${encodeURIComponent(provider)}&intent=${intent}`;
+}
+
+async function startSsoLogin() {
+  const panel = document.querySelector('.signup-panel');
+  const emailInput = panel?.querySelector('input[name="email"]');
+  const email = emailInput?.value.trim();
+  if (!email) {
+    authFeedback('Enter your company email address first.', true);
+    emailInput?.focus();
+    return;
+  }
+  try {
+    const result = await api('/api/auth/sso', { method: 'POST', body: { email } });
+    window.location.href = result.url;
+  } catch (error) {
+    authFeedback(error.message, true);
+  }
+}
+
+function base64urlToBytes(value) {
+  const base64 = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
+  return Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+}
+
+function bytesToBase64url(value) {
+  const bytes = new Uint8Array(value);
+  let binary = '';
+  bytes.forEach(byte => { binary += String.fromCharCode(byte); });
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function serializeCredential(credential) {
+  const response = credential.response;
+  const serialized = {
+    id: credential.id,
+    rawId: bytesToBase64url(credential.rawId),
+    type: credential.type,
+    authenticatorAttachment: credential.authenticatorAttachment,
+    clientExtensionResults: credential.getClientExtensionResults(),
+    response: {
+      clientDataJSON: bytesToBase64url(response.clientDataJSON)
+    }
+  };
+  if ('attestationObject' in response) {
+    serialized.response.attestationObject = bytesToBase64url(response.attestationObject);
+    serialized.response.transports = response.getTransports?.() || [];
+  } else {
+    serialized.response.authenticatorData = bytesToBase64url(response.authenticatorData);
+    serialized.response.signature = bytesToBase64url(response.signature);
+    serialized.response.userHandle = response.userHandle ? bytesToBase64url(response.userHandle) : null;
+  }
+  return serialized;
+}
+
+function preparePublicKeyOptions(options, registration = false) {
+  const prepared = { ...options, challenge: base64urlToBytes(options.challenge) };
+  if (registration) {
+    prepared.user = { ...options.user, id: base64urlToBytes(options.user.id) };
+    prepared.excludeCredentials = (options.excludeCredentials || []).map(item => ({ ...item, id: base64urlToBytes(item.id) }));
+  } else {
+    prepared.allowCredentials = (options.allowCredentials || []).map(item => ({ ...item, id: base64urlToBytes(item.id) }));
+  }
+  return prepared;
+}
+
+async function loginWithPasskey(event) {
+  if (!window.PublicKeyCredential) return authFeedback('Passkeys are not supported in this browser.', true);
+  try {
+    const options = await api('/api/auth/passkeys/options', { method: 'POST', body: {} });
+    const credential = await navigator.credentials.get({ publicKey: preparePublicKeyOptions(options) });
+    const result = await withBusy(event.currentTarget, 'Checking...', () => api('/api/auth/passkeys/verify', {
+      method: 'POST',
+      body: serializeCredential(credential)
+    }));
+    if (result.authenticated) window.location.href = '/#home';
+  } catch (error) {
+    authFeedback(error.message || 'Passkey sign-in was canceled.', true);
+  }
+}
+
+async function completeAuthRedirect({ stayOnPage = false } = {}) {
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const accessToken = hash.get('access_token');
+  const refreshToken = hash.get('refresh_token');
+  if (!accessToken) {
+    if (!stayOnPage) authFeedback('The authentication link is invalid or has expired.', true);
+    return;
+  }
+  try {
+    const intent = new URLSearchParams(location.search).get('intent') || 'login';
+    await api('/api/auth/supabase/session', {
+      method: 'POST',
+      body: {
+        accessToken,
+        refreshToken,
+        expiresIn: Number(hash.get('expires_in') || 3600),
+        intent
+      }
+    });
+    history.replaceState({}, '', stayOnPage ? '/reset-password' : '/auth/complete');
+    if (!stayOnPage) window.location.href = '/#home';
+  } catch (error) {
+    authFeedback(error.message, true);
+  }
+}
+
+async function submitRecovery(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const values = Object.fromEntries(new FormData(form).entries());
+  try {
+    if (form.dataset.recoveryForm === 'request') {
+      const result = await withBusy(form.querySelector('button'), 'Sending...', () => api('/api/auth/email/forgot-password', { method: 'POST', body: values }));
+      authFeedback(result.message);
+      return;
+    }
+    const result = await withBusy(form.querySelector('button'), 'Updating...', () => api('/api/auth/password', { method: 'POST', body: values }));
+    authFeedback(result.message);
+    setTimeout(() => { window.location.href = '/#home'; }, 700);
+  } catch (error) {
+    authFeedback(error.message, true);
+  }
+}
+
+async function loadAuthMethods() {
+  const container = $('#authMethods');
+  if (!container) return;
+  try {
+    const methods = await api('/api/auth/methods');
+    const labels = { email: 'Email', google: 'Google', azure: 'Microsoft', apple: 'Apple', sso: 'Company SSO' };
+    const identityRows = methods.identities.length
+      ? methods.identities.map(identity => `<div class="auth-method-row"><span class="auth-method-icon">${(labels[identity.provider] || identity.provider).slice(0, 1)}</span><div><strong>${labels[identity.provider] || cap(identity.provider)}</strong><small>${escapeHtml(identity.email || state.user.email)}</small></div><span class="connected-label">Connected</span></div>`).join('')
+      : '<p class="muted-p">Your current Google session is active. Connect a Supabase Auth method to manage additional security options.</p>';
+    const passkeyRows = methods.passkeys.map(passkey => `<div class="auth-method-row"><span class="auth-method-icon">${I.check}</span><div><strong>${escapeHtml(passkey.name)}</strong><small>Passkey${passkey.lastUsedAt ? ` · last used ${new Date(passkey.lastUsedAt).toLocaleDateString()}` : ''}</small></div><button type="button" class="icon-btn danger" title="Remove passkey" data-remove-passkey="${passkey.id}">${I.x}</button></div>`).join('');
+    const mfa = methods.factors.some(factor => factor.type === 'totp' && factor.status === 'verified');
+    container.innerHTML = `${identityRows}${passkeyRows}<p class="security-status">${mfa ? `${I.check} Authenticator app enabled` : 'Authenticator app not enabled'}</p>`;
+    document.querySelectorAll('[data-enable-mfa], [data-set-password]').forEach(button => {
+      button.disabled = !methods.canManageSupabaseAuth;
+      if (button.disabled) button.title = 'Log in using email, Microsoft, Apple, or SSO to manage this option.';
+    });
+    container.querySelectorAll('[data-remove-passkey]').forEach(button => {
+      button.onclick = async () => {
+        await api(`/api/auth/passkeys/${button.dataset.removePasskey}`, { method: 'DELETE' });
+        toast('Passkey removed');
+        loadAuthMethods();
+      };
+    });
+  } catch (error) {
+    container.innerHTML = `<p class="muted-p">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+async function addPasskey() {
+  if (!window.PublicKeyCredential) return toast('Passkeys are not supported in this browser');
+  try {
+    const options = await api('/api/auth/passkeys/register-options', { method: 'POST', body: {} });
+    const credential = await navigator.credentials.create({ publicKey: preparePublicKeyOptions(options, true) });
+    await api('/api/auth/passkeys/register-verify', {
+      method: 'POST',
+      body: { name: 'Orbit passkey', credential: serializeCredential(credential) }
+    });
+    toast('Passkey added');
+    loadAuthMethods();
+  } catch (error) {
+    toast(error.message || 'Passkey setup was canceled');
+  }
+}
+
+async function openMfaSetup() {
+  try {
+    const enrollment = await api('/api/auth/mfa/enroll', { method: 'POST', body: {} });
+    modal = `<div class="modal-backdrop"><div class="modal security-modal">
+      <div class="modal-head"><h2>Enable authenticator app</h2><button class="icon-btn" data-close-modal>${I.x}</button></div>
+      <p class="muted-p">Scan this code with Google Authenticator, Microsoft Authenticator, 1Password, or another TOTP app.</p>
+      ${enrollment.qrCode ? `<img class="mfa-qr" src="${escapeHtml(enrollment.qrCode)}" alt="Authenticator QR code">` : ''}
+      ${enrollment.secret ? `<div class="mfa-secret"><span>Manual key</span><code>${escapeHtml(enrollment.secret)}</code></div>` : ''}
+      <form id="mfaVerifyForm" class="form-stack">
+        <input type="hidden" name="factorId" value="${escapeHtml(enrollment.id)}">
+        <label>6-digit code<input class="form-input" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+        <div class="modal-actions"><button type="button" class="ghost-btn head-btn" data-close-modal>Cancel</button><button class="lime-btn head-btn">Enable MFA</button></div>
+      </form>
+    </div></div>`;
+    render();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function verifyMfa(event) {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+  try {
+    await withBusy(event.submitter, 'Verifying...', () => api('/api/auth/mfa/verify', { method: 'POST', body: values }));
+    modal = '';
+    toast('Authenticator app enabled');
+    render();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+function openPasswordSetup() {
+  modal = `<div class="modal-backdrop"><div class="modal security-modal">
+    <div class="modal-head"><h2>Set account password</h2><button class="icon-btn" data-close-modal>${I.x}</button></div>
+    <p class="muted-p">This adds email and password as another way to access the same Orbit workspace.</p>
+    <form id="passwordSetupForm" class="form-stack">
+      <label>New password<input class="form-input" name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+      <div class="modal-actions"><button type="button" class="ghost-btn head-btn" data-close-modal>Cancel</button><button class="lime-btn head-btn">Save password</button></div>
+    </form>
+  </div></div>`;
   render();
+}
+
+async function saveAccountPassword(event) {
+  event.preventDefault();
+  try {
+    const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+    await withBusy(event.submitter, 'Saving...', () => api('/api/auth/password', { method: 'POST', body: values }));
+    modal = '';
+    toast('Password updated');
+    render();
+  } catch (error) {
+    toast(error.message);
+  }
 }
 
 async function startGoogleCalendarConnect() {
@@ -1421,6 +1776,13 @@ async function startGoogleCalendarConnect() {
 function bind() {
   document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => go(b.dataset.nav));
   document.querySelectorAll('[data-action="google-login"]').forEach(b => b.onclick = startGoogleLogin);
+  document.querySelectorAll('[data-action="oauth-login"]').forEach(b => b.onclick = startOAuthLogin);
+  document.querySelectorAll('[data-action="magic-link"]').forEach(b => b.onclick = requestMagicLink);
+  document.querySelectorAll('[data-action="passkey-login"]').forEach(b => b.onclick = loginWithPasskey);
+  document.querySelectorAll('[data-action="sso-login"]').forEach(b => b.onclick = startSsoLogin);
+  document.querySelectorAll('[data-email-auth]').forEach(form => form.onsubmit = submitEmailAuth);
+  document.querySelectorAll('[data-recovery-form]').forEach(form => form.onsubmit = submitRecovery);
+  if (document.querySelector('.signup-panel')) applyAuthStatus();
   document.querySelectorAll('[data-action="connect-calendar"]').forEach(b => b.onclick = startGoogleCalendarConnect);
   document.querySelectorAll('[data-action="copy-link"]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`${location.origin}/${state.user.slug}`); toast('Booking link copied'); });
   document.querySelectorAll('[data-copy-event]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`${location.origin}/${state.user.slug}`); toast('Event link copied'); });
@@ -1438,6 +1800,9 @@ function bind() {
   document.querySelectorAll('[data-save-availability]').forEach(b => b.onclick = saveAvailability);
   document.querySelectorAll('[data-save-profile]').forEach(b => b.onclick = saveProfile);
   document.querySelectorAll('[data-save-settings]').forEach(b => b.onclick = saveSettings);
+  document.querySelectorAll('[data-add-passkey]').forEach(b => b.onclick = addPasskey);
+  document.querySelectorAll('[data-enable-mfa]').forEach(b => b.onclick = openMfaSetup);
+  document.querySelectorAll('[data-set-password]').forEach(b => b.onclick = openPasswordSetup);
   document.querySelectorAll('[data-logout]').forEach(b => b.onclick = logout);
   document.querySelectorAll('[data-open-public]').forEach(b => b.onclick = () => window.open(`/${state.user.slug}`, '_blank'));
   document.querySelectorAll('[data-onboard-day]').forEach(b => b.onclick = () => b.classList.toggle('active'));
@@ -1453,12 +1818,16 @@ function bind() {
   if (settingsForm) settingsForm.onsubmit = saveSettings;
   const onboardingForm = $('#onboardingForm');
   if (onboardingForm) onboardingForm.onsubmit = completeOnboarding;
+  const mfaVerifyForm = $('#mfaVerifyForm');
+  if (mfaVerifyForm) mfaVerifyForm.onsubmit = verifyMfa;
+  const passwordSetupForm = $('#passwordSetupForm');
+  if (passwordSetupForm) passwordSetupForm.onsubmit = saveAccountPassword;
 }
 
 function render() {
   if (isMarketingPage) return marketing(page);
   if (signedOut && !isPublicBookingPage) return signIn();
-  if (!isPublicBookingPage && state.user.googleLoggedIn && !state.user.onboardingCompleted && page !== 'onboarding') {
+  if (!isPublicBookingPage && !state.user.onboardingCompleted && page !== 'onboarding') {
     page = 'onboarding';
     location.hash = 'onboarding';
   }
@@ -1471,7 +1840,7 @@ function render() {
   if (page === 'guest') return guest();
   if (page === 'profile') return profile();
   if (page === 'settings') return settings();
-  if (['landing', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy', 'login', 'signup'].includes(page)) return marketing(page);
+  if (['landing', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy', 'login', 'signup', 'forgot-password', 'reset-password', 'auth'].includes(page)) return marketing(page);
   return home();
 }
 

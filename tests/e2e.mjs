@@ -84,8 +84,9 @@ try {
   }));
   await page.goto(`${base}/#home`, { waitUntil: 'networkidle' });
   await assertVisible('text=Sign in to manage your schedule');
-  await page.click('text=Continue with Google');
-  await assertVisible('text=Google Client Secret needed for real login');
+  await page.click('text=Choose a sign-in method');
+  await assertVisible('text=Log in to Orbit');
+  await page.click('[data-action="google-login"]');
   await assertVisible('text=Set up your workspace');
 
   await page.locator('[data-action="connect-calendar"]').first().click();
@@ -190,10 +191,15 @@ try {
   await assertVisible('text=Sign up free');
   await page.goto(`${base}/signup`, { waitUntil: 'networkidle' });
   await assertVisible('text=Create your free account');
-  await assertVisible('text=Sign up with Google');
+  await assertVisible('[data-action="google-login"]');
+  await assertVisible('[data-email-auth="signup"]');
   await page.goto(`${base}/login`, { waitUntil: 'networkidle' });
   await assertVisible('text=Log in to Orbit');
   await assertVisible('text=New to Orbit?');
+  await assertVisible('text=Email me a magic link instead');
+  await page.goto(`${base}/forgot-password`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Forgot password');
+  await assertVisible('[data-recovery-form="request"]');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
   await assertVisible('text=Start scheduling free');
