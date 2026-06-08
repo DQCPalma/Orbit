@@ -185,6 +185,26 @@ try {
   const managedBooking = afterManage.bookings.find(b => b.id === publicBooking.id);
   assert.equal(managedBooking.status, 'upcoming');
 
+  await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Turn availability into meetings that move work forward.');
+  await assertVisible('text=Sign up free');
+  await page.goto(`${base}/signup`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Create your free account');
+  await assertVisible('text=Sign up with Google');
+  await page.goto(`${base}/login`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Log in to Orbit');
+  await assertVisible('text=New to Orbit?');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Start scheduling free');
+  const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(mobileOverflow <= 1, `Landing page overflows the mobile viewport by ${mobileOverflow}px`);
+  await page.goto(`${base}/signup`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Create your free account');
+  const signupOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(signupOverflow <= 1, `Signup page overflows the mobile viewport by ${signupOverflow}px`);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
   await page.goto(`${base}/pricing`, { waitUntil: 'networkidle' });
   await assertVisible('text=Simple pricing for every stage');
   await page.goto(`${base}/contact`, { waitUntil: 'networkidle' });
@@ -196,7 +216,7 @@ try {
   await page.click('text=Submit request');
   await assertVisible('text=Request saved.');
 
-  console.log('E2E passed: auth, calendar, events, settings, branding, availability, integrations, guest booking, rescheduling, payments, cancellation, marketing, and support.');
+  console.log('E2E passed: auth, calendar, events, settings, branding, availability, integrations, guest booking, rescheduling, payments, cancellation, responsive marketing, signup, login, and support.');
 } catch (error) {
   failed = error;
   console.error(error);

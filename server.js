@@ -402,12 +402,19 @@ function clearSession(res) {
   setCookie(res, 'orbit_session', '', { maxAge: 0 });
 }
 
-function setOAuthState(res, stateId, flow) {
-  setCookie(res, 'orbit_oauth_state', packCookie(`${stateId}:${flow}`), { maxAge: 600 });
+function setOAuthState(res, stateId, flow, context = '') {
+  setCookie(res, 'orbit_oauth_state', packCookie(`${stateId}:${flow}:${context}`), { maxAge: 600 });
 }
 
 function hasOAuthState(req, stateId, flow) {
-  return unpackCookie(parseCookies(req).orbit_oauth_state) === `${stateId}:${flow}`;
+  const value = unpackCookie(parseCookies(req).orbit_oauth_state);
+  return value === `${stateId}:${flow}` || value?.startsWith(`${stateId}:${flow}:`);
+}
+
+function oauthStateContext(req, stateId, flow) {
+  const value = unpackCookie(parseCookies(req).orbit_oauth_state);
+  if (!value?.startsWith(`${stateId}:${flow}:`)) return '';
+  return value.slice(`${stateId}:${flow}:`.length);
 }
 
 async function resetSupabaseSeed() {
@@ -644,10 +651,15 @@ async function saveOnboarding(db, input) {
   return writeDb(savedDb);
 }
 
-async function findOrCreateSupabaseGoogleUser(profile, { tokens, calendar = false } = {}) {
+async function findOrCreateSupabaseGoogleUser(profile, { tokens, calendar = false, createIfMissing = true } = {}) {
   const email = String(profile.email || '').toLowerCase();
   if (!email) throw new Error('Google did not return an email address.');
   let user = (await supabaseRequest('orbit_users', { query: `?email=eq.${encodeURIComponent(email)}&select=*&limit=1` }))[0];
+  if (!user && !createIfMissing) {
+    const error = new Error('No Orbit account exists for this Google address. Sign up first.');
+    error.code = 'account_not_found';
+    throw error;
+  }
   if (!user) {
     const [created] = await supabaseRequest('orbit_users', {
       method: 'POST',
@@ -1992,14 +2004,15 @@ async function api(req, res, url) {
   }
 
   if (method === 'GET' && url.pathname === '/api/auth/google') {
+    const intent = url.searchParams.get('intent') === 'signup' ? 'signup' : 'login';
     if (googleOAuthMode === 'mock') {
       db.user.googleLoggedIn = true;
       setSession(res, db.user.id);
       return redirect(res, workspaceRedirect(db.user.id));
     }
     const stateId = crypto.randomUUID();
-    oauthStateStore.set(stateId, { flow: 'login', createdAt: new Date().toISOString() });
-    setOAuthState(res, stateId, 'login');
+    oauthStateStore.set(stateId, { flow: 'login', intent, createdAt: new Date().toISOString() });
+    setOAuthState(res, stateId, 'login', intent);
     return redirect(res, googleAuthUrl({
       redirectUri: googleAuthRedirectUri,
       scope: 'openid email profile',
@@ -2014,10 +2027,11 @@ async function api(req, res, url) {
       const memoryState = oauthStateStore.get(stateId);
       if (!stateId || !(hasOAuthState(req, stateId, 'login') || memoryState?.flow === 'login')) throw new Error('Invalid OAuth state.');
       if (!code) throw new Error(url.searchParams.get('error') || 'Missing Google authorization code.');
+      const intent = oauthStateContext(req, stateId, 'login') || memoryState?.intent || 'login';
       oauthStateStore.delete(stateId);
       const { tokens, profile } = await exchangeGoogleCode({ code, redirectUri: googleAuthRedirectUri });
       const nextDb = databaseProvider === 'supabase'
-        ? await findOrCreateSupabaseGoogleUser(profile, { tokens })
+        ? await findOrCreateSupabaseGoogleUser(profile, { tokens, createIfMissing: intent === 'signup' })
         : await writeDb({
           ...db,
           user: {
@@ -2041,6 +2055,7 @@ async function api(req, res, url) {
       setSession(res, nextDb.user.id);
       return redirect(res, workspaceRedirect(nextDb.user.id));
     } catch (error) {
+      if (error.code === 'account_not_found') return redirect(res, '/signup?error=account_not_found');
       return send(res, 500, { error: error.message });
     }
   }

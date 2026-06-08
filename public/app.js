@@ -2,7 +2,7 @@ const $ = (q, el = document) => el.querySelector(q);
 const app = $('#app');
 let state;
 const pathSlug = location.pathname.split('/').filter(Boolean)[0] || '';
-const marketingRoutes = new Set(['', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy']);
+const marketingRoutes = new Set(['', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy', 'login', 'signup']);
 const isMarketingPage = marketingRoutes.has(pathSlug) && !location.hash;
 const publicSlug = marketingRoutes.has(pathSlug) ? '' : pathSlug;
 const isPublicBookingPage = Boolean(publicSlug);
@@ -137,7 +137,8 @@ function signIn() {
         <p class="eyebrow">Orbit workspace</p>
         <h1>Sign in to manage your schedule</h1>
         <p>Your bookings, availability, integrations, payments, and settings stay private until you authenticate.</p>
-        <button class="lime-btn auth-gate-button" data-action="google-login">Continue with Google</button>
+        <button class="lime-btn auth-gate-button" data-action="google-login" data-auth-intent="login">Continue with Google</button>
+        <p class="auth-gate-switch">New to Orbit? <a href="/signup">Create a free account</a></p>
         <a href="/" class="auth-gate-link">Return to Orbit</a>
       </div>
     </main>`;
@@ -679,19 +680,164 @@ function settingCheck(name, title, sub, checked) {
   return `<label class="setting-check"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span><strong>${title}</strong><small>${sub}</small></span></label>`;
 }
 
+function marketingNav() {
+  const nav = ['features', 'solutions', 'resources', 'pricing'];
+  return `
+    <header class="marketing-nav">
+      <a class="marketing-brand" href="/">${logo()}</a>
+      <nav>${nav.map(item => `<a href="/${item}">${cap(item)}</a>`).join('')}</nav>
+      <div class="marketing-auth">
+        <a class="marketing-text-link" href="/contact">Talk to us</a>
+        <a class="ghost-btn marketing-login" href="/login">Log in</a>
+        <a class="lime-btn marketing-signup" href="/signup">Sign up free</a>
+      </div>
+    </header>`;
+}
+
+function marketingFooter() {
+  return `
+    <footer class="marketing-footer marketing-footer-grid">
+      <div><a class="marketing-brand" href="/">${logo()}</a><p>Scheduling infrastructure for people and teams that value their time.</p></div>
+      <div><strong>Product</strong><a href="/features">Features</a><a href="/pricing">Pricing</a><a href="/solutions">Solutions</a></div>
+      <div><strong>Resources</strong><a href="/resources">Guides</a><a href="/contact">Support</a><a href="/contact">Contact</a></div>
+      <div><strong>Company</strong><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/contact">Security</a></div>
+    </footer>`;
+}
+
+function landingPage() {
+  const integrations = [
+    ['31', 'Google Calendar', '#4285f4'],
+    ['M', 'Google Meet', '#00897b'],
+    ['Z', 'Zoom', '#2d8cff'],
+    ['T', 'Microsoft Teams', '#4b53bc'],
+    ['S', 'Stripe', '#635bff']
+  ];
+  return `
+    <main>
+      <section class="landing-hero">
+        <div class="landing-hero-bg" role="img" aria-label="Orbit scheduling dashboard"></div>
+        <div class="landing-hero-shade"></div>
+        <div class="landing-hero-content">
+          <p class="eyebrow">Scheduling that runs itself</p>
+          <h1>Turn availability into meetings that move work forward.</h1>
+          <p>Orbit keeps calendars, booking pages, payments, reminders, and guest changes in one calm workflow.</p>
+          <div class="marketing-actions">
+            <a class="lime-btn marketing-primary" href="/signup">Start scheduling free</a>
+            <a class="ghost-btn marketing-secondary" href="/features">See how Orbit works</a>
+          </div>
+          <div class="hero-proof"><span>${I.check} Free to start</span><span>${I.check} Google Calendar ready</span><span>${I.check} No credit card</span></div>
+        </div>
+      </section>
+
+      <section class="trust-band">
+        <p>Built for focused professionals, client-facing teams, and modern service businesses</p>
+        <div><span>Consulting</span><span>Sales</span><span>Customer success</span><span>Recruiting</span><span>Education</span></div>
+      </section>
+
+      <section class="landing-intro">
+        <p class="eyebrow">One scheduling command center</p>
+        <h2>Less coordination. Better meetings.</h2>
+        <p>Share one link and let Orbit handle the details before and after every booking.</p>
+      </section>
+
+      <section class="workflow-section">
+        ${[
+          ['01', 'Connect your calendar', 'Use real-time availability from Google Calendar to prevent conflicts and protect focus time.'],
+          ['02', 'Create ways to meet', 'Set duration, price, location, questions, buffers, notice periods, and date-specific availability.'],
+          ['03', 'Share and automate', 'Guests pick a time while Orbit handles invitations, payments, reminders, rescheduling, and cancellations.']
+        ].map(([number, title, text]) => `<article class="workflow-step"><span>${number}</span><h3>${title}</h3><p>${text}</p></article>`).join('')}
+      </section>
+
+      <section class="product-showcase">
+        <div class="product-showcase-copy">
+          <p class="eyebrow">Everything stays connected</p>
+          <h2>Run your schedule without chasing it.</h2>
+          <p>See upcoming meetings, revenue, availability, booking links, event types, and integrations from one workspace.</p>
+          <ul>
+            <li>${I.check}<span>Live calendar conflict protection</span></li>
+            <li>${I.check}<span>Paid and free event types</span></li>
+            <li>${I.check}<span>Guest questions and meeting preferences</span></li>
+            <li>${I.check}<span>Self-service rescheduling and cancellation</span></li>
+          </ul>
+          <a class="lime-btn marketing-primary" href="/signup">Create your workspace</a>
+        </div>
+        <figure class="product-screenshot"><img src="/orbit-dashboard.png" alt="Orbit dashboard showing availability, event types, bookings, and integrations"></figure>
+      </section>
+
+      <section class="integrations-band">
+        <div><p class="eyebrow">Fits your workflow</p><h2>Connect the tools meetings already depend on.</h2></div>
+        <div class="integration-logos">${integrations.map(([mark, name, color]) => `<div><span style="background:${color}">${mark}</span><strong>${name}</strong></div>`).join('')}</div>
+      </section>
+
+      <section class="use-cases">
+        <div class="section-heading"><p class="eyebrow">Built around real work</p><h2>One platform, many ways to meet.</h2></div>
+        <div class="use-case-grid">
+          ${[
+            ['Consultants', 'Package discovery, strategy, and implementation sessions with pricing and clear intake questions.'],
+            ['Sales teams', 'Make demos easy to book while protecting rep calendars and keeping follow-up consistent.'],
+            ['Customer success', 'Offer onboarding, check-ins, and escalation meetings without calendar back-and-forth.'],
+            ['Recruiting', 'Coordinate candidate conversations with structured event types and flexible availability.']
+          ].map(([title, text]) => `<article><span class="use-case-mark">${I.clock}</span><h3>${title}</h3><p>${text}</p></article>`).join('')}
+        </div>
+      </section>
+
+      <section class="security-band">
+        <div><p class="eyebrow">Designed for trust</p><h2>Your schedule is private by default.</h2></div>
+        <p>Signed sessions protect every workspace. Public booking pages expose only what guests need, while sensitive calendar and payment credentials remain server-side and encrypted.</p>
+        <a class="ghost-btn marketing-secondary" href="/privacy">Read our privacy approach</a>
+      </section>
+
+      <section class="pricing-preview">
+        <div class="section-heading"><p class="eyebrow">Start simple</p><h2>A plan for where you are now.</h2><p>Begin free, then add more automation and team coordination as your operation grows.</p></div>
+        ${pricingTable()}
+      </section>
+
+      <section class="final-cta">
+        <p class="eyebrow">Ready when you are</p>
+        <h2>Make the next meeting the easiest one to schedule.</h2>
+        <p>Create your workspace, connect Google Calendar, and publish your first booking link.</p>
+        <div class="marketing-actions"><a class="lime-btn marketing-primary" href="/signup">Sign up for free</a><a class="ghost-btn marketing-secondary" href="/contact">Talk to us</a></div>
+      </section>
+    </main>`;
+}
+
+function authMarketing(mode) {
+  const signup = mode === 'signup';
+  const error = new URLSearchParams(location.search).get('error');
+  const errorMessage = error === 'account_not_found'
+    ? 'We could not find an Orbit account for that Google address. Create your account below.'
+    : '';
+  return `
+    <main class="signup-page">
+      <section class="signup-story">
+        <a class="marketing-brand" href="/">${logo()}</a>
+        <div>
+          <p class="eyebrow">${signup ? 'Start free' : 'Welcome back'}</p>
+          <h1>${signup ? 'Create a scheduling workspace that feels like yours.' : 'Return to your Orbit workspace.'}</h1>
+          <p>${signup ? 'Google creates your secure account, then Orbit guides you through your profile, availability, calendar, and first event types.' : 'Use the Google account connected to your Orbit workspace.'}</p>
+        </div>
+        <ol class="signup-steps">
+          <li><span>1</span><div><strong>Continue with Google</strong><small>Secure account access without another password.</small></div></li>
+          <li><span>2</span><div><strong>Set your availability</strong><small>Choose working hours, buffers, and booking rules.</small></div></li>
+          <li><span>3</span><div><strong>Share your booking link</strong><small>Start accepting meetings in a few minutes.</small></div></li>
+        </ol>
+      </section>
+      <section class="signup-action">
+        <div class="signup-panel">
+          <h2>${signup ? 'Create your free account' : 'Log in to Orbit'}</h2>
+          <p>${signup ? 'No credit card required.' : 'Continue with your connected Google account.'}</p>
+          ${errorMessage ? `<p class="auth-error">${errorMessage}</p>` : ''}
+          <button class="google-auth-button" data-action="google-login" data-auth-intent="${mode}"><span>G</span>${signup ? 'Sign up with Google' : 'Continue with Google'}</button>
+          <div class="auth-divider"><span>Secure Google authentication</span></div>
+          <p class="auth-legal">${signup ? 'By signing up, you agree to the' : 'By continuing, you agree to the'} <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
+          <p class="auth-switch">${signup ? 'Already have an account?' : 'New to Orbit?'} <a href="/${signup ? 'login' : 'signup'}">${signup ? 'Log in' : 'Sign up free'}</a></p>
+        </div>
+      </section>
+    </main>`;
+}
+
 function marketing(route = 'landing') {
-  const nav = ['features', 'solutions', 'resources', 'pricing', 'contact'];
   const pages = {
-    landing: {
-      title: 'Orbit',
-      sub: 'Scheduling, calendar coordination, payments, and meeting operations for modern teams.',
-      cta: 'Open app',
-      sections: [
-        ['Connect calendars', 'Sync availability, avoid conflicts, and keep meetings organized from the first booking.'],
-        ['Share booking pages', 'Give every host a clean public link with event types, forms, payments, and video preferences.'],
-        ['Run the workflow', 'Confirmations, reminders, rescheduling, cancellations, and team rules live in one place.']
-      ]
-    },
     features: {
       title: 'Scheduling features that feel calm under pressure',
       sub: 'Orbit combines booking pages, event types, availability rules, calendar sync, and guest workflows.',
@@ -756,21 +902,26 @@ function marketing(route = 'landing') {
       ]
     }
   };
-  const content = pages[route] || pages.landing;
+  if (route === 'login' || route === 'signup') {
+    app.innerHTML = `<div class="marketing auth-marketing">${authMarketing(route)}</div>`;
+    bind();
+    return;
+  }
+  if (route === 'landing') {
+    app.innerHTML = `<div class="marketing">${marketingNav()}${landingPage()}${marketingFooter()}</div>`;
+    return;
+  }
+  const content = pages[route] || pages.features;
   app.innerHTML = `
     <div class="marketing">
-      <header class="marketing-nav">
-        <a class="marketing-brand" href="/">${logo()}</a>
-        <nav>${nav.map(n => `<a href="/${n}">${cap(n)}</a>`).join('')}</nav>
-        <a class="ghost-btn marketing-login" href="/#home">Log in</a>
-      </header>
+      ${marketingNav()}
       <main>
         <section class="marketing-hero">
           <div>
             <p class="eyebrow">Scheduling operations</p>
             <h1>${content.title}</h1>
             <p>${content.sub}</p>
-            <div class="marketing-actions"><a class="lime-btn head-btn" href="/#home">${content.cta || 'Get started'}</a><a class="ghost-btn head-btn" href="/features">Explore features</a></div>
+            <div class="marketing-actions"><a class="lime-btn head-btn" href="/signup">${content.cta || 'Get started'}</a><a class="ghost-btn head-btn" href="/features">Explore features</a></div>
           </div>
           <div class="marketing-product card">
             <div class="mini-window-bar"><span></span><span></span><span></span></div>
@@ -785,12 +936,7 @@ function marketing(route = 'landing') {
         ${route === 'pricing' ? pricingTable() : ''}
         ${route === 'contact' ? contactForm() : ''}
       </main>
-      <footer class="marketing-footer">
-        <span>Orbit</span>
-        <a href="/terms">Terms</a>
-        <a href="/privacy">Privacy</a>
-        <a href="/contact">Support</a>
-      </footer>
+      ${marketingFooter()}
     </div>`;
   const contact = $('#contactForm');
   if (contact) contact.onsubmit = submitContactForm;
@@ -822,7 +968,7 @@ function pricingTable() {
       ['Free', '$0', 'Core scheduling for one person'],
       ['Pro', '$10', 'Advanced controls for professionals'],
       ['Teams', '$16', 'Shared scheduling for growing teams']
-    ].map(([name, price, sub]) => `<div class="card price-card"><h3>${name}</h3><strong>${price}</strong><p>${sub}</p><a class="lime-btn head-btn" href="/#home">Start</a></div>`).join('')}
+    ].map(([name, price, sub]) => `<div class="card price-card"><h3>${name}</h3><strong>${price}</strong><p>${sub}</p><a class="lime-btn head-btn" href="/signup">Start</a></div>`).join('')}
   </section>`;
 }
 
@@ -1250,12 +1396,13 @@ async function googleOAuthReady() {
   }
 }
 
-async function startGoogleLogin() {
+async function startGoogleLogin(event) {
+  const intent = event?.currentTarget?.dataset?.authIntent || (page === 'signup' ? 'signup' : 'login');
   if (await googleOAuthReady()) {
-    window.location.href = '/api/auth/google';
+    window.location.href = `/api/auth/google?intent=${intent}`;
     return;
   }
-  state = await api('/api/auth/google', { method: 'POST' });
+  state = await api('/api/auth/google', { method: 'POST', body: { intent } });
   signedOut = false;
   toast('Google Client Secret needed for real login');
   render();
@@ -1324,7 +1471,7 @@ function render() {
   if (page === 'guest') return guest();
   if (page === 'profile') return profile();
   if (page === 'settings') return settings();
-  if (['landing', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy'].includes(page)) return marketing(page);
+  if (['landing', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy', 'login', 'signup'].includes(page)) return marketing(page);
   return home();
 }
 
