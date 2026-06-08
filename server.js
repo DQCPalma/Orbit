@@ -2093,10 +2093,10 @@ async function api(req, res, url) {
 
   if (method === 'GET' && url.pathname === '/api/auth/status') {
     const authUserColumn = databaseProvider === 'supabase'
-      ? await optionalSupabaseRequest('orbit_users', { query: '?select=auth_user_id&limit=1' })
+      ? await optionalSupabaseRequest('orbit_users', { query: '?select=auth_user_id&limit=1' }).catch(() => null)
       : [];
     const passkeyTable = databaseProvider === 'supabase'
-      ? await optionalSupabaseRequest('user_passkeys', { query: '?select=id&limit=1' })
+      ? await optionalSupabaseRequest('user_passkeys', { query: '?select=id&limit=1' }).catch(() => null)
       : [];
     const authReady = authUserColumn !== null && Boolean(supabaseUrl && supabaseServiceRoleKey);
     return send(res, 200, {
