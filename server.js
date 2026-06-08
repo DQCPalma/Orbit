@@ -18,7 +18,10 @@ function loadDotEnv() {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) continue;
     const [key, ...valueParts] = trimmed.split('=');
-    process.env[key.trim()] ||= valueParts.join('=').trim().replace(/^["']|["']$/g, '');
+    const envKey = key.trim();
+    if (process.env[envKey] === undefined) {
+      process.env[envKey] = valueParts.join('=').trim().replace(/^["']|["']$/g, '');
+    }
   }
 }
 
@@ -34,12 +37,14 @@ const databaseProvider = process.env.DATABASE_PROVIDER || 'json';
 const supabaseUrl = (process.env.SUPABASE_URL || '').replace(/\/rest\/v1\/?$/, '').replace(/\/$/, '');
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const sessionSecret = process.env.ORBIT_SESSION_SECRET || googleClientSecret || supabaseServiceRoleKey || 'orbit-local-dev-secret';
+const tokenEncryptionSecret = process.env.TOKEN_ENCRYPTION_KEY || sessionSecret;
 const resendApiKey = process.env.RESEND_API_KEY || '';
 const emailFrom = process.env.EMAIL_FROM || 'Orbit <onboarding@resend.dev>';
 const supportEmail = process.env.SUPPORT_EMAIL || process.env.EMAIL_FROM || '';
 const oauthStateStore = new Map();
 const appUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : `http://127.0.0.1:${port}`)).replace(/\/$/, '');
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
+const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
 
 const defaultSettings = {
   preferences: {
@@ -170,8 +175,22 @@ async function supabaseRequest(table, { method = 'GET', query = '', body: payloa
   });
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
-  if (!res.ok) throw new Error(data?.message || data?.error || `Supabase ${table} request failed with ${res.status}`);
+  if (!res.ok) {
+    const error = new Error(data?.message || data?.error || `Supabase ${table} request failed with ${res.status}`);
+    error.statusCode = res.status;
+    error.code = data?.code;
+    throw error;
+  }
   return data;
+}
+
+async function optionalSupabaseRequest(table, options = {}) {
+  try {
+    return await supabaseRequest(table, options);
+  } catch (error) {
+    if (error.statusCode === 404 || ['PGRST205', '42P01'].includes(error.code)) return null;
+    throw error;
+  }
 }
 
 function isUuid(value) {
@@ -206,6 +225,103 @@ function normalizeSettings(settings = {}) {
   return deepMerge(defaultSettings, settings);
 }
 
+async function readWorkspaceSettings(userId, legacyMetadata = {}) {
+  const [rows, overrideRows] = await Promise.all([
+    optionalSupabaseRequest('workspace_settings', { query: `?owner_user_id=eq.${userId}&select=*&limit=1` }),
+    optionalSupabaseRequest('availability_overrides', { query: `?owner_user_id=eq.${userId}&select=*&order=override_date.asc` })
+  ]);
+  if (rows === null || overrideRows === null) return normalizeSettings(legacyMetadata);
+  const row = rows[0] || {};
+  return normalizeSettings({
+    preferences: row.preferences || legacyMetadata.preferences || {},
+    branding: row.branding || legacyMetadata.branding || {},
+    billing: row.billing || legacyMetadata.billing || {},
+    dateOverrides: overrideRows.map(override => ({
+      date: override.override_date,
+      enabled: override.available,
+      ranges: override.ranges || [],
+      note: override.note || ''
+    }))
+  });
+}
+
+async function writeWorkspaceSettings(userId, settings, overrides = []) {
+  const normalized = normalizeSettings({ ...settings, dateOverrides: overrides });
+  const existing = await optionalSupabaseRequest('workspace_settings', {
+    query: `?owner_user_id=eq.${userId}&select=id&limit=1`
+  });
+  if (existing === null) return false;
+  const row = {
+    owner_user_id: userId,
+    preferences: normalized.preferences,
+    branding: normalized.branding,
+    billing: normalized.billing,
+    updated_at: new Date().toISOString()
+  };
+  if (existing.length) {
+    await supabaseRequest('workspace_settings', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body: row });
+  } else {
+    await supabaseRequest('workspace_settings', { method: 'POST', body: row });
+  }
+
+  const existingOverrides = await optionalSupabaseRequest('availability_overrides', {
+    query: `?owner_user_id=eq.${userId}&select=id&limit=1`
+  });
+  if (existingOverrides !== null) {
+    await supabaseRequest('availability_overrides', { method: 'DELETE', query: `?owner_user_id=eq.${userId}` });
+    if (overrides.length) {
+      await supabaseRequest('availability_overrides', {
+        method: 'POST',
+        body: overrides.filter(override => override.date).map(override => ({
+          owner_user_id: userId,
+          override_date: override.date,
+          available: override.enabled !== false,
+          ranges: override.ranges || [],
+          note: override.note || ''
+        }))
+      });
+    }
+  }
+  return true;
+}
+
+async function writeLegacySettingsMirror(userId, settings) {
+  const existing = await supabaseRequest('integrations', {
+    query: `?owner_user_id=eq.${userId}&provider=eq.settings&select=id&limit=1`
+  });
+  const body = {
+    owner_user_id: userId,
+    provider: 'settings',
+    name: 'Settings',
+    category: 'System',
+    connected: true,
+    description: 'Stores workspace preferences, branding, and booking policies.',
+    metadata: settings,
+    updated_at: new Date().toISOString()
+  };
+  if (existing.length) {
+    await supabaseRequest('integrations', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body });
+  } else {
+    await supabaseRequest('integrations', { method: 'POST', body });
+  }
+}
+
+async function writeAuditLog(ownerUserId, action, entityType, entityId = null, metadata = {}) {
+  if (databaseProvider !== 'supabase' || !isUuid(ownerUserId)) return;
+  const actorUserId = metadata.actor === 'guest' ? null : ownerUserId;
+  await optionalSupabaseRequest('audit_logs', {
+    method: 'POST',
+    body: {
+      owner_user_id: ownerUserId,
+      actor_user_id: actorUserId,
+      action,
+      entity_type: entityType,
+      entity_id: entityId ? String(entityId) : null,
+      metadata: { ...metadata, actor: undefined }
+    }
+  }).catch(error => console.error('Audit log failed:', error.message));
+}
+
 function parseCookies(req) {
   return Object.fromEntries(String(req.headers.cookie || '')
     .split(';')
@@ -219,6 +335,29 @@ function parseCookies(req) {
 
 function signValue(value) {
   return crypto.createHmac('sha256', sessionSecret).update(value).digest('base64url');
+}
+
+export function encryptToken(value) {
+  if (!value || String(value).startsWith('enc:v1:')) return value;
+  const key = crypto.scryptSync(tokenEncryptionSecret, 'orbit-oauth-token-v1', 32);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(String(value), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
+}
+
+export function decryptToken(value) {
+  if (!value || !String(value).startsWith('enc:v1:')) return value;
+  const [, version, ivValue, tagValue, encryptedValue] = String(value).split(':');
+  if (version !== 'v1' || !ivValue || !tagValue || !encryptedValue) throw new Error('Invalid encrypted OAuth token.');
+  const key = crypto.scryptSync(tokenEncryptionSecret, 'orbit-oauth-token-v1', 32);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivValue, 'base64url'));
+  decipher.setAuthTag(Buffer.from(tagValue, 'base64url'));
+  return Buffer.concat([
+    decipher.update(Buffer.from(encryptedValue, 'base64url')),
+    decipher.final()
+  ]).toString('utf8');
 }
 
 function packCookie(value) {
@@ -240,8 +379,7 @@ function sessionUserId(req) {
 }
 
 function requestUserId(req) {
-  const headerUserId = req.headers['x-orbit-user-id'];
-  return sessionUserId(req) || (isUuid(headerUserId) ? headerUserId : null);
+  return sessionUserId(req);
 }
 
 function setCookie(res, name, value, options = {}) {
@@ -547,8 +685,10 @@ async function findOrCreateSupabaseGoogleUser(profile, { tokens, calendar = fals
     const tokenBody = {
       owner_user_id: user.id,
       google_email: email,
-      access_token: tokens.access_token,
-      refresh_token: tokens.refresh_token || existing[0]?.refresh_token,
+      access_token: encryptToken(tokens.access_token),
+      refresh_token: tokens.refresh_token
+        ? encryptToken(tokens.refresh_token)
+        : encryptToken(decryptToken(existing[0]?.refresh_token)),
       expires_at: Date.now() + Number(tokens.expires_in || 0) * 1000,
       scope: tokens.scope,
       updated_at: new Date().toISOString()
@@ -639,6 +779,13 @@ async function ensureSupabaseUserResources(userId) {
       }
     });
   }
+
+  const workspaceSettings = await optionalSupabaseRequest('workspace_settings', {
+    query: `?owner_user_id=eq.${userId}&select=id&limit=1`
+  });
+  if (workspaceSettings && !workspaceSettings.length) {
+    await writeWorkspaceSettings(userId, defaultSettings, []);
+  }
 }
 
 async function readSupabaseDb({ userId, slug } = {}) {
@@ -664,7 +811,7 @@ async function readSupabaseDb({ userId, slug } = {}) {
   const availability = availabilityRows[0] || {};
   const calendar = calendarConnections[0];
   const onboarding = integrations.find(i => i.provider === 'onboarding');
-  const settings = normalizeSettings(integrations.find(i => i.provider === 'settings')?.metadata || {});
+  const settings = await readWorkspaceSettings(userRow.id, integrations.find(i => i.provider === 'settings')?.metadata || {});
   return {
     user: {
       id: userRow.id,
@@ -728,8 +875,8 @@ async function readSupabaseDb({ userId, slug } = {}) {
     })),
     googleTokens: calendar ? {
       calendar: {
-        accessToken: calendar.access_token,
-        refreshToken: calendar.refresh_token,
+        accessToken: decryptToken(calendar.access_token),
+        refreshToken: decryptToken(calendar.refresh_token),
         expiresAt: calendar.expires_at,
         scope: calendar.scope,
         email: calendar.google_email
@@ -806,8 +953,8 @@ async function writeSupabaseDb(db) {
     const body = {
       owner_user_id: db.user.id,
       google_email: db.googleTokens.calendar.email,
-      access_token: db.googleTokens.calendar.accessToken,
-      refresh_token: db.googleTokens.calendar.refreshToken,
+      access_token: encryptToken(db.googleTokens.calendar.accessToken),
+      refresh_token: encryptToken(db.googleTokens.calendar.refreshToken),
       expires_at: db.googleTokens.calendar.expiresAt,
       scope: db.googleTokens.calendar.scope,
       updated_at: new Date().toISOString()
@@ -817,23 +964,13 @@ async function writeSupabaseDb(db) {
   }
 
   if (db.settings) {
-    const existing = await supabaseRequest('integrations', { query: `?owner_user_id=eq.${db.user.id}&provider=eq.settings&select=id&limit=1` });
     const settings = normalizeSettings({
       ...db.settings,
       dateOverrides: db.availability?.overrides || db.settings.dateOverrides || []
     });
-    const body = {
-      owner_user_id: db.user.id,
-      provider: 'settings',
-      name: 'Settings',
-      category: 'System',
-      connected: true,
-      description: 'Stores workspace preferences, branding, and booking policies.',
-      metadata: settings,
-      updated_at: new Date().toISOString()
-    };
-    if (existing.length) await supabaseRequest('integrations', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body });
-    else await supabaseRequest('integrations', { method: 'POST', body });
+    await writeWorkspaceSettings(db.user.id, settings, settings.dateOverrides || []);
+    // Keep the legacy metadata mirror during the migration window.
+    await writeLegacySettingsMirror(db.user.id, settings);
   }
 
   for (const b of db.bookings) {
@@ -874,7 +1011,7 @@ async function writeSupabaseDb(db) {
       b.id = inserted.id;
     }
   }
-  return readSupabaseDb();
+  return readSupabaseDb({ userId: db.user.id });
 }
 
 function send(res, status, body, type = 'application/json') {
@@ -892,15 +1029,38 @@ function appRedirect(hash, params = {}) {
   return `/${hash ? `#${hash}` : ''}${qs.size ? `?${qs}` : ''}`;
 }
 
-function workspaceRedirect(userId, hash = 'home') {
-  return `/?workspace=${encodeURIComponent(userId)}#${hash}`;
+function workspaceRedirect(_userId, hash = 'home') {
+  return `/#${hash}`;
+}
+
+async function rawBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 async function body(req) {
-  const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
-  const raw = Buffer.concat(chunks).toString('utf8');
+  const raw = await rawBody(req);
   return raw ? JSON.parse(raw) : {};
+}
+
+function verifyStripeSignature(raw, signatureHeader) {
+  if (!stripeWebhookSecret) throw new Error('STRIPE_WEBHOOK_SECRET is not configured.');
+  const parts = String(signatureHeader || '').split(',').map(part => part.trim().split('='));
+  const timestamp = Number(parts.find(([key]) => key === 't')?.[1]);
+  const signatures = parts.filter(([key]) => key === 'v1').map(([, value]) => value);
+  if (!timestamp || !signatures.length || Math.abs(Math.floor(Date.now() / 1000) - timestamp) > 300) {
+    throw new Error('Invalid or expired Stripe signature.');
+  }
+  const expected = crypto.createHmac('sha256', stripeWebhookSecret).update(`${timestamp}.${raw}`).digest('hex');
+  const expectedBuffer = Buffer.from(expected, 'hex');
+  const matches = signatures.some(signature => {
+    const actualBuffer = Buffer.from(signature, 'hex');
+    return actualBuffer.length === expectedBuffer.length && crypto.timingSafeEqual(actualBuffer, expectedBuffer);
+  });
+  if (!matches) {
+    throw new Error('Invalid Stripe signature.');
+  }
 }
 
 function minutes(t) {
@@ -1052,6 +1212,55 @@ async function createStripeCheckoutSession(db, booking, ev) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error?.message || `Stripe checkout failed with ${res.status}`);
   return data;
+}
+
+async function recordStripeCheckout(db, booking, checkout, ev) {
+  if (databaseProvider !== 'supabase' || !checkout?.id) return;
+  const existing = await optionalSupabaseRequest('stripe_checkout_sessions', {
+    query: `?stripe_session_id=eq.${encodeURIComponent(checkout.id)}&select=id&limit=1`
+  });
+  if (existing === null) return;
+  const row = {
+    owner_user_id: db.user.id,
+    booking_id: booking.id,
+    stripe_session_id: checkout.id,
+    checkout_url: checkout.url || '',
+    amount_cents: checkout.amount_total || cents(ev.price),
+    currency: checkout.currency || stripeCurrency(db),
+    status: checkout.status || 'created',
+    payment_status: checkout.payment_status || 'unpaid',
+    raw: checkout,
+    updated_at: new Date().toISOString()
+  };
+  if (existing.length) {
+    await supabaseRequest('stripe_checkout_sessions', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body: row });
+  } else {
+    await supabaseRequest('stripe_checkout_sessions', { method: 'POST', body: row });
+  }
+}
+
+async function recordStripePayment(db, booking, session, paid) {
+  if (databaseProvider !== 'supabase') return;
+  const paymentIntentId = session.payment_intent || null;
+  const query = paymentIntentId
+    ? `?provider=eq.stripe&provider_payment_id=eq.${encodeURIComponent(paymentIntentId)}&select=id&limit=1`
+    : `?provider=eq.stripe&booking_id=eq.${booking.id}&select=id&limit=1`;
+  const existing = await optionalSupabaseRequest('payments', { query });
+  if (existing === null) return;
+  const row = {
+    owner_user_id: db.user.id,
+    booking_id: booking.id,
+    provider: 'stripe',
+    amount_cents: session.amount_total || booking.answers?._payment?.amountCents || 0,
+    currency: session.currency || 'usd',
+    status: paid ? 'paid' : 'failed',
+    provider_payment_id: paymentIntentId
+  };
+  if (existing.length) {
+    await supabaseRequest('payments', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body: row });
+  } else {
+    await supabaseRequest('payments', { method: 'POST', body: row });
+  }
 }
 
 async function sendEmail({ to, subject, html }) {
@@ -1323,6 +1532,7 @@ async function createBooking(db, input) {
   if (Number(ev.price || 0) > 0 && stripeCheckoutEnabled(savedState)) {
     try {
       const checkout = await createStripeCheckoutSession(savedState, savedBooking, ev);
+      await recordStripeCheckout(savedState, savedBooking, checkout, ev);
       savedBooking.answers ||= {};
       savedBooking.answers._payment = {
         provider: 'stripe',
@@ -1367,6 +1577,11 @@ async function createBooking(db, input) {
     applyBookingEmailStatus(savedBooking, 'confirmation', { guest: { skipped: true }, host: { skipped: true } });
   }
   const finalState = await writeDb(savedState);
+  await writeAuditLog(finalState.user.id, 'booking.created', 'booking', savedBooking.id, {
+    actor: 'guest',
+    eventTypeId: savedBooking.eventTypeId,
+    paymentStatus: savedBooking.paymentStatus
+  });
   return { booking: savedBooking, checkoutUrl, state: publicState(finalState) };
 }
 
@@ -1436,8 +1651,116 @@ function ensureOAuthStore(db) {
 }
 
 async function api(req, res, url) {
-  const db = await readDb({ userId: requestUserId(req) });
   const method = req.method;
+  const userId = requestUserId(req);
+  const publicWithoutSession =
+    url.pathname.startsWith('/api/public/') ||
+    url.pathname === '/api/support/contact' ||
+    url.pathname === '/api/oauth/google/status' ||
+    url.pathname === '/api/auth/google' ||
+    url.pathname === '/api/auth/google/callback' ||
+    url.pathname === '/api/payments/stripe/success' ||
+    url.pathname === '/api/payments/stripe/webhook' ||
+    (url.pathname === '/api/dev/reset' && !process.env.VERCEL && process.env.NODE_ENV !== 'production');
+
+  if (!userId && !publicWithoutSession) {
+    return send(res, 401, { error: 'Sign in to access this workspace.' });
+  }
+
+  const skipsDefaultWorkspace =
+    url.pathname.startsWith('/api/public/') ||
+    url.pathname === '/api/support/contact' ||
+    url.pathname === '/api/oauth/google/status' ||
+    url.pathname === '/api/payments/stripe/success' ||
+    url.pathname === '/api/payments/stripe/webhook';
+  const db = skipsDefaultWorkspace ? null : await readDb(userId ? { userId } : {});
+
+  if (method === 'POST' && url.pathname === '/api/payments/stripe/webhook') {
+    let event;
+    try {
+      const raw = await rawBody(req);
+      verifyStripeSignature(raw, req.headers['stripe-signature']);
+      event = JSON.parse(raw);
+      if (!event?.id || !event?.type || !event?.data?.object) throw new Error('Malformed Stripe event.');
+
+      const existingEvents = await optionalSupabaseRequest('stripe_webhook_events', {
+        query: `?stripe_event_id=eq.${encodeURIComponent(event.id)}&select=id,processed&limit=1`
+      });
+      if (existingEvents?.[0]?.processed) return send(res, 200, { received: true, duplicate: true });
+
+      const session = event.data.object;
+      const hostUserId = session.metadata?.host_user_id;
+      const bookingId = session.client_reference_id || session.metadata?.booking_id;
+      if (isUuid(hostUserId) && bookingId && [
+        'checkout.session.completed',
+        'checkout.session.async_payment_succeeded',
+        'checkout.session.async_payment_failed'
+      ].includes(event.type)) {
+        const paymentDb = await readDb({ userId: hostUserId });
+        const booking = paymentDb.bookings.find(item => item.id === bookingId);
+        if (!booking) throw new Error('Stripe booking was not found.');
+        const paid = event.type !== 'checkout.session.async_payment_failed' && session.payment_status === 'paid';
+        booking.paymentStatus = paid ? 'paid' : 'payment_failed';
+        booking.answers ||= {};
+        booking.answers._payment = {
+          ...(booking.answers._payment || {}),
+          provider: 'stripe',
+          status: paid ? 'paid' : 'failed',
+          checkoutSessionId: session.id,
+          paymentIntentId: session.payment_intent || '',
+          amountCents: session.amount_total || booking.answers._payment?.amountCents || 0,
+          currency: String(session.currency || booking.answers._payment?.currency || 'usd').toUpperCase(),
+          updatedAt: new Date().toISOString()
+        };
+        const saved = await writeDb(paymentDb);
+        await recordStripePayment(saved, booking, session, paid);
+        await optionalSupabaseRequest('stripe_checkout_sessions', {
+          method: 'PATCH',
+          query: `?stripe_session_id=eq.${encodeURIComponent(session.id)}`,
+          body: {
+            status: session.status || 'complete',
+            payment_status: session.payment_status || (paid ? 'paid' : 'unpaid'),
+            raw: session,
+            updated_at: new Date().toISOString()
+          }
+        });
+        await writeAuditLog(saved.user.id, paid ? 'payment.succeeded' : 'payment.failed', 'booking', booking.id, {
+          stripeEventId: event.id,
+          checkoutSessionId: session.id
+        });
+      }
+
+      if (existingEvents !== null) {
+        const eventRow = {
+          stripe_event_id: event.id,
+          event_type: event.type,
+          processed: true,
+          payload: event,
+          error: null
+        };
+        if (existingEvents.length) {
+          await supabaseRequest('stripe_webhook_events', { method: 'PATCH', query: `?id=eq.${existingEvents[0].id}`, body: eventRow });
+        } else {
+          await supabaseRequest('stripe_webhook_events', { method: 'POST', body: eventRow });
+        }
+      }
+      return send(res, 200, { received: true });
+    } catch (error) {
+      if (event?.id) {
+        await optionalSupabaseRequest('stripe_webhook_events', {
+          method: 'POST',
+          body: {
+            stripe_event_id: event.id,
+            event_type: event.type || 'unknown',
+            processed: false,
+            payload: event,
+            error: error.message
+          }
+        }).catch(() => null);
+      }
+      return send(res, 400, { error: error.message });
+    }
+  }
 
   if (method === 'POST' && url.pathname === '/api/dev/reset') {
     if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
@@ -1549,6 +1872,7 @@ async function api(req, res, url) {
         : { guest: { skipped: true }, host: { skipped: true } };
       applyBookingEmailStatus(savedBooking, emailAction, emailResults);
         const finalState = await writeDb(savedState);
+        await writeAuditLog(finalState.user.id, `booking.${emailAction === 'cancel' ? 'canceled' : 'rescheduled'}`, 'booking', savedBooking.id, { actor: 'guest' });
         return send(res, 200, { booking: savedBooking, state: publicBookingState(finalState) });
       }
       return send(res, 200, { booking, state: publicBookingState(savedState) });
@@ -1563,6 +1887,7 @@ async function api(req, res, url) {
       if (databaseProvider === 'supabase') {
         const nextDb = await updateSupabaseProfile(db, input);
         setSession(res, nextDb.user.id);
+        await writeAuditLog(nextDb.user.id, 'profile.updated', 'workspace', nextDb.user.id);
         return send(res, 200, publicState(nextDb));
       }
       db.user.name = String(input.name || db.user.name).trim();
@@ -1572,6 +1897,7 @@ async function api(req, res, url) {
       db.availability.timezone = db.user.timezone;
       const nextDb = await writeDb(db);
       setSession(res, nextDb.user.id);
+      await writeAuditLog(nextDb.user.id, 'profile.updated', 'workspace', nextDb.user.id);
       return send(res, 200, publicState(nextDb));
     } catch (error) {
       return send(res, error.statusCode || 400, { error: error.message });
@@ -1582,6 +1908,7 @@ async function api(req, res, url) {
     try {
       const nextDb = await saveOnboarding(db, await body(req));
       setSession(res, nextDb.user.id);
+      await writeAuditLog(nextDb.user.id, 'onboarding.completed', 'workspace', nextDb.user.id);
       return send(res, 200, publicState(nextDb));
     } catch (error) {
       return send(res, error.statusCode || 400, { error: error.message });
@@ -1593,7 +1920,16 @@ async function api(req, res, url) {
       const input = await body(req);
       db.settings = normalizeSettings(input);
       db.availability.overrides = db.settings.dateOverrides || [];
-      return send(res, 200, publicState(await writeDb(db)));
+      let nextDb;
+      if (databaseProvider === 'supabase') {
+        await writeWorkspaceSettings(db.user.id, db.settings, db.availability.overrides);
+        await writeLegacySettingsMirror(db.user.id, db.settings);
+        nextDb = await readSupabaseDb({ userId: db.user.id });
+      } else {
+        nextDb = await writeDb(db);
+      }
+      await writeAuditLog(nextDb.user.id, 'settings.updated', 'workspace_settings', nextDb.user.id);
+      return send(res, 200, publicState(nextDb));
     } catch (error) {
       return send(res, error.statusCode || 400, { error: error.message });
     }
@@ -1793,7 +2129,19 @@ async function api(req, res, url) {
     const integration = db.integrations.find(i => i.id === id);
     if (!integration) return send(res, 404, { error: 'Integration not found' });
     integration.connected = !integration.connected;
-    return send(res, 200, publicState(await writeDb(db)));
+    let nextDb;
+    if (databaseProvider === 'supabase') {
+      await supabaseRequest('integrations', {
+        method: 'PATCH',
+        query: `?owner_user_id=eq.${db.user.id}&provider=eq.${encodeURIComponent(id)}`,
+        body: { connected: integration.connected, updated_at: new Date().toISOString() }
+      });
+      nextDb = await readSupabaseDb({ userId: db.user.id });
+    } else {
+      nextDb = await writeDb(db);
+    }
+    await writeAuditLog(nextDb.user.id, 'integration.toggled', 'integration', integration.id, { connected: integration.connected });
+    return send(res, 200, publicState(nextDb));
   }
 
   if (method === 'POST' && url.pathname === '/api/event-types') {
@@ -1812,7 +2160,31 @@ async function api(req, res, url) {
       description: input.description || '',
       questions: Array.isArray(input.questions) ? input.questions : String(input.questions || '').split('\n').map(q => q.trim()).filter(Boolean)
     });
-    return send(res, 201, publicState(await writeDb(db)));
+    let nextDb;
+    if (databaseProvider === 'supabase') {
+      await supabaseRequest('event_types', {
+        method: 'POST',
+        body: {
+          id,
+          owner_user_id: db.user.id,
+          name: input.name,
+          slug: slugify(input.slug || input.name, 'event'),
+          duration_minutes: Number(input.duration),
+          price_cents: cents(input.price),
+          active: input.active === undefined ? true : Boolean(input.active),
+          location: input.location || 'Google Meet',
+          color: input.color || '#c5f53c',
+          description: input.description || '',
+          questions: Array.isArray(input.questions) ? input.questions : String(input.questions || '').split('\n').map(q => q.trim()).filter(Boolean)
+        }
+      });
+      nextDb = await readSupabaseDb({ userId: db.user.id });
+    } else {
+      nextDb = await writeDb(db);
+    }
+    const created = nextDb.eventTypes.find(eventType => eventType.slug === slugify(input.slug || input.name, 'event'));
+    await writeAuditLog(nextDb.user.id, 'event_type.created', 'event_type', created?.id || id);
+    return send(res, 201, publicState(nextDb));
   }
 
   if (method === 'PATCH' && url.pathname.startsWith('/api/event-types/')) {
@@ -1826,7 +2198,30 @@ async function api(req, res, url) {
     if (input.price !== undefined) ev.price = Number(input.price);
     if (input.questions !== undefined) ev.questions = Array.isArray(input.questions) ? input.questions : String(input.questions || '').split('\n').map(q => q.trim()).filter(Boolean);
     if (input.active !== undefined) ev.active = Boolean(input.active);
-    return send(res, 200, publicState(await writeDb(db)));
+    let nextDb;
+    if (databaseProvider === 'supabase') {
+      await supabaseRequest('event_types', {
+        method: 'PATCH',
+        query: `?id=eq.${id}&owner_user_id=eq.${db.user.id}`,
+        body: {
+          name: ev.name,
+          slug: ev.slug,
+          duration_minutes: ev.duration,
+          price_cents: cents(ev.price),
+          active: ev.active,
+          location: ev.location,
+          color: ev.color,
+          description: ev.description,
+          questions: ev.questions || [],
+          updated_at: new Date().toISOString()
+        }
+      });
+      nextDb = await readSupabaseDb({ userId: db.user.id });
+    } else {
+      nextDb = await writeDb(db);
+    }
+    await writeAuditLog(nextDb.user.id, 'event_type.updated', 'event_type', id);
+    return send(res, 200, publicState(nextDb));
   }
 
   if (method === 'PUT' && url.pathname === '/api/availability') {
@@ -1839,7 +2234,30 @@ async function api(req, res, url) {
       ...db.settings,
       dateOverrides: db.availability.overrides
     });
-    return send(res, 200, publicState(await writeDb(db)));
+    let nextDb;
+    if (databaseProvider === 'supabase') {
+      await supabaseRequest('availability_rules', {
+        method: 'PATCH',
+        query: `?owner_user_id=eq.${db.user.id}`,
+        body: {
+          timezone: db.availability.timezone,
+          buffer_before_minutes: db.availability.rules.bufferBefore,
+          buffer_after_minutes: db.availability.rules.bufferAfter,
+          minimum_notice_hours: db.availability.rules.minimumNoticeHours,
+          weekly: db.availability.weekly,
+          updated_at: new Date().toISOString()
+        }
+      });
+      await writeWorkspaceSettings(db.user.id, db.settings, db.availability.overrides);
+      await writeLegacySettingsMirror(db.user.id, db.settings);
+      nextDb = await readSupabaseDb({ userId: db.user.id });
+    } else {
+      nextDb = await writeDb(db);
+    }
+    await writeAuditLog(nextDb.user.id, 'availability.updated', 'availability', nextDb.user.id, {
+      overrideCount: nextDb.availability.overrides?.length || 0
+    });
+    return send(res, 200, publicState(nextDb));
   }
 
   if (method === 'GET' && url.pathname === '/api/slots') {
@@ -1887,6 +2305,7 @@ async function api(req, res, url) {
         : { guest: { skipped: true }, host: { skipped: true } };
       applyBookingEmailStatus(savedBooking, emailAction, emailResults);
       const finalState = await writeDb(savedState);
+      await writeAuditLog(finalState.user.id, `booking.${emailAction === 'cancel' ? 'canceled' : 'rescheduled'}`, 'booking', savedBooking.id);
       return send(res, 200, publicState(finalState));
     }
     return send(res, 200, publicState(savedState));

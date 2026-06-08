@@ -8,12 +8,7 @@ const publicSlug = marketingRoutes.has(pathSlug) ? '' : pathSlug;
 const isPublicBookingPage = Boolean(publicSlug);
 let page = isMarketingPage ? (pathSlug || 'landing') : isPublicBookingPage ? 'guest' : (location.hash.replace('#', '') || 'home');
 let modal = '';
-
-const workspaceParam = new URLSearchParams(location.search).get('workspace');
-if (!isPublicBookingPage && workspaceParam) {
-  localStorage.setItem('orbit_workspace_id', workspaceParam);
-  history.replaceState(null, '', `${location.pathname}${location.hash || '#home'}`);
-}
+let signedOut = false;
 
 const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
@@ -42,17 +37,17 @@ const I = {
 
 const api = async (url, options = {}) => {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
-  const workspaceId = state?.user?.id || localStorage.getItem('orbit_workspace_id');
-  if (!isPublicBookingPage && workspaceId) headers['X-Orbit-User-Id'] = workspaceId;
   const res = await fetch(url, {
     ...options,
     headers,
     body: options.body ? JSON.stringify(options.body) : undefined
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Request failed');
-  if (!isPublicBookingPage && data?.user?.id) localStorage.setItem('orbit_workspace_id', data.user.id);
-  if (!isPublicBookingPage && data?.state?.user?.id) localStorage.setItem('orbit_workspace_id', data.state.user.id);
+  if (!res.ok) {
+    const error = new Error(data.error || 'Request failed');
+    error.statusCode = res.status;
+    throw error;
+  }
   return data;
 };
 
@@ -131,6 +126,22 @@ function logo() {
       </svg>
       <span>Orbit</span>
     </div>`;
+}
+
+function signIn() {
+  applyBranding();
+  app.innerHTML = `
+    <main class="auth-gate">
+      <div class="auth-gate-panel">
+        ${logo()}
+        <p class="eyebrow">Orbit workspace</p>
+        <h1>Sign in to manage your schedule</h1>
+        <p>Your bookings, availability, integrations, payments, and settings stay private until you authenticate.</p>
+        <button class="lime-btn auth-gate-button" data-action="google-login">Continue with Google</button>
+        <a href="/" class="auth-gate-link">Return to Orbit</a>
+      </div>
+    </main>`;
+  bind();
 }
 
 function avatar(name, size = 32) {
@@ -1193,7 +1204,6 @@ async function saveSettings(e) {
 
 async function logout() {
   await api('/api/auth/logout', { method: 'POST' });
-  localStorage.removeItem('orbit_workspace_id');
   toast('Signed out');
   window.location.href = '/';
 }
@@ -1246,6 +1256,7 @@ async function startGoogleLogin() {
     return;
   }
   state = await api('/api/auth/google', { method: 'POST' });
+  signedOut = false;
   toast('Google Client Secret needed for real login');
   render();
 }
@@ -1299,6 +1310,7 @@ function bind() {
 
 function render() {
   if (isMarketingPage) return marketing(page);
+  if (signedOut && !isPublicBookingPage) return signIn();
   if (!isPublicBookingPage && state.user.googleLoggedIn && !state.user.onboardingCompleted && page !== 'onboarding') {
     page = 'onboarding';
     location.hash = 'onboarding';
@@ -1346,5 +1358,18 @@ window.addEventListener('hashchange', () => {
   render();
 });
 
-state = isMarketingPage ? null : await api(isPublicBookingPage ? `/api/public/${publicSlug}/state` : '/api/state');
+if (isMarketingPage) {
+  state = null;
+} else {
+  try {
+    state = await api(isPublicBookingPage ? `/api/public/${publicSlug}/state` : '/api/state');
+  } catch (error) {
+    if (!isPublicBookingPage && error.statusCode === 401) {
+      signedOut = true;
+      state = null;
+    } else {
+      throw error;
+    }
+  }
+}
 render();

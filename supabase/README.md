@@ -14,3 +14,6 @@ DATABASE_PROVIDER=supabase
 ```
 
 Use the `service_role` key only on the server. Never expose it in browser code.
+
+Before production launch, run `production-security-migration.sql` and follow
+the deployment steps in `PRODUCTION-MIGRATION.md`.

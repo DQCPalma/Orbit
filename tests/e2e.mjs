@@ -14,8 +14,13 @@ process.env.GOOGLE_OAUTH_MODE = 'mock';
 process.env.DATABASE_PROVIDER = 'json';
 process.env.RESEND_API_KEY = '';
 process.env.STRIPE_SECRET_KEY = '';
+process.env.STRIPE_WEBHOOK_SECRET = 'whsec_orbit_e2e';
+process.env.TOKEN_ENCRYPTION_KEY = 'orbit-e2e-token-encryption-key';
 
-await import('../server.js');
+const { encryptToken, decryptToken } = await import('../server.js');
+const encryptedToken = encryptToken('google-refresh-token');
+assert.match(encryptedToken, /^enc:v1:/);
+assert.equal(decryptToken(encryptedToken), 'google-refresh-token');
 await removeSupportTestEntries();
 
 const base = 'http://localhost:4173';
@@ -35,6 +40,37 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 let failed = null;
 try {
   await fetch(`${base}/api/dev/reset`, { method: 'POST' });
+  const anonymousState = await fetch(`${base}/api/state`);
+  assert.equal(anonymousState.status, 401);
+  const spoofedState = await fetch(`${base}/api/state`, {
+    headers: { 'X-Orbit-User-Id': crypto.randomUUID() }
+  });
+  assert.equal(spoofedState.status, 401);
+  const invalidWebhook = await fetch(`${base}/api/payments/stripe/webhook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Stripe-Signature': 't=1,v1=invalid' },
+    body: JSON.stringify({ id: 'evt_invalid' })
+  });
+  assert.equal(invalidWebhook.status, 400);
+  const webhookPayload = JSON.stringify({
+    id: 'evt_orbit_e2e',
+    type: 'checkout.session.completed',
+    data: { object: { id: 'cs_test', payment_status: 'paid', metadata: {} } }
+  });
+  const webhookTimestamp = Math.floor(Date.now() / 1000);
+  const webhookSignature = crypto
+    .createHmac('sha256', process.env.STRIPE_WEBHOOK_SECRET)
+    .update(`${webhookTimestamp}.${webhookPayload}`)
+    .digest('hex');
+  const validWebhook = await fetch(`${base}/api/payments/stripe/webhook`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Stripe-Signature': `t=${webhookTimestamp},v1=${webhookSignature}`
+    },
+    body: webhookPayload
+  });
+  assert.equal(validWebhook.status, 200);
   await page.route('**/api/oauth/google/status', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -47,15 +83,14 @@ try {
     })
   }));
   await page.goto(`${base}/#home`, { waitUntil: 'networkidle' });
-  await assertVisible('text=Schedule command center');
-
-  await page.click('text=Login with Google');
+  await assertVisible('text=Sign in to manage your schedule');
+  await page.click('text=Continue with Google');
   await assertVisible('text=Google Client Secret needed for real login');
+  await assertVisible('text=Set up your workspace');
 
   await page.locator('[data-action="connect-calendar"]').first().click();
   await assertVisible('text=Google Client Secret needed for real calendar sync');
 
-  await assertVisible('text=Set up your workspace');
   await page.fill('#onboardingForm input[name="title"]', 'Principal Consultant');
   await page.fill('#onboardingForm input[name="slug"]', 'daniel-carter');
   await page.click('text=Finish setup');
@@ -135,16 +170,18 @@ try {
   await page.locator('input[name="inviteeEmail"]').fill('public.guest@example.com');
   await page.click('#bookingForm .lime');
   await assertVisible('text=Booking confirmed');
-  const hostState = await fetch(`${base}/api/state`).then(r => r.json());
+  const hostState = await authenticatedState();
   const publicBooking = hostState.bookings.find(b => b.inviteeEmail === 'public.guest@example.com');
   assert.ok(publicBooking, 'public booking was persisted');
   const manageToken = bookingManageToken(publicBooking);
   await page.goto(`${base}/daniel-carter?booking=${publicBooking.id}&token=${manageToken}`, { waitUntil: 'networkidle' });
   await assertVisible('text=Manage booking');
   await page.locator('[data-manage-time]').first().click();
-  await page.click('text=Reschedule booking');
-  await page.waitForURL(`${base}/daniel-carter`, { timeout: 8000 });
-  const afterManage = await fetch(`${base}/api/state`).then(r => r.json());
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle' }),
+    page.click('text=Reschedule booking')
+  ]);
+  const afterManage = await authenticatedState();
   const managedBooking = afterManage.bookings.find(b => b.id === publicBooking.id);
   assert.equal(managedBooking.status, 'upcoming');
 
@@ -172,6 +209,14 @@ try {
 async function assertVisible(selector) {
   await page.locator(selector).first().waitFor({ state: 'visible', timeout: 8000 });
   assert.equal(await page.locator(selector).first().isVisible(), true);
+}
+
+async function authenticatedState() {
+  const cookies = await page.context().cookies(base);
+  const cookie = cookies.map(item => `${item.name}=${item.value}`).join('; ');
+  const response = await fetch(`${base}/api/state`, { headers: { Cookie: cookie } });
+  assert.equal(response.status, 200);
+  return response.json();
 }
 
 function bookingManageToken(booking) {
