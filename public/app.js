@@ -60,6 +60,18 @@ const eventById = id => state.eventTypes.find(e => e.id === id) || {};
 const platformColor = p => ({ 'Google Meet': '#00897b', Zoom: '#2d8cff', 'Microsoft Teams': '#4b53bc' }[p] || '#888');
 const platformTag = p => ({ 'Google Meet': 'M', Zoom: 'Z', 'Microsoft Teams': 'T' }[p] || '?');
 const dayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const integrationAssets = {
+  'google-calendar': ['/integrations/googlecalendar.svg', 'Google Calendar'],
+  'google-meet': ['/integrations/googlemeet.svg', 'Google Meet'],
+  zoom: ['/integrations/zoom.svg', 'Zoom'],
+  teams: ['/integrations/microsoftteams.svg', 'Microsoft Teams'],
+  stripe: ['/integrations/stripe.svg', 'Stripe']
+};
+
+function integrationLogo(id, className = '') {
+  const [src, label] = integrationAssets[id] || ['', id];
+  return `<span class="integration-brand ${className}"><img src="${src}" alt="${label} logo"></span>`;
+}
 
 function hexToRgb(hex) {
   const clean = String(hex || '').replace('#', '');
@@ -314,11 +326,12 @@ function upcomingMini() {
 }
 
 function integrationsStrip() {
+  const connected = state.integrations.filter(i => i.connected).slice(0, 4);
   return `
     <div class="card integ-strip">
       <div class="card-head"><h3>Integrations</h3><button class="link-btn" data-nav="integrations">Manage</button></div>
       <div class="integ-row">
-        ${state.integrations.filter(i => i.connected).slice(0, 4).map(i => `<div class="integ-pill"><span class="integ-logo" style="background:${integrationColor(i.id)}">${integrationTag(i.name)}</span><div><div class="integ-name">${i.name}</div><div class="integ-status"><span class="dot"></span> Connected</div></div></div>`).join('')}
+        ${connected.length ? connected.map(i => `<div class="integ-pill">${integrationLogo(i.id, 'compact')}<div><div class="integ-name">${i.name}</div><div class="integ-status"><span class="dot"></span> Connected</div></div></div>`).join('') : '<p class="muted-p">Connect your meeting and payment tools to get started.</p>'}
       </div>
     </div>`;
 }
@@ -548,14 +561,23 @@ function integrations() {
       ${pageHead('Integrations', `${state.integrations.filter(i => i.connected).length} apps connected · sync calendars, conferencing, payments and automations.`)}
       <div class="filter-chips">${cats.map(c => `<button class="chip${filter === c ? ' active' : ''}" data-filter="${c}">${c}</button>`).join('')}</div>
       <div class="it-grid">
-        ${shown.map(i => `
+        ${shown.map(i => {
+          const managed = i.connectionMode === 'google-calendar' && i.id === 'google-meet';
+          const setupRequired = !i.configured;
+          const status = i.connected ? 'Connected' : managed ? 'Connect Google Calendar' : setupRequired ? 'Setup required' : 'Ready to connect';
+          return `
           <div class="card it-card${i.connected ? ' connected' : ''}">
-            <div class="it-top"><span class="it-logo" style="background:${integrationColor(i.id)}">${integrationTag(i.name)}</span>${i.connected ? '<span class="it-badge"><span class="dot"></span> Connected</span>' : ''}</div>
+            <div class="it-top">${integrationLogo(i.id, 'large')}<span class="it-badge ${i.connected ? '' : 'inactive'}">${i.connected ? '<span class="dot"></span>' : ''} ${status}</span></div>
             <h3 class="it-name">${i.name}</h3>
             <div class="it-cat">${i.category}</div>
             <p class="it-desc">${i.description}</p>
-            <button class="${i.connected ? 'ghost-btn' : 'lime-btn'} it-btn" data-toggle-integration="${i.id}">${i.connected ? 'Disconnect' : 'Connect'}</button>
-          </div>`).join('')}
+            ${i.accountLabel ? `<div class="it-account">${escapeHtml(i.accountLabel)}</div>` : ''}
+            <div class="it-actions">
+              ${i.connected ? `<button class="ghost-btn it-btn" data-test-integration="${i.id}">Test</button>` : ''}
+              ${managed ? `<button class="ghost-btn it-btn" data-connect-integration="google-calendar">Manage calendar</button>` : i.connected && !(i.id === 'stripe' && i.connectionMode === 'platform') ? `<button class="ghost-btn it-btn" data-disconnect-integration="${i.id}">Disconnect</button>` : `<button class="lime-btn it-btn" data-connect-integration="${i.id}" ${setupRequired ? 'disabled' : ''}>${setupRequired ? 'Setup required' : i.connected ? 'Reconnect' : 'Connect'}</button>`}
+            </div>
+          </div>`;
+        }).join('')}
       </div>
     </div>`);
 }
@@ -584,7 +606,7 @@ function profile() {
             <div class="card-head"><h3>Google</h3></div>
             <div class="integ-row">
               <div class="integ-pill"><span class="integ-logo" style="background:#34a853">G</span><div><div class="integ-name">Google account</div><div class="integ-status"><span class="dot"></span> ${state.user.googleLoggedIn ? 'Connected' : 'Not connected'}</div></div></div>
-              <div class="integ-pill"><span class="integ-logo" style="background:#4285f4">31</span><div><div class="integ-name">Google Calendar</div><div class="integ-status"><span class="dot"></span> ${state.user.googleCalendarConnected ? 'Connected' : 'Not connected'}</div></div></div>
+              <div class="integ-pill">${integrationLogo('google-calendar', 'compact')}<div><div class="integ-name">Google Calendar</div><div class="integ-status"><span class="dot"></span> ${state.user.googleCalendarConnected ? 'Connected' : 'Not connected'}</div></div></div>
             </div>
           </div>
         </div>
@@ -712,11 +734,11 @@ function marketingFooter() {
 
 function landingPage() {
   const integrations = [
-    ['31', 'Google Calendar', '#4285f4'],
-    ['M', 'Google Meet', '#00897b'],
-    ['Z', 'Zoom', '#2d8cff'],
-    ['T', 'Microsoft Teams', '#4b53bc'],
-    ['S', 'Stripe', '#635bff']
+    ['google-calendar', 'Google Calendar'],
+    ['google-meet', 'Google Meet'],
+    ['zoom', 'Zoom'],
+    ['teams', 'Microsoft Teams'],
+    ['stripe', 'Stripe']
   ];
   return `
     <main>
@@ -772,7 +794,7 @@ function landingPage() {
 
       <section class="integrations-band">
         <div><p class="eyebrow">Fits your workflow</p><h2>Connect the tools meetings already depend on.</h2></div>
-        <div class="integration-logos">${integrations.map(([mark, name, color]) => `<div><span style="background:${color}">${mark}</span><strong>${name}</strong></div>`).join('')}</div>
+        <div class="integration-logos">${integrations.map(([id, name]) => `<div>${integrationLogo(id, 'marketing')}<strong>${name}</strong></div>`).join('')}</div>
       </section>
 
       <section class="use-cases">
@@ -1845,7 +1867,22 @@ function bind() {
   document.querySelectorAll('[data-onboard-day]').forEach(b => b.onclick = () => b.classList.toggle('active'));
   document.querySelectorAll('[data-complete-onboarding]').forEach(b => b.onclick = completeOnboarding);
   document.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { sessionStorage.setItem('integrationFilter', b.dataset.filter); render(); });
-  document.querySelectorAll('[data-toggle-integration]').forEach(b => b.onclick = async () => { state = await api('/api/integrations/toggle', { method: 'POST', body: { id: b.dataset.toggleIntegration } }); toast('Integration updated'); render(); });
+  document.querySelectorAll('[data-connect-integration]').forEach(b => b.onclick = () => { window.location.href = `/api/integrations/${b.dataset.connectIntegration}/connect`; });
+  document.querySelectorAll('[data-test-integration]').forEach(b => b.onclick = async () => {
+    try {
+      const result = await api(`/api/integrations/${b.dataset.testIntegration}/test`, { method: 'POST' });
+      toast(result.message || 'Connection test passed');
+      state = await api('/api/state');
+      render();
+    } catch (error) { toast(error.message); }
+  });
+  document.querySelectorAll('[data-disconnect-integration]').forEach(b => b.onclick = async () => {
+    try {
+      state = await api(`/api/integrations/${b.dataset.disconnectIntegration}/disconnect`, { method: 'POST' });
+      toast('Integration disconnected');
+      render();
+    } catch (error) { toast(error.message); }
+  });
   document.querySelectorAll('[data-close-modal]').forEach(b => b.onclick = () => { modal = ''; render(); });
   const eventForm = $('#eventForm');
   if (eventForm) eventForm.onsubmit = saveEvent;
@@ -1879,23 +1916,6 @@ function render() {
   if (page === 'settings') return settings();
   if (['landing', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy', 'login', 'signup', 'forgot-password', 'reset-password', 'auth'].includes(page)) return marketing(page);
   return home();
-}
-
-function integrationTag(name) {
-  if (name.includes('Google Calendar')) return '31';
-  if (name.includes('Google Meet')) return 'M';
-  if (name.includes('Microsoft')) return 'T';
-  return name[0];
-}
-
-function integrationColor(id) {
-  return {
-    'google-calendar': '#4285f4',
-    zoom: '#2d8cff',
-    'google-meet': '#00897b',
-    teams: '#4b53bc',
-    stripe: '#635bff'
-  }[id] || '#777';
 }
 
 function cap(s) {

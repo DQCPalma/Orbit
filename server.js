@@ -43,9 +43,20 @@ const resendApiKey = process.env.RESEND_API_KEY || '';
 const emailFrom = process.env.EMAIL_FROM || 'Orbit <onboarding@resend.dev>';
 const supportEmail = process.env.SUPPORT_EMAIL || process.env.EMAIL_FROM || '';
 const oauthStateStore = new Map();
+let bookingMeetingColumnsAvailable;
 const appUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : `http://127.0.0.1:${port}`)).replace(/\/$/, '');
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
+const stripeConnectClientId = process.env.STRIPE_CONNECT_CLIENT_ID || '';
+const stripeConnectRedirectUri = process.env.STRIPE_CONNECT_REDIRECT_URI || `${appUrl}/api/integrations/stripe/callback`;
+const zoomClientId = process.env.ZOOM_CLIENT_ID || '';
+const zoomClientSecret = process.env.ZOOM_CLIENT_SECRET || '';
+const zoomRedirectUri = process.env.ZOOM_REDIRECT_URI || `${appUrl}/api/integrations/zoom/callback`;
+const microsoftIntegrationClientId = process.env.MICROSOFT_INTEGRATION_CLIENT_ID || '';
+const microsoftIntegrationClientSecret = process.env.MICROSOFT_INTEGRATION_CLIENT_SECRET || '';
+const microsoftIntegrationTenant = process.env.MICROSOFT_INTEGRATION_TENANT || 'common';
+const microsoftIntegrationRedirectUri = process.env.MICROSOFT_INTEGRATION_REDIRECT_URI || `${appUrl}/api/integrations/teams/callback`;
+const integrationOAuthMode = process.env.INTEGRATION_OAUTH_MODE || 'real';
 const webauthnRpId = process.env.WEBAUTHN_RP_ID || new URL(appUrl).hostname;
 const webauthnOrigin = process.env.WEBAUTHN_ORIGIN || appUrl;
 const microsoftAuthEnabled = process.env.MICROSOFT_AUTH_ENABLED === 'true';
@@ -115,11 +126,12 @@ const seed = {
   },
   integrations: [
     { id: 'google-calendar', name: 'Google Calendar', category: 'Calendar', connected: false, description: 'Two-way sync to avoid double bookings.' },
-    { id: 'zoom', name: 'Zoom', category: 'Video', connected: true, description: 'Auto-generate Zoom links.' },
-    { id: 'google-meet', name: 'Google Meet', category: 'Video', connected: true, description: 'Add Meet links to bookings.' },
-    { id: 'teams', name: 'Microsoft Teams', category: 'Video', connected: true, description: 'Create Teams meetings automatically.' },
-    { id: 'stripe', name: 'Stripe', category: 'Payments', connected: true, description: 'Collect deposits and paid appointments.' }
+    { id: 'zoom', name: 'Zoom', category: 'Video', connected: false, description: 'Auto-generate Zoom links.' },
+    { id: 'google-meet', name: 'Google Meet', category: 'Video', connected: false, description: 'Create Meet links through Google Calendar.' },
+    { id: 'teams', name: 'Microsoft Teams', category: 'Video', connected: false, description: 'Create Teams meetings automatically.' },
+    { id: 'stripe', name: 'Stripe', category: 'Payments', connected: false, description: 'Collect deposits and paid appointments.' }
   ],
+  integrationConnections: {},
   settings: defaultSettings,
   bookings: [
     { id: 'bk_seed_1', eventTypeId: 'strategy', date: '2026-06-04', time: '10:00', inviteeName: 'Sarah Johnson', inviteeEmail: 'sarah@northwind.co', meetingMethod: 'Google Meet', status: 'upcoming', paymentStatus: 'paid', answers: { focus: 'Launch plan' }, createdAt: '2026-06-01T09:00:00.000Z' },
@@ -135,7 +147,9 @@ async function ensureDb() {
 async function readDb(options = {}) {
   if (databaseProvider === 'supabase') return readSupabaseDb(options);
   await ensureDb();
-  return JSON.parse(await readFile(dbPath, 'utf8'));
+  const db = JSON.parse(await readFile(dbPath, 'utf8'));
+  db.integrationConnections ||= {};
+  return db;
 }
 
 async function writeDb(db) {
@@ -340,6 +354,145 @@ async function findPasskey(credentialId) {
 
 function passkeyField(passkey, camel, snake) {
   return passkey[camel] ?? passkey[snake];
+}
+
+async function readIntegrationConnections(userId, db = null) {
+  if (databaseProvider === 'supabase') {
+    const rows = await optionalSupabaseRequest('integration_connections', {
+      query: `?owner_user_id=eq.${userId}&select=*`
+    });
+    return Object.fromEntries((rows || []).map(row => [row.provider, {
+      provider: row.provider,
+      accountId: row.account_id,
+      accountEmail: row.account_email,
+      accessToken: decryptToken(row.access_token),
+      refreshToken: decryptToken(row.refresh_token),
+      expiresAt: Number(row.expires_at || 0),
+      scope: row.scope,
+      metadata: row.metadata || {},
+      lastTestedAt: row.last_tested_at,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }]));
+  }
+  return db?.integrationConnections || {};
+}
+
+async function saveIntegrationConnection(db, provider, connection) {
+  const normalized = {
+    provider,
+    accountId: connection.accountId || '',
+    accountEmail: connection.accountEmail || '',
+    accessToken: connection.accessToken || '',
+    refreshToken: connection.refreshToken || '',
+    expiresAt: Number(connection.expiresAt || 0),
+    scope: connection.scope || '',
+    metadata: connection.metadata || {},
+    lastTestedAt: connection.lastTestedAt || null,
+    updatedAt: new Date().toISOString()
+  };
+  if (databaseProvider === 'supabase') {
+    const existing = await optionalSupabaseRequest('integration_connections', {
+      query: `?owner_user_id=eq.${db.user.id}&provider=eq.${encodeURIComponent(provider)}&select=id&limit=1`
+    });
+    const row = {
+      owner_user_id: db.user.id,
+      provider,
+      account_id: normalized.accountId,
+      account_email: normalized.accountEmail,
+      access_token: encryptToken(normalized.accessToken),
+      refresh_token: encryptToken(normalized.refreshToken),
+      expires_at: normalized.expiresAt,
+      scope: normalized.scope,
+      metadata: normalized.metadata,
+      last_tested_at: normalized.lastTestedAt,
+      updated_at: normalized.updatedAt
+    };
+    if (existing === null) {
+      await supabaseRequest('integrations', {
+        method: 'PATCH',
+        query: `?owner_user_id=eq.${db.user.id}&provider=eq.${encodeURIComponent(provider)}`,
+        body: {
+          connected: true,
+          metadata: { oauthConnection: row },
+          updated_at: normalized.updatedAt
+        }
+      });
+    } else if (existing.length) {
+      await supabaseRequest('integration_connections', {
+        method: 'PATCH',
+        query: `?id=eq.${existing[0].id}`,
+        body: row
+      });
+    } else {
+      await supabaseRequest('integration_connections', { method: 'POST', body: row });
+    }
+    await supabaseRequest('integrations', {
+      method: 'PATCH',
+      query: `?owner_user_id=eq.${db.user.id}&provider=eq.${encodeURIComponent(provider)}`,
+      body: { connected: true, updated_at: new Date().toISOString() }
+    });
+  } else {
+    db.integrationConnections ||= {};
+    db.integrationConnections[provider] = normalized;
+    const integration = db.integrations.find(item => item.id === provider);
+    if (integration) integration.connected = true;
+    await writeDb(db);
+  }
+  return normalized;
+}
+
+async function deleteIntegrationConnection(db, provider) {
+  if (databaseProvider === 'supabase') {
+    const deleted = await optionalSupabaseRequest('integration_connections', {
+      method: 'DELETE',
+      query: `?owner_user_id=eq.${db.user.id}&provider=eq.${encodeURIComponent(provider)}`
+    });
+    await supabaseRequest('integrations', {
+      method: 'PATCH',
+      query: `?owner_user_id=eq.${db.user.id}&provider=eq.${encodeURIComponent(provider)}`,
+      body: { connected: false, ...(deleted === null ? { metadata: {} } : {}), updated_at: new Date().toISOString() }
+    });
+  } else {
+    db.integrationConnections ||= {};
+    delete db.integrationConnections[provider];
+    const integration = db.integrations.find(item => item.id === provider);
+    if (integration) integration.connected = false;
+    await writeDb(db);
+  }
+}
+
+function integrationConfiguration(provider) {
+  if (integrationOAuthMode === 'mock') return true;
+  const configuration = {
+    'google-calendar': Boolean(googleClientId && googleClientSecret),
+    'google-meet': Boolean(googleClientId && googleClientSecret),
+    zoom: Boolean(zoomClientId && zoomClientSecret),
+    teams: Boolean(microsoftIntegrationClientId && microsoftIntegrationClientSecret),
+    stripe: Boolean(stripeSecretKey)
+  };
+  return configuration[provider] ?? false;
+}
+
+function decorateIntegrations(db) {
+  const connections = db.integrationConnections || {};
+  return db.integrations.map(integration => {
+    const provider = integration.id;
+    const connection = connections[provider];
+    const connected = provider === 'google-calendar' || provider === 'google-meet'
+      ? Boolean(db.user.googleCalendarConnected && db.googleTokens?.calendar?.accessToken)
+      : provider === 'stripe'
+        ? Boolean(connection || stripeSecretKey)
+        : Boolean(connection);
+    return {
+      ...integration,
+      connected,
+      configured: integrationConfiguration(provider),
+      accountLabel: connection?.accountEmail || connection?.accountId || (provider === 'stripe' && stripeSecretKey ? 'Platform account' : ''),
+      lastTestedAt: connection?.lastTestedAt || null,
+      connectionMode: provider === 'google-meet' ? 'google-calendar' : provider === 'stripe' && !stripeConnectClientId ? 'platform' : 'oauth'
+    };
+  });
 }
 
 function isUuid(value) {
@@ -998,12 +1151,13 @@ async function readSupabaseDb({ userId, slug } = {}) {
   const userRow = users[0];
   if (!userRow) return readSupabaseDb();
   await ensureSupabaseUserResources(userRow.id);
-  const [eventTypes, availabilityRows, integrations, bookings, calendarConnections] = await Promise.all([
+  const [eventTypes, availabilityRows, integrations, bookings, calendarConnections, connectionRows] = await Promise.all([
     supabaseRequest('event_types', { query: `?owner_user_id=eq.${userRow.id}&select=*&order=created_at.asc` }),
     supabaseRequest('availability_rules', { query: `?owner_user_id=eq.${userRow.id}&select=*&limit=1` }),
     supabaseRequest('integrations', { query: `?owner_user_id=eq.${userRow.id}&select=*&order=created_at.asc` }),
     supabaseRequest('bookings', { query: `?owner_user_id=eq.${userRow.id}&select=*&order=created_at.asc` }),
-    supabaseRequest('google_calendar_connections', { query: `?owner_user_id=eq.${userRow.id}&select=*&limit=1` })
+    supabaseRequest('google_calendar_connections', { query: `?owner_user_id=eq.${userRow.id}&select=*&limit=1` }),
+    optionalSupabaseRequest('integration_connections', { query: `?owner_user_id=eq.${userRow.id}&select=*` }).catch(() => [])
   ]);
   const availability = availabilityRows[0] || {};
   const calendar = calendarConnections[0];
@@ -1053,6 +1207,19 @@ async function readSupabaseDb({ userId, slug } = {}) {
       connected: i.connected,
       description: i.description
     })),
+    integrationConnections: Object.fromEntries(((connectionRows === null
+      ? integrations.map(item => item.metadata?.oauthConnection).filter(Boolean)
+      : connectionRows) || []).map(row => [row.provider, {
+      provider: row.provider,
+      accountId: row.account_id,
+      accountEmail: row.account_email,
+      accessToken: decryptToken(row.access_token),
+      refreshToken: decryptToken(row.refresh_token),
+      expiresAt: Number(row.expires_at || 0),
+      scope: row.scope,
+      metadata: row.metadata || {},
+      lastTestedAt: row.last_tested_at
+    }])),
     bookings: bookings.map(b => ({
       id: b.id,
       eventTypeId: b.event_type_id,
@@ -1067,6 +1234,9 @@ async function readSupabaseDb({ userId, slug } = {}) {
       googleCalendarEventId: b.google_calendar_event_id,
       googleCalendarHtmlLink: b.google_calendar_html_link,
       googleMeetLink: b.google_meet_link,
+      meetingUrl: b.meeting_url || b.answers?._meeting?.url,
+      externalMeetingId: b.external_meeting_id || b.answers?._meeting?.id,
+      externalMeetingProvider: b.external_meeting_provider || b.answers?._meeting?.provider,
       calendarSyncStatus: b.calendar_sync_status,
       calendarSyncError: b.calendar_sync_error,
       createdAt: b.created_at
@@ -1180,6 +1350,14 @@ async function writeSupabaseDb(db) {
         body: { owner_user_id: db.user.id, name: b.inviteeName, email: b.inviteeEmail }
       });
     }
+    if (b.meetingUrl || b.externalMeetingId) {
+      b.answers ||= {};
+      b.answers._meeting = {
+        url: b.meetingUrl || '',
+        id: b.externalMeetingId || '',
+        provider: b.externalMeetingProvider || ''
+      };
+    }
     const row = {
       owner_user_id: db.user.id,
       customer_id: customer.id,
@@ -1199,6 +1377,16 @@ async function writeSupabaseDb(db) {
       calendar_sync_error: b.calendarSyncError,
       updated_at: new Date().toISOString()
     };
+    if (bookingMeetingColumnsAvailable === undefined) {
+      bookingMeetingColumnsAvailable = (await optionalSupabaseRequest('bookings', {
+        query: '?select=meeting_url,external_meeting_id,external_meeting_provider&limit=1'
+      })) !== null;
+    }
+    if (bookingMeetingColumnsAvailable) {
+      row.meeting_url = b.meetingUrl;
+      row.external_meeting_id = b.externalMeetingId;
+      row.external_meeting_provider = b.externalMeetingProvider;
+    }
     if (isUuid(b.id)) {
       const existing = await supabaseRequest('bookings', { query: `?id=eq.${b.id}&select=id&limit=1` });
       if (existing.length) await supabaseRequest('bookings', { method: 'PATCH', query: `?id=eq.${b.id}`, body: row });
@@ -1399,10 +1587,12 @@ async function createStripeCheckoutSession(db, booking, ev) {
   params.set('metadata[booking_id]', booking.id);
   params.set('metadata[host_user_id]', db.user.id);
 
+  const stripeConnection = db.integrationConnections?.stripe;
   const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${stripeSecretKey}`,
+      ...(stripeConnection?.accountId ? { 'Stripe-Account': stripeConnection.accountId } : {}),
       'Content-Type': 'application/x-www-form-urlencoded'
     },
     body: params
@@ -1487,7 +1677,7 @@ async function sendBookingEmails(db, booking, ev) {
   const hostName = escapeEmailHtml(db.user.name);
   const inviteeName = escapeEmailHtml(booking.inviteeName);
   const method = escapeEmailHtml(booking.meetingMethod);
-  const meetingLink = booking.googleMeetLink || booking.googleCalendarHtmlLink || '';
+  const meetingLink = booking.meetingUrl || booking.googleMeetLink || booking.googleCalendarHtmlLink || '';
   const manageLink = publicBookingManageLink(db, booking);
   const responses = bookingResponseLines(booking);
   const [guest, host] = await Promise.all([
@@ -1502,7 +1692,7 @@ async function sendBookingEmails(db, booking, ev) {
           ['Time', escapeEmailHtml(when)],
           ['Meeting method', method]
         ])}
-        ${emailActionLink(booking.googleMeetLink ? 'Join Google Meet' : 'Open calendar event', meetingLink)}
+        ${emailActionLink(booking.meetingUrl || booking.googleMeetLink ? `Join ${booking.meetingMethod}` : 'Open calendar event', meetingLink)}
         <p style="margin-top:18px;color:#a7afb7">Need to make a change? <a href="${escapeEmailHtml(manageLink)}" style="color:#c5f53c">Reschedule or cancel this booking</a>.</p>
       `)
     }),
@@ -1518,7 +1708,7 @@ async function sendBookingEmails(db, booking, ev) {
           ['Meeting method', method]
         ])}
         ${responses.length ? `<div style="margin-top:18px"><strong>Invitee answers</strong><ul>${responses.map(line => `<li>${escapeEmailHtml(line)}</li>`).join('')}</ul></div>` : ''}
-        ${emailActionLink('Open calendar event', booking.googleCalendarHtmlLink)}
+        ${emailActionLink(booking.meetingUrl || booking.googleMeetLink ? `Join ${booking.meetingMethod}` : 'Open calendar event', meetingLink)}
       `)
     })
   ]);
@@ -1544,7 +1734,7 @@ async function sendBookingUpdateEmails(db, booking, ev, action) {
           ['Status', escapeEmailHtml(actionText)],
           ...(action === 'reschedule' ? [['New time', escapeEmailHtml(when)]] : [])
         ])}
-        ${action === 'reschedule' ? emailActionLink(booking.googleMeetLink ? 'Join Google Meet' : 'Open calendar event', booking.googleMeetLink || booking.googleCalendarHtmlLink) : ''}
+        ${action === 'reschedule' ? emailActionLink(booking.meetingUrl || booking.googleMeetLink ? `Join ${booking.meetingMethod}` : 'Open calendar event', booking.meetingUrl || booking.googleMeetLink || booking.googleCalendarHtmlLink) : ''}
       `)
     }),
     sendEmail({
@@ -1607,6 +1797,131 @@ async function googleCalendarRequest(db, pathName, options = {}) {
   return data;
 }
 
+async function refreshIntegrationAccessToken(db, provider) {
+  const connection = db.integrationConnections?.[provider];
+  if (!connection?.accessToken) throw new Error(`${provider} is not connected.`);
+  if (!connection.expiresAt || connection.expiresAt > Date.now() + 60_000) return connection.accessToken;
+  if (!connection.refreshToken) return connection.accessToken;
+
+  let endpoint;
+  let credentials;
+  let params;
+  if (provider === 'zoom') {
+    endpoint = 'https://zoom.us/oauth/token';
+    credentials = Buffer.from(`${zoomClientId}:${zoomClientSecret}`).toString('base64');
+    params = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: connection.refreshToken });
+  } else if (provider === 'teams') {
+    endpoint = `https://login.microsoftonline.com/${microsoftIntegrationTenant}/oauth2/v2.0/token`;
+    params = new URLSearchParams({
+      client_id: microsoftIntegrationClientId,
+      client_secret: microsoftIntegrationClientSecret,
+      grant_type: 'refresh_token',
+      refresh_token: connection.refreshToken,
+      scope: 'offline_access User.Read OnlineMeetings.ReadWrite'
+    });
+  } else {
+    return connection.accessToken;
+  }
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      ...(credentials ? { Authorization: `Basic ${credentials}` } : {})
+    },
+    body: params
+  });
+  const tokens = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(tokens.error_description || tokens.reason || tokens.error || `${provider} token refresh failed.`);
+  connection.accessToken = tokens.access_token;
+  connection.refreshToken = tokens.refresh_token || connection.refreshToken;
+  connection.expiresAt = Date.now() + Number(tokens.expires_in || 3600) * 1000;
+  connection.scope = tokens.scope || connection.scope;
+  await saveIntegrationConnection(db, provider, connection);
+  return connection.accessToken;
+}
+
+function zonedDateTimeToUtc(date, time, timeZone) {
+  const [year, month, day] = date.split('-').map(Number);
+  const [hour, minute] = time.split(':').map(Number);
+  let timestamp = Date.UTC(year, month - 1, day, hour, minute);
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(timestamp)).map(part => [part.type, part.value]));
+    const rendered = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
+    timestamp += Date.UTC(year, month - 1, day, hour, minute) - rendered;
+  }
+  return new Date(timestamp);
+}
+
+async function createZoomMeeting(db, booking, ev) {
+  const accessToken = await refreshIntegrationAccessToken(db, 'zoom');
+  const timeZone = db.availability.timezone || db.user.timezone || 'Europe/Lisbon';
+  const response = await fetch('https://api.zoom.us/v2/users/me/meetings', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      topic: `${ev.name} with ${booking.inviteeName}`,
+      type: 2,
+      start_time: `${booking.date}T${booking.time}:00`,
+      duration: ev.duration,
+      timezone: timeZone,
+      agenda: ev.description || '',
+      settings: {
+        join_before_host: false,
+        waiting_room: true,
+        meeting_authentication: false
+      }
+    })
+  });
+  const meeting = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(meeting.message || 'Zoom meeting creation failed.');
+  return { provider: 'zoom', id: String(meeting.id), url: meeting.join_url, hostUrl: meeting.start_url };
+}
+
+async function createTeamsMeeting(db, booking, ev) {
+  const accessToken = await refreshIntegrationAccessToken(db, 'teams');
+  const timeZone = db.availability.timezone || db.user.timezone || 'Europe/Lisbon';
+  const start = zonedDateTimeToUtc(booking.date, booking.time, timeZone);
+  const end = new Date(start.getTime() + Number(ev.duration || 30) * 60_000);
+  const response = await fetch('https://graph.microsoft.com/v1.0/me/onlineMeetings', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      startDateTime: start.toISOString(),
+      endDateTime: end.toISOString(),
+      subject: `${ev.name} with ${booking.inviteeName}`
+    })
+  });
+  const meeting = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(meeting.error?.message || 'Microsoft Teams meeting creation failed.');
+  return { provider: 'teams', id: meeting.id, url: meeting.joinWebUrl };
+}
+
+async function createExternalMeeting(db, booking, ev) {
+  if (integrationOAuthMode === 'mock' && ['Zoom', 'Microsoft Teams'].includes(booking.meetingMethod)) {
+    const provider = booking.meetingMethod === 'Zoom' ? 'zoom' : 'teams';
+    if (!db.integrationConnections?.[provider]) throw new Error(`${booking.meetingMethod} is not connected.`);
+    return {
+      provider,
+      id: `mock-${crypto.randomUUID()}`,
+      url: `https://example.test/${provider}/${booking.id}`,
+      hostUrl: `https://example.test/${provider}/host/${booking.id}`
+    };
+  }
+  if (booking.meetingMethod === 'Zoom') return createZoomMeeting(db, booking, ev);
+  if (booking.meetingMethod === 'Microsoft Teams') return createTeamsMeeting(db, booking, ev);
+  return null;
+}
+
 async function googleBusyIntervals(db, date) {
   if (!db.user.googleCalendarConnected || !db.googleTokens?.calendar?.accessToken) return [];
   try {
@@ -1650,6 +1965,9 @@ async function createGoogleCalendarEvent(db, booking, ev) {
         conferenceSolutionKey: { type: 'hangoutsMeet' }
       }
     };
+  } else if (booking.meetingUrl) {
+    event.location = booking.meetingUrl;
+    event.description += `\n\nJoin ${booking.meetingMethod}: ${booking.meetingUrl}`;
   } else {
     event.location = booking.meetingMethod;
   }
@@ -1711,6 +2029,19 @@ async function createBooking(db, input) {
     answers: input.answers || {},
     createdAt: new Date().toISOString()
   };
+  if (booking.meetingMethod === 'Google Meet' && !db.user.googleCalendarConnected) {
+    throw new Error('Connect Google Calendar before using Google Meet.');
+  }
+  const externalMeeting = await createExternalMeeting(db, booking, ev);
+  if (externalMeeting) {
+    booking.meetingUrl = externalMeeting.url;
+    booking.externalMeetingId = externalMeeting.id;
+    booking.externalMeetingProvider = externalMeeting.provider;
+    if (externalMeeting.hostUrl) {
+      booking.answers ||= {};
+      booking.answers._meetingHostUrl = externalMeeting.hostUrl;
+    }
+  }
   try {
     const googleEvent = await createGoogleCalendarEvent(db, booking, ev);
     if (googleEvent) {
@@ -1791,7 +2122,7 @@ function publicState(db) {
     user: db.user,
     eventTypes: db.eventTypes,
     availability: db.availability,
-    integrations: db.integrations,
+    integrations: decorateIntegrations(db),
     settings: db.settings,
     bookings: db.bookings
   };
@@ -1846,6 +2177,126 @@ async function exchangeGoogleCode({ code, redirectUri }) {
 function ensureOAuthStore(db) {
   db.oauthStates ||= {};
   db.googleTokens ||= {};
+}
+
+function integrationConnectUrl(provider, stateId) {
+  if (provider === 'zoom') {
+    const params = new URLSearchParams({
+      response_type: 'code',
+      client_id: zoomClientId,
+      redirect_uri: zoomRedirectUri,
+      state: stateId
+    });
+    return `https://zoom.us/oauth/authorize?${params}`;
+  }
+  if (provider === 'teams') {
+    const params = new URLSearchParams({
+      client_id: microsoftIntegrationClientId,
+      response_type: 'code',
+      redirect_uri: microsoftIntegrationRedirectUri,
+      response_mode: 'query',
+      scope: 'offline_access User.Read OnlineMeetings.ReadWrite',
+      state: stateId
+    });
+    return `https://login.microsoftonline.com/${microsoftIntegrationTenant}/oauth2/v2.0/authorize?${params}`;
+  }
+  if (provider === 'stripe') {
+    const params = new URLSearchParams({
+      response_type: 'code',
+      client_id: stripeConnectClientId,
+      scope: 'read_write',
+      redirect_uri: stripeConnectRedirectUri,
+      state: stateId
+    });
+    return `https://connect.stripe.com/oauth/authorize?${params}`;
+  }
+  return '';
+}
+
+async function exchangeIntegrationCode(provider, code) {
+  let response;
+  if (provider === 'zoom') {
+    response = await fetch('https://zoom.us/oauth/token', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${zoomClientId}:${zoomClientSecret}`).toString('base64')}`,
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: zoomRedirectUri })
+    });
+  } else if (provider === 'teams') {
+    response = await fetch(`https://login.microsoftonline.com/${microsoftIntegrationTenant}/oauth2/v2.0/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: microsoftIntegrationClientId,
+        client_secret: microsoftIntegrationClientSecret,
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: microsoftIntegrationRedirectUri,
+        scope: 'offline_access User.Read OnlineMeetings.ReadWrite'
+      })
+    });
+  } else {
+    response = await fetch('https://connect.stripe.com/oauth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_secret: stripeSecretKey,
+        code,
+        grant_type: 'authorization_code'
+      })
+    });
+  }
+  const tokens = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(tokens.error_description || tokens.reason || tokens.error?.message || tokens.error || `${provider} connection failed.`);
+  return tokens;
+}
+
+async function integrationProfile(provider, accessToken, tokens = {}) {
+  if (provider === 'stripe') {
+    return {
+      accountId: tokens.stripe_user_id || '',
+      accountEmail: '',
+      metadata: { livemode: tokens.livemode }
+    };
+  }
+  const endpoint = provider === 'zoom'
+    ? 'https://api.zoom.us/v2/users/me'
+    : 'https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName';
+  const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${accessToken}` } });
+  const profile = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(profile.message || profile.error?.message || `${provider} profile check failed.`);
+  return provider === 'zoom'
+    ? { accountId: profile.id, accountEmail: profile.email, metadata: { displayName: `${profile.first_name || ''} ${profile.last_name || ''}`.trim() } }
+    : { accountId: profile.id, accountEmail: profile.mail || profile.userPrincipalName, metadata: { displayName: profile.displayName } };
+}
+
+async function testIntegration(db, provider) {
+  if (integrationOAuthMode === 'mock') return { ok: true, message: `${provider} mock connection is healthy.` };
+  if (provider === 'google-calendar' || provider === 'google-meet') {
+    const calendar = await googleCalendarRequest(db, '/calendars/primary?fields=id,summary');
+    return { ok: true, message: `${calendar.summary || 'Google Calendar'} is available.` };
+  }
+  if (provider === 'stripe') {
+    if (!stripeSecretKey) throw new Error('Add STRIPE_SECRET_KEY before testing Stripe.');
+    const connection = db.integrationConnections?.stripe;
+    const response = await fetch('https://api.stripe.com/v1/account', {
+      headers: {
+        Authorization: `Bearer ${stripeSecretKey}`,
+        ...(connection?.accountId ? { 'Stripe-Account': connection.accountId } : {})
+      }
+    });
+    const account = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(account.error?.message || 'Stripe account check failed.');
+    return { ok: true, message: `Stripe account ${account.email || account.id} is ready.` };
+  }
+  const accessToken = await refreshIntegrationAccessToken(db, provider);
+  const profile = await integrationProfile(provider, accessToken);
+  const connection = db.integrationConnections[provider];
+  connection.lastTestedAt = new Date().toISOString();
+  await saveIntegrationConnection(db, provider, connection);
+  return { ok: true, message: `${profile.accountEmail || profile.accountId} is ready.` };
 }
 
 async function api(req, res, url) {
@@ -2698,24 +3149,103 @@ async function api(req, res, url) {
     }
   }
 
-  if (method === 'POST' && url.pathname === '/api/integrations/toggle') {
-    const { id } = await body(req);
-    const integration = db.integrations.find(i => i.id === id);
-    if (!integration) return send(res, 404, { error: 'Integration not found' });
-    integration.connected = !integration.connected;
-    let nextDb;
-    if (databaseProvider === 'supabase') {
-      await supabaseRequest('integrations', {
-        method: 'PATCH',
-        query: `?owner_user_id=eq.${db.user.id}&provider=eq.${encodeURIComponent(id)}`,
-        body: { connected: integration.connected, updated_at: new Date().toISOString() }
-      });
-      nextDb = await readSupabaseDb({ userId: db.user.id });
-    } else {
-      nextDb = await writeDb(db);
+  const connectMatch = url.pathname.match(/^\/api\/integrations\/([^/]+)\/connect$/);
+  if (method === 'GET' && connectMatch) {
+    const provider = connectMatch[1];
+    if (!db.integrations.some(item => item.id === provider)) return send(res, 404, { error: 'Integration not found.' });
+    if (provider === 'google-calendar' || provider === 'google-meet') {
+      return redirect(res, '/api/integrations/google-calendar');
     }
-    await writeAuditLog(nextDb.user.id, 'integration.toggled', 'integration', integration.id, { connected: integration.connected });
+    if (!integrationConfiguration(provider)) {
+      return redirect(res, '/?integration_error=setup-required#integrations');
+    }
+    if (integrationOAuthMode === 'mock') {
+      await saveIntegrationConnection(db, provider, {
+        accountId: `mock-${provider}`,
+        accountEmail: `${provider}@orbit.test`,
+        accessToken: `mock-${provider}-access`,
+        refreshToken: `mock-${provider}-refresh`,
+        expiresAt: Date.now() + 3600_000,
+        scope: 'mock'
+      });
+      return redirect(res, '/?integration_connected=1#integrations');
+    }
+    if (provider === 'stripe' && !stripeConnectClientId) {
+      return redirect(res, '/?integration_connected=platform#integrations');
+    }
+    const stateId = crypto.randomUUID();
+    oauthStateStore.set(stateId, { flow: `integration-${provider}`, userId: db.user.id, createdAt: new Date().toISOString() });
+    setOAuthState(res, stateId, 'integration', `${provider}|${db.user.id}`);
+    return redirect(res, integrationConnectUrl(provider, stateId));
+  }
+
+  const callbackMatch = url.pathname.match(/^\/api\/integrations\/(zoom|teams|stripe)\/callback$/);
+  if (method === 'GET' && callbackMatch) {
+    const provider = callbackMatch[1];
+    try {
+      const stateId = url.searchParams.get('state');
+      const code = url.searchParams.get('code');
+      const memoryState = oauthStateStore.get(stateId);
+      const context = oauthStateContext(req, stateId, 'integration');
+      const [contextProvider] = context.split('|');
+      if (!stateId || !(hasOAuthState(req, stateId, 'integration') || memoryState?.flow === `integration-${provider}`) || (contextProvider && contextProvider !== provider)) {
+        throw new Error('Invalid integration OAuth state.');
+      }
+      if (!code) throw new Error(url.searchParams.get('error_description') || url.searchParams.get('error') || 'Missing authorization code.');
+      oauthStateStore.delete(stateId);
+      const tokens = await exchangeIntegrationCode(provider, code);
+      const accessToken = tokens.access_token;
+      const profile = await integrationProfile(provider, accessToken, tokens);
+      await saveIntegrationConnection(db, provider, {
+        ...profile,
+        accessToken,
+        refreshToken: tokens.refresh_token || '',
+        expiresAt: Date.now() + Number(tokens.expires_in || 3600) * 1000,
+        scope: tokens.scope || ''
+      });
+      await writeAuditLog(db.user.id, 'integration.connected', 'integration', provider, { account: profile.accountEmail || profile.accountId });
+      return redirect(res, '/?integration_connected=1#integrations');
+    } catch (error) {
+      return redirect(res, `/?integration_error=${encodeURIComponent(error.message)}#integrations`);
+    }
+  }
+
+  const testMatch = url.pathname.match(/^\/api\/integrations\/([^/]+)\/test$/);
+  if (method === 'POST' && testMatch) {
+    try {
+      const result = await testIntegration(db, testMatch[1]);
+      await writeAuditLog(db.user.id, 'integration.tested', 'integration', testMatch[1], result);
+      return send(res, 200, result);
+    } catch (error) {
+      return send(res, 400, { error: error.message });
+    }
+  }
+
+  const disconnectMatch = url.pathname.match(/^\/api\/integrations\/([^/]+)\/disconnect$/);
+  if (method === 'POST' && disconnectMatch) {
+    const provider = disconnectMatch[1];
+    if (provider === 'google-meet') return send(res, 400, { error: 'Google Meet is managed by the Google Calendar connection.' });
+    if (provider === 'google-calendar') {
+      db.user.googleCalendarConnected = false;
+      db.googleTokens ||= {};
+      delete db.googleTokens.calendar;
+      if (databaseProvider === 'supabase') {
+        await optionalSupabaseRequest('google_calendar_connections', {
+          method: 'DELETE',
+          query: `?owner_user_id=eq.${db.user.id}`
+        });
+      }
+      await writeDb(db);
+    } else {
+      await deleteIntegrationConnection(db, provider);
+    }
+    const nextDb = await readDb({ userId: db.user.id });
+    await writeAuditLog(db.user.id, 'integration.disconnected', 'integration', provider);
     return send(res, 200, publicState(nextDb));
+  }
+
+  if (method === 'POST' && url.pathname === '/api/integrations/toggle') {
+    return send(res, 410, { error: 'Use the provider connection controls instead.' });
   }
 
   if (method === 'POST' && url.pathname === '/api/event-types') {
@@ -2893,7 +3423,7 @@ async function statik(req, res, url) {
   const target = path.normalize(path.join(publicDir, file));
   if (!target.startsWith(publicDir)) return send(res, 403, 'Forbidden', 'text/plain');
   const ext = path.extname(target);
-  const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
+  const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
   try {
     send(res, 200, await readFile(target), types[ext] || 'application/octet-stream');
   } catch {

@@ -11,6 +11,7 @@ const { chromium } = require('playwright-core');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const supportRequestsPath = path.join(__dirname, '..', 'data', 'support-requests.json');
 process.env.GOOGLE_OAUTH_MODE = 'mock';
+process.env.INTEGRATION_OAUTH_MODE = 'mock';
 process.env.DATABASE_PROVIDER = 'json';
 process.env.RESEND_API_KEY = '';
 process.env.STRIPE_SECRET_KEY = '';
@@ -111,6 +112,7 @@ try {
   await assertVisible('text=Settings');
   await page.locator('input[name="accentColor"]').fill('#7dd3fc');
   await page.selectOption('select[name="theme"]', { label: 'Light minimal' });
+  await page.selectOption('select[name="defaultMeetingMethod"]', { label: 'Zoom' });
   await page.fill('textarea[name="publicIntro"]', 'A calm branded booking page for Orbit guests.');
   await page.click('text=Save settings');
   await assertVisible('text=Settings saved');
@@ -137,17 +139,34 @@ try {
 
   await page.click('[data-nav="integrations"]');
   await assertVisible('text=Integrations');
-  await page.locator('[data-toggle-integration="zoom"]').click();
-  await assertVisible('text=Integration updated');
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle' }),
+    page.locator('[data-connect-integration="zoom"]').click()
+  ]);
+  await assertVisible('text=Connected');
+  await page.locator('[data-test-integration="zoom"]').click();
+  await assertVisible('text=zoom mock connection is healthy.');
 
   await page.click('[data-nav="guest"]');
   await assertVisible('text=Select a date & time');
   const strategyEventId = await page.locator('#guestEvent option', { hasText: 'Strategy Session' }).first().getAttribute('value');
   await page.selectOption('#guestEvent', strategyEventId);
   await page.waitForLoadState('networkidle');
+  const nextWeekday = await page.locator('[data-guest-date]').evaluateAll(buttons => {
+    const button = buttons.find(item => {
+      const day = new Date(`${item.dataset.guestDate}T00:00:00`).getDay();
+      return day >= 1 && day <= 5;
+    });
+    return button?.dataset.guestDate || '';
+  });
+  await page.locator(`[data-guest-date="${nextWeekday}"]`).click();
+  await page.locator('[data-guest-time]').first().click();
   await page.click('#bookingForm .lime');
   await assertVisible('text=Booking confirmed');
   await page.click('text=Done');
+  const zoomBookingState = await authenticatedState();
+  const zoomBooking = zoomBookingState.bookings.find(b => b.meetingMethod === 'Zoom' && b.externalMeetingProvider === 'zoom');
+  assert.ok(zoomBooking?.meetingUrl, 'Zoom booking includes a join URL');
 
   await page.click('[data-nav="bookings"]');
   await assertVisible('text=Bookings');
@@ -166,7 +185,15 @@ try {
   await assertVisible('text=A calm branded booking page for Orbit guests.');
   const publicStrategyEventId = await page.locator('#guestEvent option', { hasText: 'Strategy Session' }).first().getAttribute('value');
   await page.selectOption('#guestEvent', publicStrategyEventId);
-  await page.locator('[data-guest-time]').nth(1).click();
+  const publicWeekday = await page.locator('[data-guest-date]').evaluateAll(buttons => {
+    const button = buttons.find(item => {
+      const day = new Date(`${item.dataset.guestDate}T00:00:00`).getDay();
+      return day >= 1 && day <= 5;
+    });
+    return button?.dataset.guestDate || '';
+  });
+  await page.locator(`[data-guest-date="${publicWeekday}"]`).click();
+  await page.locator('[data-guest-time]').first().click();
   await page.locator('input[name="inviteeName"]').fill('Public Guest');
   await page.locator('input[name="inviteeEmail"]').fill('public.guest@example.com');
   await page.click('#bookingForm .lime');
