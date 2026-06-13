@@ -16,6 +16,7 @@ const I = {
   book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="m9 14 2 2 4-4"/></svg>',
   avail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M8 12h4M12 8v4"/></svg>',
   integ: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
   bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>',
   ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
@@ -167,6 +168,7 @@ function sidebar() {
     ['events', 'Event Types', I.events],
     ['bookings', 'Bookings', I.book],
     ['availability', 'Availability', I.avail],
+    ['team', 'Team', I.users],
     ['integrations', 'Integrations', I.integ],
     ['guest', 'Guest Page', I.ext],
     ['profile', 'Profile', I.edit],
@@ -348,13 +350,14 @@ function events() {
 }
 
 function eventTypeCard(e) {
+  const routing = state.team?.eventRouting?.[e.id];
   return `
     <div class="card et-card">
       <div class="et-bar" style="background:${e.color}"></div>
       <div class="et-body">
         <div class="et-top">${eventIcon(e.color)}<button class="toggle${e.active ? ' on' : ''}" data-toggle-event="${e.id}"><span class="knob"></span></button></div>
         <h3 class="et-name">${e.name}</h3>
-        <div class="et-meta"><span>${I.clock} ${e.duration} min</span><span class="free">${money(e.price)}</span><span>${I.video} ${e.location}</span></div>
+        <div class="et-meta"><span>${I.clock} ${e.duration} min</span><span class="free">${money(e.price)}</span><span>${I.video} ${e.location}</span>${routing?.mode === 'round-robin' ? `<span>${I.users} Round robin</span>` : ''}</div>
         <p class="et-desc">${e.description}</p>
         <div class="et-foot">
           <span class="et-count">${state.bookings.filter(b => b.eventTypeId === e.id).length} bookings</span>
@@ -424,6 +427,7 @@ function bookingRow(b) {
       <div class="book-mid">
         <div class="book-type">${e.name} with ${b.inviteeName}</div>
         <div class="book-who">${avatar(b.inviteeName, 22)}<span class="book-name">${b.inviteeName}</span><span class="book-email">${b.inviteeEmail}</span></div>
+        ${b.assignedMemberName ? `<div class="book-assignee">${I.users} Assigned to ${escapeHtml(b.assignedMemberName)}</div>` : ''}
         ${bookingAnswerSummary(b)}
         ${b.googleCalendarHtmlLink ? `<div class="book-who"><a class="link-btn" href="${b.googleCalendarHtmlLink}" target="_blank" rel="noreferrer">Open Google Calendar event</a></div>` : ''}
       </div>
@@ -579,6 +583,65 @@ function integrations() {
           </div>`;
         }).join('')}
       </div>
+    </div>`);
+}
+
+function team() {
+  const members = state.team?.members || [];
+  const activeMembers = members.filter(member => member.active);
+  const assignedBookings = state.bookings.filter(booking => booking.assignedMemberId);
+  const routingEvents = state.eventTypes.filter(event => state.team?.eventRouting?.[event.id]?.mode === 'round-robin');
+  const counts = members.map(member => ({
+    ...member,
+    count: assignedBookings.filter(booking => booking.assignedMemberId === member.id && booking.status !== 'canceled').length
+  }));
+  const maxCount = Math.max(1, ...counts.map(member => member.count));
+  shell(`
+    <div class="page">
+      ${pageHead('Team', 'Manage hosts, invitations, round-robin routing, and booking distribution.', `<button class="lime-btn head-btn" data-invite-member>${I.plus} Invite teammate</button>`)}
+      <div class="stat-row">
+        ${statCard('Active hosts', activeMembers.length, 'Available for routing', I.users)}
+        ${statCard('Round-robin events', routingEvents.length, 'Shared event types', I.events)}
+        ${statCard('Assigned bookings', assignedBookings.length, 'Across the team', I.trend)}
+      </div>
+      <div class="team-layout">
+        <section class="card team-members-card">
+          <div class="card-head"><h3>Team members</h3><span class="muted-tag">${members.length} seats</span></div>
+          <div class="team-member-list">
+            ${members.map(member => `
+              <article class="team-member-row">
+                ${avatar(member.name, 42)}
+                <div class="team-member-main"><strong>${escapeHtml(member.name)}</strong><span>${escapeHtml(member.email)}</span></div>
+                <span class="team-role">${member.role}</span>
+                <span class="team-status ${member.active ? 'active' : ''}"><i></i>${member.active ? 'Active' : 'Inactive'}</span>
+                ${member.isOwner ? '<span class="muted-tag">Owner</span>' : `
+                  <button class="toggle${member.active ? ' on' : ''}" data-toggle-member="${member.id}" title="${member.active ? 'Deactivate host' : 'Activate host'}"><span class="knob"></span></button>
+                  <button class="icon-btn danger" data-remove-member="${member.id}" title="Remove teammate">${I.x}</button>
+                `}
+              </article>`).join('')}
+          </div>
+        </section>
+        <section class="card team-analytics-card">
+          <div class="card-head"><h3>Booking distribution</h3><span class="muted-tag">All time</span></div>
+          <div class="distribution-list">
+            ${counts.map(member => `
+              <div class="distribution-row">
+                <div class="distribution-label"><span>${escapeHtml(member.name)}</span><strong>${member.count}</strong></div>
+                <div class="distribution-track"><i style="width:${Math.max(member.count ? 8 : 0, member.count / maxCount * 100)}%"></i></div>
+              </div>`).join('')}
+          </div>
+        </section>
+      </div>
+      <section class="card routing-card">
+        <div class="card-head"><div><h3>Event routing</h3><p class="muted-p">Choose routing while editing an event type.</p></div><button class="ghost-btn" data-nav="events">Manage event types</button></div>
+        <div class="routing-list">
+          ${state.eventTypes.map(event => {
+            const routing = state.team?.eventRouting?.[event.id] || { mode: 'individual', memberIds: [state.user.id] };
+            const hosts = members.filter(member => routing.memberIds?.includes(member.id)).map(member => member.name).join(', ');
+            return `<div class="routing-row"><span class="routing-color" style="background:${event.color}"></span><div><strong>${escapeHtml(event.name)}</strong><small>${routing.mode === 'round-robin' ? 'Round robin' : 'Individual'} · ${escapeHtml(hosts || state.user.name)}</small></div><button class="mini-btn" data-edit-event="${event.id}" title="Edit routing">${I.edit}</button></div>`;
+          }).join('')}
+        </div>
+      </section>
     </div>`);
 }
 
@@ -1312,6 +1375,8 @@ async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
 
 function openEventModal(id) {
   const ev = state.eventTypes.find(e => e.id === id) || { name: '', slug: '', duration: 30, price: 0, location: state.settings?.preferences?.defaultMeetingMethod || 'Google Meet', color: '#c5f53c', active: true, description: '', questions: [] };
+  const routing = state.team?.eventRouting?.[ev.id] || { mode: 'individual', memberIds: [state.user.id] };
+  const members = state.team?.members?.filter(member => member.active) || [];
   modal = `
     <div class="modal-backdrop">
       <div class="modal">
@@ -1321,6 +1386,11 @@ function openEventModal(id) {
           <label>Public slug<input name="slug" value="${escapeHtml(ev.slug || '')}" placeholder="strategy-session"></label>
           <div class="form-3"><label>Duration<input name="duration" type="number" required value="${ev.duration}"></label><label>Price<input name="price" type="number" value="${ev.price || 0}"></label><label>Color<input name="color" type="color" value="${ev.color || '#c5f53c'}"></label></div>
           <label>Location<select name="location"><option>Google Meet</option><option>Zoom</option><option>Microsoft Teams</option></select></label>
+          <label>Scheduling type<select name="schedulingMode"><option value="individual">Individual host</option><option value="round-robin">Round robin</option></select></label>
+          <fieldset class="member-picker">
+            <legend>Eligible hosts</legend>
+            ${members.map(member => `<label class="member-check"><input type="checkbox" name="memberIds" value="${member.id}" ${routing.memberIds?.includes(member.id) ? 'checked' : ''}><span>${avatar(member.name, 28)}<span><strong>${escapeHtml(member.name)}</strong><small>${member.role}</small></span></span></label>`).join('')}
+          </fieldset>
           <label>Description<textarea name="description">${escapeHtml(ev.description || '')}</textarea></label>
           <label>Invitee questions<textarea name="questions" placeholder="One question per line">${escapeHtml((ev.questions || []).join('\n'))}</textarea></label>
           <label class="setting-check"><input type="checkbox" name="active" ${ev.active !== false ? 'checked' : ''}><span><strong>Active booking page</strong><small>Guests can book this event type when active.</small></span></label>
@@ -1330,6 +1400,7 @@ function openEventModal(id) {
     </div>`;
   render();
   $('[name="location"]').value = ev.location || 'Google Meet';
+  $('[name="schedulingMode"]').value = routing.mode || 'individual';
 }
 
 async function saveEvent(e) {
@@ -1338,11 +1409,43 @@ async function saveEvent(e) {
   const id = e.currentTarget.dataset.id;
   const payload = Object.fromEntries(fd.entries());
   payload.active = fd.has('active');
+  payload.memberIds = fd.getAll('memberIds');
   payload.questions = String(payload.questions || '').split('\n').map(q => q.trim()).filter(Boolean);
   state = await withBusy(e.submitter, 'Saving...', () => api(id ? `/api/event-types/${id}` : '/api/event-types', { method: id ? 'PATCH' : 'POST', body: payload }));
   modal = '';
   toast('Event type saved');
   render();
+}
+
+function openInviteMemberModal() {
+  modal = `
+    <div class="modal-backdrop">
+      <div class="modal">
+        <h2>Invite teammate</h2>
+        <p class="muted-p">Add a managed host now. Orbit will also send an account invitation when email delivery is configured.</p>
+        <form id="inviteMemberForm" class="form-stack">
+          <label>Name<input name="name" required placeholder="Alex Morgan"></label>
+          <label>Email<input name="email" required type="email" placeholder="alex@company.com"></label>
+          <label>Role<select name="role"><option>Member</option><option>Admin</option></select></label>
+          <div class="modal-actions"><button type="button" class="ghost-btn head-btn" data-close-modal>Cancel</button><button class="lime-btn head-btn">Add teammate</button></div>
+        </form>
+      </div>
+    </div>`;
+  render();
+}
+
+async function inviteMember(event) {
+  event.preventDefault();
+  const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
+  try {
+    const result = await withBusy(event.submitter, 'Adding...', () => api('/api/team/members', { method: 'POST', body: payload }));
+    state = result;
+    modal = '';
+    toast(result.invitationEmail === 'sent' ? 'Teammate added and invitation sent' : 'Teammate added');
+    render();
+  } catch (error) {
+    toast(error.message);
+  }
 }
 
 async function saveAvailability() {
@@ -1859,6 +1962,22 @@ function bind() {
   document.querySelectorAll('[data-save-availability]').forEach(b => b.onclick = saveAvailability);
   document.querySelectorAll('[data-save-profile]').forEach(b => b.onclick = saveProfile);
   document.querySelectorAll('[data-save-settings]').forEach(b => b.onclick = saveSettings);
+  document.querySelectorAll('[data-invite-member]').forEach(b => b.onclick = openInviteMemberModal);
+  document.querySelectorAll('[data-toggle-member]').forEach(b => b.onclick = async () => {
+    const member = state.team.members.find(item => item.id === b.dataset.toggleMember);
+    try {
+      state = await api(`/api/team/members/${member.id}`, { method: 'PATCH', body: { active: !member.active } });
+      toast(member.active ? 'Teammate deactivated' : 'Teammate activated');
+      render();
+    } catch (error) { toast(error.message); }
+  });
+  document.querySelectorAll('[data-remove-member]').forEach(b => b.onclick = async () => {
+    try {
+      state = await api(`/api/team/members/${b.dataset.removeMember}`, { method: 'DELETE' });
+      toast('Teammate removed');
+      render();
+    } catch (error) { toast(error.message); }
+  });
   document.querySelectorAll('[data-add-passkey]').forEach(b => b.onclick = addPasskey);
   document.querySelectorAll('[data-enable-mfa]').forEach(b => b.onclick = openMfaSetup);
   document.querySelectorAll('[data-set-password]').forEach(b => b.onclick = openPasswordSetup);
@@ -1886,6 +2005,8 @@ function bind() {
   document.querySelectorAll('[data-close-modal]').forEach(b => b.onclick = () => { modal = ''; render(); });
   const eventForm = $('#eventForm');
   if (eventForm) eventForm.onsubmit = saveEvent;
+  const inviteMemberForm = $('#inviteMemberForm');
+  if (inviteMemberForm) inviteMemberForm.onsubmit = inviteMember;
   const profileForm = $('#profileForm');
   if (profileForm) profileForm.onsubmit = saveProfile;
   const settingsForm = $('#settingsForm');
@@ -1910,6 +2031,7 @@ function render() {
   if (page === 'events') return events();
   if (page === 'bookings') return bookings();
   if (page === 'availability') return availability();
+  if (page === 'team') return team();
   if (page === 'integrations') return integrations();
   if (page === 'guest') return guest();
   if (page === 'profile') return profile();

@@ -119,6 +119,15 @@ try {
   await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--lime').trim() === '#7dd3fc');
   assert.equal(await page.evaluate(() => document.body.dataset.theme), 'light');
 
+  await page.click('[data-nav="team"]');
+  await assertVisible('text=Team members');
+  await page.click('[data-invite-member]');
+  await page.fill('#inviteMemberForm input[name="name"]', 'Alex Morgan');
+  await page.fill('#inviteMemberForm input[name="email"]', 'alex@orbit.test');
+  await page.click('#inviteMemberForm .lime-btn');
+  await assertVisible('text=Teammate added');
+  await assertVisible('text=alex@orbit.test');
+
   await page.click('[data-nav="events"]');
   await assertVisible('text=Event Types');
   await page.click('text=New event type');
@@ -126,9 +135,12 @@ try {
   await page.fill('input[name="duration"]', '45');
   await page.fill('input[name="price"]', '95');
   await page.fill('textarea[name="description"]', 'Review a design and leave clear next steps.');
+  await page.selectOption('select[name="schedulingMode"]', 'round-robin');
+  await page.locator('.member-check', { hasText: 'Alex Morgan' }).click();
   await page.click('#eventForm .lime');
   await assertVisible('text=Event type saved');
   await assertVisible('text=Paid Design Review');
+  await assertVisible('text=Round robin');
 
   await page.click('[data-nav="availability"]');
   await assertVisible('text=Availability');
@@ -149,8 +161,8 @@ try {
 
   await page.click('[data-nav="guest"]');
   await assertVisible('text=Select a date & time');
-  const strategyEventId = await page.locator('#guestEvent option', { hasText: 'Strategy Session' }).first().getAttribute('value');
-  await page.selectOption('#guestEvent', strategyEventId);
+  const teamEventId = await page.locator('#guestEvent option', { hasText: 'Paid Design Review' }).first().getAttribute('value');
+  await page.selectOption('#guestEvent', teamEventId);
   await page.waitForLoadState('networkidle');
   const nextWeekday = await page.locator('[data-guest-date]').evaluateAll(buttons => {
     const button = buttons.find(item => {
@@ -167,6 +179,7 @@ try {
   const zoomBookingState = await authenticatedState();
   const zoomBooking = zoomBookingState.bookings.find(b => b.meetingMethod === 'Zoom' && b.externalMeetingProvider === 'zoom');
   assert.ok(zoomBooking?.meetingUrl, 'Zoom booking includes a join URL');
+  assert.ok(zoomBooking?.assignedMemberId, 'round-robin booking has an assigned host');
 
   await page.click('[data-nav="bookings"]');
   await assertVisible('text=Bookings');
@@ -181,6 +194,9 @@ try {
 
   await page.goto(`${base}/daniel-carter`, { waitUntil: 'networkidle' });
   await assertVisible('text=Select a date & time');
+  const publicWorkspace = await fetch(`${base}/api/public/daniel-carter/state`).then(response => response.json());
+  assert.equal(publicWorkspace.team.invitations, undefined);
+  assert.ok(publicWorkspace.team.members.every(member => member.email === undefined), 'public team data does not expose email addresses');
   await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--lime').trim() === '#7dd3fc');
   await assertVisible('text=A calm branded booking page for Orbit guests.');
   const publicStrategyEventId = await page.locator('#guestEvent option', { hasText: 'Strategy Session' }).first().getAttribute('value');

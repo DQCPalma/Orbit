@@ -132,6 +132,12 @@ const seed = {
     { id: 'stripe', name: 'Stripe', category: 'Payments', connected: false, description: 'Collect deposits and paid appointments.' }
   ],
   integrationConnections: {},
+  team: {
+    name: 'Orbit team',
+    members: [],
+    invitations: [],
+    eventRouting: {}
+  },
   settings: defaultSettings,
   bookings: [
     { id: 'bk_seed_1', eventTypeId: 'strategy', date: '2026-06-04', time: '10:00', inviteeName: 'Sarah Johnson', inviteeEmail: 'sarah@northwind.co', meetingMethod: 'Google Meet', status: 'upcoming', paymentStatus: 'paid', answers: { focus: 'Launch plan' }, createdAt: '2026-06-01T09:00:00.000Z' },
@@ -149,6 +155,7 @@ async function readDb(options = {}) {
   await ensureDb();
   const db = JSON.parse(await readFile(dbPath, 'utf8'));
   db.integrationConnections ||= {};
+  db.team = normalizeTeam(db);
   return db;
 }
 
@@ -525,6 +532,50 @@ function deepMerge(base, override = {}) {
 
 function normalizeSettings(settings = {}) {
   return deepMerge(defaultSettings, settings);
+}
+
+function normalizeTeam(db) {
+  const team = db.team || {};
+  const owner = {
+    id: db.user.id,
+    name: db.user.name,
+    email: db.user.email,
+    role: 'Owner',
+    status: 'active',
+    active: true,
+    isOwner: true,
+    createdAt: db.user.createdAt || new Date().toISOString()
+  };
+  const members = [owner, ...(team.members || []).filter(member => member.id !== owner.id)];
+  return {
+    name: team.name || `${db.user.name}'s team`,
+    members,
+    invitations: team.invitations || [],
+    eventRouting: team.eventRouting || {}
+  };
+}
+
+async function saveTeamState(db) {
+  db.team = normalizeTeam(db);
+  if (databaseProvider === 'supabase') {
+    const existing = await supabaseRequest('integrations', {
+      query: `?owner_user_id=eq.${db.user.id}&provider=eq.team&select=id&limit=1`
+    });
+    const row = {
+      owner_user_id: db.user.id,
+      provider: 'team',
+      name: 'Team workspace',
+      category: 'System',
+      connected: true,
+      description: 'Stores managed hosts, invitations, and event routing.',
+      metadata: db.team,
+      updated_at: new Date().toISOString()
+    };
+    if (existing.length) await supabaseRequest('integrations', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body: row });
+    else await supabaseRequest('integrations', { method: 'POST', body: row });
+    return readSupabaseDb({ userId: db.user.id });
+  }
+  return writeDb(db);
 }
 
 async function readWorkspaceSettings(userId, legacyMetadata = {}) {
@@ -1162,8 +1213,9 @@ async function readSupabaseDb({ userId, slug } = {}) {
   const availability = availabilityRows[0] || {};
   const calendar = calendarConnections[0];
   const onboarding = integrations.find(i => i.provider === 'onboarding');
+  const teamRecord = integrations.find(i => i.provider === 'team');
   const settings = await readWorkspaceSettings(userRow.id, integrations.find(i => i.provider === 'settings')?.metadata || {});
-  return {
+  const result = {
     user: {
       id: userRow.id,
       authUserId: userRow.auth_user_id,
@@ -1200,7 +1252,7 @@ async function readSupabaseDb({ userId, slug } = {}) {
       overrides: settings.dateOverrides || []
     },
     settings,
-    integrations: integrations.filter(i => !['onboarding', 'settings'].includes(i.provider)).map(i => ({
+    integrations: integrations.filter(i => !['onboarding', 'settings', 'team'].includes(i.provider)).map(i => ({
       id: i.provider,
       name: i.name,
       category: i.category,
@@ -1237,6 +1289,9 @@ async function readSupabaseDb({ userId, slug } = {}) {
       meetingUrl: b.meeting_url || b.answers?._meeting?.url,
       externalMeetingId: b.external_meeting_id || b.answers?._meeting?.id,
       externalMeetingProvider: b.external_meeting_provider || b.answers?._meeting?.provider,
+      assignedMemberId: b.assigned_member_id || b.answers?._assignment?.memberId,
+      assignedMemberName: b.assigned_member_name || b.answers?._assignment?.name,
+      assignedMemberEmail: b.assigned_member_email || b.answers?._assignment?.email,
       calendarSyncStatus: b.calendar_sync_status,
       calendarSyncError: b.calendar_sync_error,
       createdAt: b.created_at
@@ -1252,6 +1307,8 @@ async function readSupabaseDb({ userId, slug } = {}) {
     } : {},
     oauthStates: Object.fromEntries(oauthStateStore)
   };
+  result.team = normalizeTeam({ user: result.user, team: teamRecord?.metadata || {} });
+  return result;
 }
 
 async function writeSupabaseDb(db) {
@@ -1309,7 +1366,7 @@ async function writeSupabaseDb(db) {
     }
   });
 
-  for (const i of db.integrations) {
+  for (const i of db.integrations.filter(item => !['team', 'settings', 'onboarding'].includes(item.id))) {
     const existing = await supabaseRequest('integrations', { query: `?owner_user_id=eq.${db.user.id}&provider=eq.${encodeURIComponent(i.id)}&select=id&limit=1` });
     const body = { owner_user_id: db.user.id, provider: i.id, connected: i.connected, name: i.name, category: i.category, description: i.description, updated_at: new Date().toISOString() };
     if (existing.length) await supabaseRequest('integrations', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body });
@@ -1980,6 +2037,12 @@ async function createGoogleCalendarEvent(db, booking, ev) {
 async function availableSlots(db, eventTypeId, date) {
   const ev = db.eventTypes.find(e => e.id === eventTypeId && e.active);
   if (!ev) return [];
+  db.team = normalizeTeam(db);
+  const routing = db.team.eventRouting?.[ev.id] || { mode: 'individual', memberIds: [db.user.id] };
+  const eligibleMembers = routing.mode === 'round-robin'
+    ? db.team.members.filter(member => member.active && member.status === 'active' && routing.memberIds?.includes(member.id))
+    : db.team.members.filter(member => member.id === db.user.id);
+  if (!eligibleMembers.length) return [];
   db.settings = normalizeSettings(db.settings);
   const maxBookingsPerDay = Number(db.settings.preferences.maxBookingsPerDay || 0);
   if (maxBookingsPerDay && db.bookings.filter(b => b.date === date && b.status === 'upcoming').length >= maxBookingsPerDay) return [];
@@ -1989,22 +2052,55 @@ async function availableSlots(db, eventTypeId, date) {
     ? { day, enabled: override.enabled !== false, ranges: override.ranges || [] }
     : db.availability.weekly.find(w => w.day === day);
   if (!weekly?.enabled) return [];
-  const localOccupied = db.bookings
-    .filter(b => b.date === date && b.status === 'upcoming')
-    .map(b => {
-      const other = db.eventTypes.find(e => e.id === b.eventTypeId);
-      return [minutes(b.time) - db.availability.rules.bufferBefore, minutes(b.time) + (other?.duration || 30) + db.availability.rules.bufferAfter];
-    });
+  const localBookings = db.bookings.filter(b => b.date === date && b.status === 'upcoming');
   const googleOccupied = await googleBusyIntervals(db, date);
-  const occupied = [...localOccupied, ...googleOccupied];
   const slots = [];
   for (const [start, end] of weekly.ranges) {
     for (let t = minutes(start); t + ev.duration <= minutes(end); t += 30) {
       const slotEnd = t + ev.duration;
-      if (!occupied.some(([a, b]) => t < b && slotEnd > a)) slots.push(hhmm(t));
+      const hasAvailableMember = eligibleMembers.some(member => {
+        const occupied = localBookings
+          .filter(booking => (booking.assignedMemberId || db.user.id) === member.id)
+          .map(booking => {
+            const other = db.eventTypes.find(eventType => eventType.id === booking.eventTypeId);
+            return [
+              minutes(booking.time) - db.availability.rules.bufferBefore,
+              minutes(booking.time) + (other?.duration || 30) + db.availability.rules.bufferAfter
+            ];
+          });
+        if (member.id === db.user.id) occupied.push(...googleOccupied);
+        return !occupied.some(([a, b]) => t < b && slotEnd > a);
+      });
+      if (hasAvailableMember) slots.push(hhmm(t));
     }
   }
   return slots;
+}
+
+function assignTeamMember(db, ev, date, time) {
+  db.team = normalizeTeam(db);
+  const routing = db.team.eventRouting?.[ev.id];
+  if (routing?.mode !== 'round-robin') return db.team.members.find(member => member.id === db.user.id);
+  const start = minutes(time);
+  const eligible = db.team.members.filter(member =>
+    member.active &&
+    member.status === 'active' &&
+    routing.memberIds?.includes(member.id) &&
+    !db.bookings.some(booking => {
+      if (booking.status !== 'upcoming' || booking.date !== date || (booking.assignedMemberId || db.user.id) !== member.id) return false;
+      const other = db.eventTypes.find(eventType => eventType.id === booking.eventTypeId);
+      const occupiedStart = minutes(booking.time) - db.availability.rules.bufferBefore;
+      const occupiedEnd = minutes(booking.time) + (other?.duration || 30) + db.availability.rules.bufferAfter;
+      return start < occupiedEnd && start + ev.duration > occupiedStart;
+    })
+  );
+  return eligible
+    .map((member, index) => ({
+      member,
+      index,
+      count: db.bookings.filter(booking => booking.assignedMemberId === member.id && booking.status !== 'canceled').length
+    }))
+    .sort((a, b) => a.count - b.count || a.index - b.index)[0]?.member || null;
 }
 
 async function createBooking(db, input) {
@@ -2028,6 +2124,17 @@ async function createBooking(db, input) {
     paymentStatus: ev.price > 0 ? (stripeCheckoutEnabled(db) ? 'pending_payment' : 'paid') : 'free',
     answers: input.answers || {},
     createdAt: new Date().toISOString()
+  };
+  const assignedMember = assignTeamMember(db, ev, booking.date, booking.time);
+  if (!assignedMember) throw new Error('No team member is available for that time.');
+  booking.assignedMemberId = assignedMember.id;
+  booking.assignedMemberName = assignedMember.name;
+  booking.assignedMemberEmail = assignedMember.email;
+  booking.answers ||= {};
+  booking.answers._assignment = {
+    memberId: assignedMember.id,
+    name: assignedMember.name,
+    email: assignedMember.email
   };
   if (booking.meetingMethod === 'Google Meet' && !db.user.googleCalendarConnected) {
     throw new Error('Connect Google Calendar before using Google Meet.');
@@ -2123,14 +2230,26 @@ function publicState(db) {
     eventTypes: db.eventTypes,
     availability: db.availability,
     integrations: decorateIntegrations(db),
+    team: normalizeTeam(db),
     settings: db.settings,
     bookings: db.bookings
   };
 }
 
 function publicBookingState(db) {
+  const team = normalizeTeam(db);
   return {
     ...publicState(db),
+    team: {
+      name: team.name,
+      members: team.members.filter(member => member.active).map(member => ({
+        id: member.id,
+        name: member.name,
+        role: member.role,
+        active: true
+      })),
+      eventRouting: team.eventRouting
+    },
     bookings: []
   };
 }
@@ -3248,6 +3367,84 @@ async function api(req, res, url) {
     return send(res, 410, { error: 'Use the provider connection controls instead.' });
   }
 
+  if (method === 'POST' && url.pathname === '/api/team/members') {
+    const input = await body(req);
+    const email = String(input.email || '').trim().toLowerCase();
+    const name = String(input.name || '').trim();
+    if (!name || !email.includes('@')) return send(res, 400, { error: 'A name and valid email are required.' });
+    db.team = normalizeTeam(db);
+    if (db.team.members.some(member => member.email.toLowerCase() === email)) {
+      return send(res, 409, { error: 'That person is already on this team.' });
+    }
+    const member = {
+      id: crypto.randomUUID(),
+      name,
+      email,
+      role: input.role === 'Admin' ? 'Admin' : 'Member',
+      status: 'active',
+      active: true,
+      isOwner: false,
+      createdAt: new Date().toISOString()
+    };
+    const token = crypto.randomBytes(18).toString('hex');
+    db.team.members.push(member);
+    db.team.invitations.push({
+      id: crypto.randomUUID(),
+      memberId: member.id,
+      email,
+      token,
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    });
+    const nextDb = await saveTeamState(db);
+    const inviteUrl = `${appUrl}/signup?team_invite=${token}`;
+    const emailResult = await sendEmail({
+      to: email,
+      subject: `${db.user.name} invited you to Orbit`,
+      html: emailLayout('Join an Orbit team', `
+        <p>${escapeEmailHtml(db.user.name)} added you as a managed host in ${escapeEmailHtml(db.team.name)}.</p>
+        <p>You can create your Orbit account now. Member workspace access will be enabled as the team account rollout continues.</p>
+        ${emailActionLink('Create Orbit account', inviteUrl)}
+      `)
+    });
+    await writeAuditLog(db.user.id, 'team.member_invited', 'team_member', member.id, { email });
+    return send(res, 201, { ...publicState(nextDb), invitationEmail: emailResult?.error ? 'failed' : emailResult?.skipped ? 'skipped' : 'sent' });
+  }
+
+  const teamMemberMatch = url.pathname.match(/^\/api\/team\/members\/([^/]+)$/);
+  if (method === 'PATCH' && teamMemberMatch) {
+    const input = await body(req);
+    db.team = normalizeTeam(db);
+    const member = db.team.members.find(item => item.id === teamMemberMatch[1]);
+    if (!member) return send(res, 404, { error: 'Team member not found.' });
+    if (member.isOwner && input?.active === false) return send(res, 400, { error: 'The workspace owner cannot be deactivated.' });
+    if (input.name !== undefined) member.name = String(input.name).trim() || member.name;
+    if (input.role !== undefined && !member.isOwner) member.role = input.role === 'Admin' ? 'Admin' : 'Member';
+    if (input.active !== undefined && !member.isOwner) member.active = Boolean(input.active);
+    const nextDb = await saveTeamState(db);
+    await writeAuditLog(db.user.id, 'team.member_updated', 'team_member', member.id, { active: member.active, role: member.role });
+    return send(res, 200, publicState(nextDb));
+  }
+
+  if (method === 'DELETE' && teamMemberMatch) {
+    db.team = normalizeTeam(db);
+    const member = db.team.members.find(item => item.id === teamMemberMatch[1]);
+    if (!member) return send(res, 404, { error: 'Team member not found.' });
+    if (member.isOwner) return send(res, 400, { error: 'The workspace owner cannot be removed.' });
+    db.team.members = db.team.members.filter(item => item.id !== member.id);
+    db.team.invitations = db.team.invitations.filter(invite => invite.memberId !== member.id);
+    for (const routing of Object.values(db.team.eventRouting)) {
+      routing.memberIds = (routing.memberIds || []).filter(id => id !== member.id);
+      if (!routing.memberIds.length) {
+        routing.mode = 'individual';
+        routing.memberIds = [db.user.id];
+      }
+    }
+    const nextDb = await saveTeamState(db);
+    await writeAuditLog(db.user.id, 'team.member_removed', 'team_member', member.id, { email: member.email });
+    return send(res, 200, publicState(nextDb));
+  }
+
   if (method === 'POST' && url.pathname === '/api/event-types') {
     const input = await body(req);
     if (!input.name || !input.duration) return send(res, 400, { error: 'Name and duration are required' });
@@ -3264,6 +3461,11 @@ async function api(req, res, url) {
       description: input.description || '',
       questions: Array.isArray(input.questions) ? input.questions : String(input.questions || '').split('\n').map(q => q.trim()).filter(Boolean)
     });
+    db.team = normalizeTeam(db);
+    db.team.eventRouting[id] = {
+      mode: input.schedulingMode === 'round-robin' ? 'round-robin' : 'individual',
+      memberIds: Array.isArray(input.memberIds) && input.memberIds.length ? input.memberIds : [db.user.id]
+    };
     let nextDb;
     if (databaseProvider === 'supabase') {
       await supabaseRequest('event_types', {
@@ -3283,6 +3485,8 @@ async function api(req, res, url) {
         }
       });
       nextDb = await readSupabaseDb({ userId: db.user.id });
+      nextDb.team = db.team;
+      nextDb = await saveTeamState(nextDb);
     } else {
       nextDb = await writeDb(db);
     }
@@ -3302,6 +3506,13 @@ async function api(req, res, url) {
     if (input.price !== undefined) ev.price = Number(input.price);
     if (input.questions !== undefined) ev.questions = Array.isArray(input.questions) ? input.questions : String(input.questions || '').split('\n').map(q => q.trim()).filter(Boolean);
     if (input.active !== undefined) ev.active = Boolean(input.active);
+    db.team = normalizeTeam(db);
+    if (input.schedulingMode !== undefined || input.memberIds !== undefined) {
+      db.team.eventRouting[id] = {
+        mode: input.schedulingMode === 'round-robin' ? 'round-robin' : 'individual',
+        memberIds: Array.isArray(input.memberIds) && input.memberIds.length ? input.memberIds : [db.user.id]
+      };
+    }
     let nextDb;
     if (databaseProvider === 'supabase') {
       await supabaseRequest('event_types', {
@@ -3321,6 +3532,8 @@ async function api(req, res, url) {
         }
       });
       nextDb = await readSupabaseDb({ userId: db.user.id });
+      nextDb.team = db.team;
+      nextDb = await saveTeamState(nextDb);
     } else {
       nextDb = await writeDb(db);
     }
