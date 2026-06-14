@@ -5,6 +5,7 @@ Before enabling genuine teammate logins, run
 
 The migration creates:
 
+- the `orbit_users.auth_user_id` prerequisite when it is missing
 - `workspace_members` for active admin/member access
 - `workspace_invitations` for hashed, expiring invitations
 - indexes and Row Level Security policies
