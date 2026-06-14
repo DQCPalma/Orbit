@@ -163,6 +163,16 @@ try {
   await page.click('#inviteMemberForm .lime-btn');
   await assertVisible('text=Teammate added');
   await assertVisible('text=alex@orbit.test');
+  await assertVisible('text=Invited');
+  const workspaceResponse = await page.request.get(`${base}/api/workspaces`);
+  assert.equal(workspaceResponse.status(), 200);
+  const workspaceData = await workspaceResponse.json();
+  assert.equal(workspaceData.workspaces.length, 1);
+  assert.equal(workspaceData.workspaces[0].role, 'Owner');
+  const rejectedWorkspaceSwitch = await page.request.post(`${base}/api/workspaces/switch`, {
+    data: { workspaceId: crypto.randomUUID() }
+  });
+  assert.equal(rejectedWorkspaceSwitch.status(), 403);
 
   await page.click('[data-nav="events"]');
   await assertVisible('text=Event Types');
@@ -172,7 +182,6 @@ try {
   await page.fill('input[name="price"]', '95');
   await page.fill('textarea[name="description"]', 'Review a design and leave clear next steps.');
   await page.selectOption('select[name="schedulingMode"]', 'round-robin');
-  await page.locator('.member-check', { hasText: 'Alex Morgan' }).click();
   await page.click('#eventForm .lime');
   await assertVisible('text=Event type saved');
   await assertVisible('text=Paid Design Review');

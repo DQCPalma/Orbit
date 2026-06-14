@@ -55,6 +55,8 @@ const api = async (url, options = {}) => {
       error.requestId = data.requestId;
       throw error;
     }
+    if (data?.user && state?.access && !data.access) data.access = state.access;
+    if (data?.user && state?.workspaces && !data.workspaces) data.workspaces = state.workspaces;
     return data;
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('Orbit took too long to respond. Please try again.');
@@ -137,9 +139,27 @@ async function withBusy(button, label, task) {
 }
 
 function go(next) {
+  if (!allowedPages().includes(next)) {
+    toast('Your workspace role does not allow that page');
+    next = 'home';
+  }
   page = next;
   location.hash = next;
   render();
+}
+
+function workspaceRole() {
+  return state?.access?.role || 'Owner';
+}
+
+function canManageWorkspace() {
+  return state?.access?.isOwner || state?.access?.role === 'Admin';
+}
+
+function allowedPages() {
+  if (workspaceRole() === 'Member') return ['home', 'bookings', 'team', 'guest'];
+  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'availability', 'team', 'integrations', 'guest', 'settings'];
+  return ['home', 'events', 'bookings', 'availability', 'team', 'integrations', 'guest', 'profile', 'settings'];
 }
 
 function logo() {
@@ -186,10 +206,18 @@ function sidebar() {
     ['guest', 'Guest Page', I.ext],
     ['profile', 'Profile', I.edit],
     ['settings', 'Settings', I.settings],
-  ];
+  ].filter(item => allowedPages().includes(item[0]));
+  const workspaces = state.workspaces || [];
   return `
     <nav class="sidebar">
       ${logo()}
+      ${workspaces.length > 1 ? `
+        <label class="workspace-picker">
+          <span>Workspace</span>
+          <select data-workspace-switch>
+            ${workspaces.map(workspace => `<option value="${workspace.id}" ${workspace.current ? 'selected' : ''}>${escapeHtml(workspace.name)} · ${workspace.role}</option>`).join('')}
+          </select>
+        </label>` : ''}
       <div class="nav-list">
         ${nav.map(n => `<button data-nav="${n[0]}" class="nav-item${page === n[0] ? ' active' : ''}"><span class="nav-ico">${n[2]}</span>${n[1]}</button>`).join('')}
       </div>
@@ -201,9 +229,9 @@ function sidebar() {
       <button class="ghost-btn install-app-btn" data-install-app hidden>${I.plus}<span>Install Orbit</span></button>
       <div class="side-foot">
         ${avatar(state.user.name, 36)}
-        <div class="side-foot-txt" data-nav="profile">
+        <div class="side-foot-txt" ${allowedPages().includes('profile') ? 'data-nav="profile"' : ''}>
           <div class="side-name">${state.user.name}</div>
-          <div class="side-sub">View profile</div>
+          <div class="side-sub">${workspaceRole()} access</div>
         </div>
       </div>
     </nav>`;
@@ -215,7 +243,7 @@ function mobileHeader() {
       ${logo()}
       <div class="mobile-header-actions">
         <button class="icon-btn" data-install-app hidden title="Install Orbit">${I.plus}</button>
-        <button class="mobile-avatar" data-nav="profile" aria-label="Open profile">${avatar(state.user.name, 36)}</button>
+        <button class="mobile-avatar" data-nav="${allowedPages().includes('profile') ? 'profile' : 'home'}" aria-label="Open account">${avatar(state.user.name, 36)}</button>
       </div>
     </header>`;
 }
@@ -226,7 +254,7 @@ function mobileNav() {
     ['events', 'Events', I.events],
     ['bookings', 'Bookings', I.book],
     ['availability', 'Hours', I.avail]
-  ];
+  ].filter(item => allowedPages().includes(item[0]));
   return `
     <nav class="mobile-bottom-nav" aria-label="Primary navigation">
       ${items.map(item => `
@@ -246,7 +274,7 @@ function mobileMoreModal() {
     ['guest', 'Guest Page', I.ext],
     ['profile', 'Profile', I.edit],
     ['settings', 'Settings', I.settings]
-  ];
+  ].filter(item => allowedPages().includes(item[0]));
   modal = `
     <div class="modal-backdrop mobile-more-backdrop" data-close-modal>
       <section class="modal mobile-more-sheet" role="dialog" aria-modal="true" aria-label="More navigation" data-stop-propagation>
@@ -280,12 +308,12 @@ function pageHead(title, sub, children = '') {
         ${children}
         <div class="top-actions">
           <button class="icon-btn" title="Notifications">${I.bell}<span class="bell-dot"></span></button>
-          ${state.user.googleLoggedIn
+          ${canManageWorkspace() ? (state.user.googleLoggedIn
             ? `<button class="auth-card connected" data-action="google-login"><span class="dot"></span> Google account</button>`
-            : `<button class="auth-card" data-action="google-login">Login with Google</button>`}
-          <button class="auth-card${state.user.googleCalendarConnected ? ' connected' : ''}" data-action="connect-calendar">
+            : `<button class="auth-card" data-action="google-login">Login with Google</button>`) : ''}
+          ${canManageWorkspace() ? `<button class="auth-card${state.user.googleCalendarConnected ? ' connected' : ''}" data-action="connect-calendar">
             <span class="dot"></span> ${state.user.googleCalendarConnected ? 'Google Calendar connected' : 'Connect Google Calendar'}
-          </button>
+          </button>` : `<span class="muted-tag">${workspaceRole()}</span>`}
           ${avatar(state.user.name, 40)}
         </div>
       </div>
@@ -664,7 +692,7 @@ function team() {
   const maxCount = Math.max(1, ...counts.map(member => member.count));
   shell(`
     <div class="page">
-      ${pageHead('Team', 'Manage hosts, invitations, round-robin routing, and booking distribution.', `<button class="lime-btn head-btn" data-invite-member>${I.plus} Invite teammate</button>`)}
+      ${pageHead('Team', 'Manage hosts, invitations, round-robin routing, and booking distribution.', canManageWorkspace() ? `<button class="lime-btn head-btn" data-invite-member>${I.plus} Invite teammate</button>` : `<span class="muted-tag">${workspaceRole()} access</span>`)}
       <div class="stat-row">
         ${statCard('Active hosts', activeMembers.length, 'Available for routing', I.users)}
         ${statCard('Round-robin events', routingEvents.length, 'Shared event types', I.events)}
@@ -679,11 +707,11 @@ function team() {
                 ${avatar(member.name, 42)}
                 <div class="team-member-main"><strong>${escapeHtml(member.name)}</strong><span>${escapeHtml(member.email)}</span></div>
                 <span class="team-role">${member.role}</span>
-                <span class="team-status ${member.active ? 'active' : ''}"><i></i>${member.active ? 'Active' : 'Inactive'}</span>
-                ${member.isOwner ? '<span class="muted-tag">Owner</span>' : `
+                <span class="team-status ${member.active ? 'active' : ''}"><i></i>${member.status === 'invited' ? 'Invited' : member.active ? 'Active' : 'Inactive'}</span>
+                ${member.isOwner ? '<span class="muted-tag">Owner</span>' : canManageWorkspace() ? `
                   <button class="toggle${member.active ? ' on' : ''}" data-toggle-member="${member.id}" title="${member.active ? 'Deactivate host' : 'Activate host'}"><span class="knob"></span></button>
                   <button class="icon-btn danger" data-remove-member="${member.id}" title="Remove teammate">${I.x}</button>
-                `}
+                ` : ''}
               </article>`).join('')}
           </div>
         </section>
@@ -699,12 +727,12 @@ function team() {
         </section>
       </div>
       <section class="card routing-card">
-        <div class="card-head"><div><h3>Event routing</h3><p class="muted-p">Choose routing while editing an event type.</p></div><button class="ghost-btn" data-nav="events">Manage event types</button></div>
+        <div class="card-head"><div><h3>Event routing</h3><p class="muted-p">Choose routing while editing an event type.</p></div>${canManageWorkspace() ? '<button class="ghost-btn" data-nav="events">Manage event types</button>' : ''}</div>
         <div class="routing-list">
           ${state.eventTypes.map(event => {
             const routing = state.team?.eventRouting?.[event.id] || { mode: 'individual', memberIds: [state.user.id] };
             const hosts = members.filter(member => routing.memberIds?.includes(member.id)).map(member => member.name).join(', ');
-            return `<div class="routing-row"><span class="routing-color" style="background:${event.color}"></span><div><strong>${escapeHtml(event.name)}</strong><small>${routing.mode === 'round-robin' ? 'Round robin' : 'Individual'} · ${escapeHtml(hosts || state.user.name)}</small></div><button class="mini-btn" data-edit-event="${event.id}" title="Edit routing">${I.edit}</button></div>`;
+            return `<div class="routing-row"><span class="routing-color" style="background:${event.color}"></span><div><strong>${escapeHtml(event.name)}</strong><small>${routing.mode === 'round-robin' ? 'Round robin' : 'Individual'} · ${escapeHtml(hosts || state.user.name)}</small></div>${canManageWorkspace() ? `<button class="mini-btn" data-edit-event="${event.id}" title="Edit routing">${I.edit}</button>` : ''}</div>`;
           }).join('')}
         </div>
       </section>
@@ -2107,6 +2135,26 @@ async function startGoogleCalendarConnect() {
   render();
 }
 
+async function switchWorkspace(event) {
+  const select = event.currentTarget;
+  const previous = state.user.id;
+  select.disabled = true;
+  try {
+    state = await api('/api/workspaces/switch', {
+      method: 'POST',
+      body: { workspaceId: select.value }
+    });
+    page = 'home';
+    location.hash = 'home';
+    toast(`Switched to ${state.user.name}'s workspace`);
+    render();
+  } catch (error) {
+    select.value = previous;
+    select.disabled = false;
+    toast(error.message);
+  }
+}
+
 function bind() {
   document.querySelectorAll('[data-stop-propagation]').forEach(element => {
     element.onclick = event => event.stopPropagation();
@@ -2119,6 +2167,7 @@ function bind() {
     render();
   });
   document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => go(b.dataset.nav));
+  document.querySelectorAll('[data-workspace-switch]').forEach(select => select.onchange = switchWorkspace);
   document.querySelectorAll('[data-action="google-login"]').forEach(b => b.onclick = startGoogleLogin);
   document.querySelectorAll('[data-action="oauth-login"]').forEach(b => b.onclick = startOAuthLogin);
   document.querySelectorAll('[data-action="magic-link"]').forEach(b => b.onclick = requestMagicLink);
@@ -2225,6 +2274,10 @@ async function installOrbit() {
 function render() {
   if (isMarketingPage) return marketing(page);
   if (signedOut && !isPublicBookingPage) return signIn();
+  if (!isPublicBookingPage && !allowedPages().includes(page) && page !== 'onboarding') {
+    page = 'home';
+    location.hash = 'home';
+  }
   if (!isPublicBookingPage && !state.user.onboardingCompleted && page !== 'onboarding') {
     page = 'onboarding';
     location.hash = 'onboarding';

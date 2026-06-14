@@ -961,3 +961,25 @@ body.is-offline::before {
   .data-control-row button { width: 100%; justify-content: center; }
   .readiness-grid { grid-template-columns: 1fr; }
 }
+/* Shared workspace controls */
+.workspace-picker {
+  display: grid;
+  gap: 6px;
+  margin: 18px 8px 10px;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.workspace-picker select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 28px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-transform: none;
+}

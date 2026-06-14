@@ -361,13 +361,125 @@ async function workspaceForSupabaseAuthUser(authUser, { createIfMissing = false,
 async function completeSupabaseAuthentication(res, session, { intent = 'login' } = {}) {
   const authUser = session.user || await supabaseAuthRequest('user', { accessToken: session.access_token });
   const provider = authProviderName(authUser.identities?.[0] || authUser.app_metadata || {});
-  const nextDb = await workspaceForSupabaseAuthUser(authUser, {
+  const actorDb = await workspaceForSupabaseAuthUser(authUser, {
     createIfMissing: intent === 'signup',
     provider
   });
-  setSession(res, nextDb.user.id);
+  const invitedWorkspaceId = await activatePendingWorkspaceInvitations(actorDb.user);
+  const nextDb = invitedWorkspaceId
+    ? await readSupabaseDb({ userId: invitedWorkspaceId })
+    : actorDb;
+  await attachWorkspaceContext(nextDb, actorDb.user.id);
+  setSession(res, nextDb.user.id, actorDb.user.id);
   setSupabaseAuthSession(res, session);
   return nextDb;
+}
+
+async function workspaceAccess(workspaceOwnerId, actorUserId) {
+  if (!workspaceOwnerId || !actorUserId) return null;
+  if (workspaceOwnerId === actorUserId) {
+    return { role: 'Owner', isOwner: true, canManage: true };
+  }
+  if (databaseProvider !== 'supabase') return null;
+  const [membership] = await supabaseRequest('workspace_members', {
+    query: `?workspace_owner_id=eq.${workspaceOwnerId}&member_user_id=eq.${actorUserId}&status=eq.active&select=role,status&limit=1`
+  });
+  if (!membership) return null;
+  const role = membership.role === 'admin' ? 'Admin' : 'Member';
+  return { role, isOwner: false, canManage: role === 'Admin' };
+}
+
+async function workspaceCatalog(actorUserId, currentWorkspaceId = actorUserId) {
+  if (databaseProvider !== 'supabase') {
+    const db = await readDb();
+    return [{ id: db.user.id, name: db.user.name, slug: db.user.slug, role: 'Owner', current: true }];
+  }
+  const [actorRows, memberships] = await Promise.all([
+    supabaseRequest('orbit_users', { query: `?id=eq.${actorUserId}&select=id,name,slug&limit=1` }),
+    supabaseRequest('workspace_members', {
+      query: `?member_user_id=eq.${actorUserId}&status=eq.active&select=workspace_owner_id,role`
+    })
+  ]);
+  const actor = actorRows[0];
+  const ownerIds = [...new Set(memberships.map(item => item.workspace_owner_id).filter(id => id !== actorUserId))];
+  const sharedOwners = ownerIds.length
+    ? await supabaseRequest('orbit_users', {
+      query: `?id=in.(${ownerIds.join(',')})&select=id,name,slug`
+    })
+    : [];
+  const roleByOwner = new Map(memberships.map(item => [
+    item.workspace_owner_id,
+    item.role === 'admin' ? 'Admin' : 'Member'
+  ]));
+  return [
+    ...(actor ? [{ ...actor, role: 'Owner' }] : []),
+    ...sharedOwners.map(owner => ({ ...owner, role: roleByOwner.get(owner.id) || 'Member' }))
+  ].map(workspace => ({ ...workspace, current: workspace.id === currentWorkspaceId }));
+}
+
+async function attachWorkspaceContext(db, actorUserId) {
+  const access = await workspaceAccess(db.user.id, actorUserId);
+  if (!access) {
+    const error = new Error('You no longer have access to this workspace.');
+    error.statusCode = 403;
+    throw error;
+  }
+  db.access = {
+    workspaceId: db.user.id,
+    actorUserId,
+    ...access
+  };
+  db.workspaces = await workspaceCatalog(actorUserId, db.user.id);
+  return db;
+}
+
+async function activatePendingWorkspaceInvitations(actorUser) {
+  if (databaseProvider !== 'supabase' || !actorUser?.id || !actorUser.email) return null;
+  const invitations = await supabaseRequest('workspace_invitations', {
+    query: `?email=eq.${encodeURIComponent(String(actorUser.email).toLowerCase())}&accepted_at=is.null&revoked_at=is.null&select=*&order=created_at.asc`
+  });
+  const now = Date.now();
+  let firstWorkspaceId = null;
+  for (const invitation of invitations.filter(item => new Date(item.expires_at).getTime() > now)) {
+    const existing = await supabaseRequest('workspace_members', {
+      query: `?workspace_owner_id=eq.${invitation.workspace_owner_id}&member_user_id=eq.${actorUser.id}&select=id&limit=1`
+    });
+    const membership = {
+      workspace_owner_id: invitation.workspace_owner_id,
+      member_user_id: actorUser.id,
+      role: invitation.role === 'admin' ? 'admin' : 'member',
+      status: 'active',
+      updated_at: new Date().toISOString()
+    };
+    if (existing.length) {
+      await supabaseRequest('workspace_members', {
+        method: 'PATCH',
+        query: `?id=eq.${existing[0].id}`,
+        body: membership
+      });
+    } else {
+      await supabaseRequest('workspace_members', { method: 'POST', body: membership });
+    }
+    await supabaseRequest('workspace_invitations', {
+      method: 'PATCH',
+      query: `?id=eq.${invitation.id}`,
+      body: { accepted_at: new Date().toISOString() }
+    });
+    const ownerDb = await readSupabaseDb({ userId: invitation.workspace_owner_id });
+    ownerDb.team = normalizeTeam(ownerDb);
+    const managedMember = ownerDb.team.members.find(member =>
+      !member.isOwner && String(member.email).toLowerCase() === String(actorUser.email).toLowerCase()
+    );
+    if (managedMember) {
+      managedMember.userId = actorUser.id;
+      managedMember.name = actorUser.name || managedMember.name;
+      managedMember.status = 'active';
+      managedMember.active = true;
+      await saveTeamState(ownerDb);
+    }
+    firstWorkspaceId ||= invitation.workspace_owner_id;
+  }
+  return firstWorkspaceId;
 }
 
 async function readPasskeys(db) {
@@ -638,7 +750,10 @@ async function saveTeamState(db) {
     };
     if (existing.length) await supabaseRequest('integrations', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body: row });
     else await supabaseRequest('integrations', { method: 'POST', body: row });
-    return readSupabaseDb({ userId: db.user.id });
+    const nextDb = await readSupabaseDb({ userId: db.user.id });
+    nextDb.access = db.access;
+    nextDb.workspaces = db.workspaces;
+    return nextDb;
   }
   return writeDb(db);
 }
@@ -796,6 +911,10 @@ function sessionUserId(req) {
   return unpackCookie(parseCookies(req).orbit_session);
 }
 
+function sessionActorId(req) {
+  return unpackCookie(parseCookies(req).orbit_actor) || sessionUserId(req);
+}
+
 function requestUserId(req) {
   return sessionUserId(req);
 }
@@ -814,12 +933,14 @@ function setCookie(res, name, value, options = {}) {
   res.setHeader('Set-Cookie', current ? [...(Array.isArray(current) ? current : [current]), nextCookie] : nextCookie);
 }
 
-function setSession(res, userId) {
+function setSession(res, userId, actorUserId = userId) {
   setCookie(res, 'orbit_session', packCookie(userId));
+  setCookie(res, 'orbit_actor', packCookie(actorUserId));
 }
 
 function clearSession(res) {
   setCookie(res, 'orbit_session', '', { maxAge: 0 });
+  setCookie(res, 'orbit_actor', '', { maxAge: 0 });
   setCookie(res, 'orbit_auth_access', '', { maxAge: 0 });
   setCookie(res, 'orbit_auth_refresh', '', { maxAge: 0 });
 }
@@ -1523,7 +1644,10 @@ async function writeSupabaseDb(db) {
       b.id = inserted.id;
     }
   }
-  return readSupabaseDb({ userId: db.user.id });
+  const nextDb = await readSupabaseDb({ userId: db.user.id });
+  nextDb.access = db.access;
+  nextDb.workspaces = db.workspaces;
+  return nextDb;
 }
 
 function send(res, status, body, type = 'application/json', cacheControl = 'no-store') {
@@ -2387,7 +2511,9 @@ function publicState(db) {
     integrations: decorateIntegrations(db),
     team: normalizeTeam(db),
     settings: db.settings,
-    bookings: db.bookings
+    bookings: db.bookings,
+    access: db.access || null,
+    workspaces: db.workspaces || null
   };
 }
 
@@ -2573,6 +2699,27 @@ async function testIntegration(db, provider) {
   return { ok: true, message: `${profile.accountEmail || profile.accountId} is ready.` };
 }
 
+function workspaceMutationAllowed(db, method, pathname) {
+  const access = db.access || { role: 'Owner', isOwner: true, canManage: true };
+  if (access.isOwner) return true;
+  if (pathname === '/api/auth/logout' || pathname === '/api/workspaces/switch') return true;
+  const ownerOnly = [
+    '/api/profile',
+    '/api/account',
+    '/api/onboarding',
+    '/api/auth/methods',
+    '/api/auth/password',
+    '/api/auth/mfa/',
+    '/api/auth/passkeys/register'
+  ];
+  if (ownerOnly.some(route => pathname === route || pathname.startsWith(route))) return false;
+  if (method === 'GET' || method === 'HEAD') return true;
+  if (access.role === 'Member') {
+    return method === 'PATCH' && /^\/api\/bookings\/[^/]+$/.test(pathname);
+  }
+  return true;
+}
+
 async function api(req, res, url) {
   const method = req.method;
   const authLimited = url.pathname.startsWith('/api/auth/') && method === 'POST';
@@ -2585,9 +2732,16 @@ async function api(req, res, url) {
     return send(res, 429, { error: 'Too many requests. Please wait a minute and try again.' });
   }
   let userId = requestUserId(req);
+  let actorUserId = sessionActorId(req);
   if (databaseProvider === 'supabase' && userId && !isUuid(userId)) {
     clearSession(res);
     userId = null;
+    actorUserId = null;
+  }
+  if (databaseProvider === 'supabase' && actorUserId && !isUuid(actorUserId)) {
+    clearSession(res);
+    userId = null;
+    actorUserId = null;
   }
   const publicAuthRoute = [
     '/api/auth/status',
@@ -2627,7 +2781,13 @@ async function api(req, res, url) {
     publicAuthRoute ||
     url.pathname === '/api/payments/stripe/success' ||
     url.pathname === '/api/payments/stripe/webhook';
-  const db = skipsDefaultWorkspace ? null : await readDb(userId ? { userId } : {});
+  let db = skipsDefaultWorkspace ? null : await readDb(userId ? { userId } : {});
+  if (db && userId) {
+    await attachWorkspaceContext(db, actorUserId || userId);
+    if (!workspaceMutationAllowed(db, method, url.pathname)) {
+      return send(res, 403, { error: 'Your workspace role does not allow this change.' });
+    }
+  }
 
   if (method === 'GET' && url.pathname === '/api/health') {
     return send(res, 200, {
@@ -3051,6 +3211,29 @@ async function api(req, res, url) {
 
   if (method === 'GET' && url.pathname === '/api/state') return send(res, 200, publicState(db));
 
+  if (method === 'GET' && url.pathname === '/api/workspaces') {
+    return send(res, 200, {
+      workspaces: await workspaceCatalog(actorUserId || userId, db.user.id),
+      currentWorkspaceId: db.user.id
+    });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/workspaces/switch') {
+    try {
+      const input = await body(req);
+      const workspaceId = String(input.workspaceId || '');
+      if (!isUuid(workspaceId)) return send(res, 400, { error: 'Choose a valid workspace.' });
+      const access = await workspaceAccess(workspaceId, actorUserId || userId);
+      if (!access) return send(res, 403, { error: 'You do not have access to that workspace.' });
+      const nextDb = await readDb({ userId: workspaceId });
+      await attachWorkspaceContext(nextDb, actorUserId || userId);
+      setSession(res, workspaceId, actorUserId || userId);
+      return send(res, 200, publicState(nextDb));
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
+  }
+
   if (method === 'GET' && url.pathname === '/api/readiness') {
     return send(res, 200, await productionReadiness());
   }
@@ -3389,7 +3572,7 @@ async function api(req, res, url) {
       const intent = oauthStateContext(req, stateId, 'login') || memoryState?.intent || 'login';
       oauthStateStore.delete(stateId);
       const { tokens, profile } = await exchangeGoogleCode({ code, redirectUri: googleAuthRedirectUri });
-      const nextDb = databaseProvider === 'supabase'
+      let nextDb = databaseProvider === 'supabase'
         ? await findOrCreateSupabaseGoogleUser(profile, { tokens, createIfMissing: intent === 'signup' })
         : await writeDb({
           ...db,
@@ -3411,7 +3594,13 @@ async function api(req, res, url) {
             }
           }
         });
-      setSession(res, nextDb.user.id);
+      const actorUserId = nextDb.user.id;
+      if (databaseProvider === 'supabase') {
+        const invitedWorkspaceId = await activatePendingWorkspaceInvitations(nextDb.user);
+        if (invitedWorkspaceId) nextDb = await readSupabaseDb({ userId: invitedWorkspaceId });
+        await attachWorkspaceContext(nextDb, actorUserId);
+      }
+      setSession(res, nextDb.user.id, actorUserId);
       return redirect(res, workspaceRedirect(nextDb.user.id));
     } catch (error) {
       if (error.code === 'account_not_found') return redirect(res, '/signup?error=account_not_found');
@@ -3611,30 +3800,45 @@ async function api(req, res, url) {
       name,
       email,
       role: input.role === 'Admin' ? 'Admin' : 'Member',
-      status: 'active',
-      active: true,
+      status: 'invited',
+      active: false,
       isOwner: false,
       createdAt: new Date().toISOString()
     };
     const token = crypto.randomBytes(18).toString('hex');
+    const invitationId = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
     db.team.members.push(member);
     db.team.invitations.push({
-      id: crypto.randomUUID(),
+      id: invitationId,
       memberId: member.id,
       email,
-      token,
       status: 'pending',
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      expiresAt
     });
+    if (databaseProvider === 'supabase') {
+      await supabaseRequest('workspace_invitations', {
+        method: 'POST',
+        body: {
+          id: invitationId,
+          workspace_owner_id: db.user.id,
+          email,
+          role: member.role === 'Admin' ? 'admin' : 'member',
+          token_hash: crypto.createHash('sha256').update(token).digest('hex'),
+          expires_at: expiresAt
+        }
+      });
+    }
     const nextDb = await saveTeamState(db);
     const inviteUrl = `${appUrl}/signup?team_invite=${token}`;
     const emailResult = await sendEmail({
       to: email,
       subject: `${db.user.name} invited you to Orbit`,
       html: emailLayout('Join an Orbit team', `
-        <p>${escapeEmailHtml(db.user.name)} added you as a managed host in ${escapeEmailHtml(db.team.name)}.</p>
-        <p>You can create your Orbit account now. Member workspace access will be enabled as the team account rollout continues.</p>
-        ${emailActionLink('Create Orbit account', inviteUrl)}
+        <p>${escapeEmailHtml(db.user.name)} invited you to join ${escapeEmailHtml(db.team.name)} in Orbit.</p>
+        <p>Sign up or log in with ${escapeEmailHtml(email)}. Orbit will add the shared workspace to your account automatically.</p>
+        ${emailActionLink('Join workspace', inviteUrl)}
       `)
     });
     await writeAuditLog(db.user.id, 'team.member_invited', 'team_member', member.id, { email });
@@ -3650,7 +3854,21 @@ async function api(req, res, url) {
     if (member.isOwner && input?.active === false) return send(res, 400, { error: 'The workspace owner cannot be deactivated.' });
     if (input.name !== undefined) member.name = String(input.name).trim() || member.name;
     if (input.role !== undefined && !member.isOwner) member.role = input.role === 'Admin' ? 'Admin' : 'Member';
-    if (input.active !== undefined && !member.isOwner) member.active = Boolean(input.active);
+    if (input.active !== undefined && !member.isOwner) {
+      member.active = Boolean(input.active);
+      member.status = member.active ? 'active' : 'suspended';
+    }
+    if (databaseProvider === 'supabase' && member.userId) {
+      await supabaseRequest('workspace_members', {
+        method: 'PATCH',
+        query: `?workspace_owner_id=eq.${db.user.id}&member_user_id=eq.${member.userId}`,
+        body: {
+          role: member.role === 'Admin' ? 'admin' : 'member',
+          status: member.active ? 'active' : 'suspended',
+          updated_at: new Date().toISOString()
+        }
+      });
+    }
     const nextDb = await saveTeamState(db);
     await writeAuditLog(db.user.id, 'team.member_updated', 'team_member', member.id, { active: member.active, role: member.role });
     return send(res, 200, publicState(nextDb));
@@ -3661,6 +3879,19 @@ async function api(req, res, url) {
     const member = db.team.members.find(item => item.id === teamMemberMatch[1]);
     if (!member) return send(res, 404, { error: 'Team member not found.' });
     if (member.isOwner) return send(res, 400, { error: 'The workspace owner cannot be removed.' });
+    if (databaseProvider === 'supabase') {
+      if (member.userId) {
+        await supabaseRequest('workspace_members', {
+          method: 'DELETE',
+          query: `?workspace_owner_id=eq.${db.user.id}&member_user_id=eq.${member.userId}`
+        });
+      }
+      await supabaseRequest('workspace_invitations', {
+        method: 'PATCH',
+        query: `?workspace_owner_id=eq.${db.user.id}&email=eq.${encodeURIComponent(member.email)}&accepted_at=is.null`,
+        body: { revoked_at: new Date().toISOString() }
+      });
+    }
     db.team.members = db.team.members.filter(item => item.id !== member.id);
     db.team.invitations = db.team.invitations.filter(invite => invite.memberId !== member.id);
     for (const routing of Object.values(db.team.eventRouting)) {
