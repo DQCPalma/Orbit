@@ -1376,7 +1376,6 @@ async function ensureSupabaseUserResources(userId) {
 }
 
 async function readSupabaseDb({ userId, slug } = {}) {
-  await ensureSupabaseSeed();
   let users = userId
     ? await supabaseRequest('orbit_users', { query: `?id=eq.${userId}&select=*&limit=1` })
     : slug
@@ -1391,7 +1390,6 @@ async function readSupabaseDb({ userId, slug } = {}) {
     error.statusCode = 404;
     throw error;
   }
-  await ensureSupabaseUserResources(userRow.id);
   const [eventTypes, availabilityRows, integrations, bookings, calendarConnections, connectionRows] = await Promise.all([
     supabaseRequest('event_types', { query: `?owner_user_id=eq.${userRow.id}&select=*&order=created_at.asc` }),
     supabaseRequest('availability_rules', { query: `?owner_user_id=eq.${userRow.id}&select=*&limit=1` }),
@@ -1651,6 +1649,9 @@ async function writeSupabaseDb(db) {
 }
 
 function send(res, status, body, type = 'application/json', cacheControl = 'no-store') {
+  if (res.orbitStartedAt && !res.headersSent) {
+    res.setHeader('Server-Timing', `app;dur=${(performance.now() - res.orbitStartedAt).toFixed(1)}`);
+  }
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': cacheControl });
   res.end(type === 'application/json' ? JSON.stringify(body) : body);
 }
@@ -4121,6 +4122,7 @@ async function statik(req, res, url) {
 
 export async function handler(req, res) {
   const requestId = crypto.randomUUID();
+  res.orbitStartedAt = performance.now();
   res.setHeader('X-Request-ID', requestId);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');

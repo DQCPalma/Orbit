@@ -46,6 +46,7 @@ try {
   const health = await fetch(`${base}/api/health`);
   assert.equal(health.status, 200);
   assert.ok(health.headers.get('x-request-id'));
+  assert.match(health.headers.get('server-timing') || '', /^app;dur=/);
   assert.match(health.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
   assert.equal((await health.json()).status, 'ok');
   const manifest = await fetch(`${base}/manifest.webmanifest`);

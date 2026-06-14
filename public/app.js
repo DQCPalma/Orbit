@@ -10,6 +10,8 @@ let page = isMarketingPage ? (pathSlug || 'landing') : isPublicBookingPage ? 'gu
 let modal = '';
 let signedOut = false;
 let installPrompt = null;
+let pendingRequests = 0;
+let networkIndicatorTimer = null;
 
 const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
@@ -41,6 +43,11 @@ const api = async (url, options = {}) => {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeout || 20000);
+  pendingRequests += 1;
+  clearTimeout(networkIndicatorTimer);
+  networkIndicatorTimer = setTimeout(() => {
+    if (pendingRequests > 0) document.body.classList.add('is-requesting');
+  }, 180);
   try {
     const res = await fetch(url, {
       ...options,
@@ -64,6 +71,11 @@ const api = async (url, options = {}) => {
     throw error;
   } finally {
     clearTimeout(timeout);
+    pendingRequests = Math.max(0, pendingRequests - 1);
+    if (!pendingRequests) {
+      clearTimeout(networkIndicatorTimer);
+      document.body.classList.remove('is-requesting');
+    }
   }
 };
 
