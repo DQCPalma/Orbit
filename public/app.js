@@ -9,6 +9,7 @@ const isPublicBookingPage = Boolean(publicSlug);
 let page = isMarketingPage ? (pathSlug || 'landing') : isPublicBookingPage ? 'guest' : (location.hash.replace('#', '') || 'home');
 let modal = '';
 let signedOut = false;
+let installPrompt = null;
 
 const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
@@ -185,6 +186,7 @@ function sidebar() {
         <div class="side-link-url"><span>${location.origin}/${state.user.slug}</span></div>
         <button class="ghost-btn side-link-btn" data-nav="guest">View booking page</button>
       </div>
+      <button class="ghost-btn install-app-btn" data-install-app hidden>${I.plus}<span>Install Orbit</span></button>
       <div class="side-foot">
         ${avatar(state.user.name, 36)}
         <div class="side-foot-txt" data-nav="profile">
@@ -195,12 +197,64 @@ function sidebar() {
     </nav>`;
 }
 
+function mobileHeader() {
+  return `
+    <header class="mobile-app-header">
+      ${logo()}
+      <div class="mobile-header-actions">
+        <button class="icon-btn" data-install-app hidden title="Install Orbit">${I.plus}</button>
+        <button class="mobile-avatar" data-nav="profile" aria-label="Open profile">${avatar(state.user.name, 36)}</button>
+      </div>
+    </header>`;
+}
+
+function mobileNav() {
+  const items = [
+    ['home', 'Home', I.home],
+    ['events', 'Events', I.events],
+    ['bookings', 'Bookings', I.book],
+    ['availability', 'Hours', I.avail]
+  ];
+  return `
+    <nav class="mobile-bottom-nav" aria-label="Primary navigation">
+      ${items.map(item => `
+        <button data-nav="${item[0]}" class="mobile-nav-item${page === item[0] ? ' active' : ''}">
+          <span>${item[2]}</span><small>${item[1]}</small>
+        </button>`).join('')}
+      <button data-mobile-more class="mobile-nav-item${['team', 'integrations', 'guest', 'profile', 'settings'].includes(page) ? ' active' : ''}">
+        <span>${I.dots}</span><small>More</small>
+      </button>
+    </nav>`;
+}
+
+function mobileMoreModal() {
+  const items = [
+    ['team', 'Team', I.users],
+    ['integrations', 'Integrations', I.integ],
+    ['guest', 'Guest Page', I.ext],
+    ['profile', 'Profile', I.edit],
+    ['settings', 'Settings', I.settings]
+  ];
+  modal = `
+    <div class="modal-backdrop mobile-more-backdrop" data-close-modal>
+      <section class="modal mobile-more-sheet" role="dialog" aria-modal="true" aria-label="More navigation" onclick="event.stopPropagation()">
+        <div class="mobile-sheet-handle"></div>
+        <div class="modal-head"><h2>More</h2><button class="icon-btn" data-close-modal aria-label="Close">${I.x}</button></div>
+        <div class="mobile-more-grid">
+          ${items.map(item => `<button data-nav="${item[0]}" class="mobile-more-item"><span>${item[2]}</span><strong>${item[1]}</strong></button>`).join('')}
+          <button data-install-app class="mobile-more-item" hidden><span>${I.plus}</span><strong>Install Orbit</strong></button>
+        </div>
+      </section>
+    </div>`;
+}
+
 function shell(content) {
   applyBranding();
   app.innerHTML = isPublicBookingPage
     ? `${content}${modal}`
-    : `<div class="app">${sidebar()}<main class="main">${content}</main></div>${modal}`;
+    : `<div class="app">${sidebar()}${mobileHeader()}<main class="main">${content}</main>${mobileNav()}</div>${modal}`;
   bind();
+  updateInstallButtons();
 }
 
 function pageHead(title, sub, children = '') {
@@ -1936,6 +1990,13 @@ async function startGoogleCalendarConnect() {
 }
 
 function bind() {
+  document.querySelectorAll('[data-install-app]').forEach(button => {
+    button.onclick = installOrbit;
+  });
+  $('[data-mobile-more]')?.addEventListener('click', () => {
+    mobileMoreModal();
+    render();
+  });
   document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => go(b.dataset.nav));
   document.querySelectorAll('[data-action="google-login"]').forEach(b => b.onclick = startGoogleLogin);
   document.querySelectorAll('[data-action="oauth-login"]').forEach(b => b.onclick = startOAuthLogin);
@@ -2019,6 +2080,21 @@ function bind() {
   if (passwordSetupForm) passwordSetupForm.onsubmit = saveAccountPassword;
 }
 
+function updateInstallButtons() {
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone;
+  document.querySelectorAll('[data-install-app]').forEach(button => {
+    button.hidden = standalone || !installPrompt;
+  });
+}
+
+async function installOrbit() {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  updateInstallButtons();
+}
+
 function render() {
   if (isMarketingPage) return marketing(page);
   if (signedOut && !isPublicBookingPage) return signIn();
@@ -2052,6 +2128,28 @@ window.addEventListener('hashchange', () => {
   page = location.hash.replace('#', '') || 'home';
   render();
 });
+
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPrompt = event;
+  updateInstallButtons();
+});
+
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  updateInstallButtons();
+  toast('Orbit installed');
+});
+
+window.addEventListener('online', () => document.body.classList.remove('is-offline'));
+window.addEventListener('offline', () => document.body.classList.add('is-offline'));
+document.body.classList.toggle('is-offline', !navigator.onLine);
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Orbit service worker:', error.message));
+  });
+}
 
 if (isMarketingPage) {
   state = null;

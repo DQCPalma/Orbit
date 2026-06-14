@@ -2420,7 +2420,11 @@ async function testIntegration(db, provider) {
 
 async function api(req, res, url) {
   const method = req.method;
-  const userId = requestUserId(req);
+  let userId = requestUserId(req);
+  if (databaseProvider === 'supabase' && userId && !isUuid(userId)) {
+    clearSession(res);
+    userId = null;
+  }
   const publicAuthRoute = [
     '/api/auth/status',
     '/api/auth/email/signup',
@@ -2434,6 +2438,7 @@ async function api(req, res, url) {
     '/api/auth/passkeys/verify'
   ].includes(url.pathname);
   const publicWithoutSession =
+    url.pathname === '/api/health' ||
     url.pathname.startsWith('/api/public/') ||
     url.pathname === '/api/support/contact' ||
     url.pathname === '/api/oauth/google/status' ||
@@ -2449,6 +2454,7 @@ async function api(req, res, url) {
   }
 
   const skipsDefaultWorkspace =
+    url.pathname === '/api/health' ||
     url.pathname.startsWith('/api/public/') ||
     url.pathname === '/api/support/contact' ||
     url.pathname === '/api/oauth/google/status' ||
@@ -2456,6 +2462,21 @@ async function api(req, res, url) {
     url.pathname === '/api/payments/stripe/success' ||
     url.pathname === '/api/payments/stripe/webhook';
   const db = skipsDefaultWorkspace ? null : await readDb(userId ? { userId } : {});
+
+  if (method === 'GET' && url.pathname === '/api/health') {
+    return send(res, 200, {
+      status: 'ok',
+      service: 'orbit',
+      version: '0.1.0',
+      timestamp: new Date().toISOString(),
+      database: databaseProvider,
+      capabilities: {
+        email: Boolean(resendApiKey),
+        payments: Boolean(stripeSecretKey),
+        googleOAuth: Boolean(googleClientId && googleClientSecret)
+      }
+    });
+  }
 
   if (method === 'POST' && url.pathname === '/api/payments/stripe/webhook') {
     let event;
@@ -3636,7 +3657,15 @@ async function statik(req, res, url) {
   const target = path.normalize(path.join(publicDir, file));
   if (!target.startsWith(publicDir)) return send(res, 403, 'Forbidden', 'text/plain');
   const ext = path.extname(target);
-  const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
+  const types = {
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.webmanifest': 'application/manifest+json; charset=utf-8',
+    '.png': 'image/png',
+    '.svg': 'image/svg+xml'
+  };
   try {
     send(res, 200, await readFile(target), types[ext] || 'application/octet-stream');
   } catch {
@@ -3650,8 +3679,8 @@ async function statik(req, res, url) {
 export async function handler(req, res) {
   try {
     const url = new URL(req.url, `http://${req.headers.host}`);
-    if (url.pathname.startsWith('/api/')) return api(req, res, url);
-    return statik(req, res, url);
+    if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    return await statik(req, res, url);
   } catch (error) {
     send(res, 500, { error: error.message });
   }

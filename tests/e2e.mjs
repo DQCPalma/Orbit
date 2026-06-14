@@ -11,12 +11,14 @@ const { chromium } = require('playwright-core');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const supportRequestsPath = path.join(__dirname, '..', 'data', 'support-requests.json');
 process.env.GOOGLE_OAUTH_MODE = 'mock';
+process.env.GOOGLE_CLIENT_SECRET = '';
 process.env.INTEGRATION_OAUTH_MODE = 'mock';
 process.env.DATABASE_PROVIDER = 'json';
 process.env.RESEND_API_KEY = '';
 process.env.STRIPE_SECRET_KEY = '';
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_orbit_e2e';
 process.env.TOKEN_ENCRYPTION_KEY = 'orbit-e2e-token-encryption-key';
+process.env.ORBIT_SESSION_SECRET = 'orbit-e2e-session-secret';
 
 const { encryptToken, decryptToken } = await import('../server.js');
 const encryptedToken = encryptToken('google-refresh-token');
@@ -40,6 +42,13 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 
 let failed = null;
 try {
+  const health = await fetch(`${base}/api/health`);
+  assert.equal(health.status, 200);
+  assert.equal((await health.json()).status, 'ok');
+  const manifest = await fetch(`${base}/manifest.webmanifest`);
+  assert.equal(manifest.status, 200);
+  assert.match(manifest.headers.get('content-type') || '', /manifest\+json/);
+  assert.equal((await manifest.json()).display, 'standalone');
   await fetch(`${base}/api/dev/reset`, { method: 'POST' });
   const anonymousState = await fetch(`${base}/api/state`);
   assert.equal(anonymousState.status, 401);
@@ -229,6 +238,21 @@ try {
   const managedBooking = afterManage.bookings.find(b => b.id === publicBooking.id);
   assert.equal(managedBooking.status, 'upcoming');
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${base}/#home`, { waitUntil: 'networkidle' });
+  await assertVisible('.mobile-app-header');
+  await assertVisible('.mobile-bottom-nav');
+  await assertVisible('.mobile-nav-item[data-nav="home"]');
+  assert.equal(await page.locator('.sidebar').isVisible(), false);
+  const appOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(appOverflow <= 1, `Orbit app overflows the mobile viewport by ${appOverflow}px`);
+  await page.click('[data-mobile-more]');
+  await assertVisible('text=More');
+  await assertVisible('.mobile-more-item[data-nav="settings"]');
+  await page.click('.mobile-more-item[data-nav="settings"]');
+  await assertVisible('.page-title:text-is("Settings")');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
   await assertVisible('text=Turn availability into meetings that move work forward.');
   await assertVisible('text=Sign up free');
@@ -265,7 +289,7 @@ try {
   await page.click('text=Submit request');
   await assertVisible('text=Request saved.');
 
-  console.log('E2E passed: auth, calendar, events, settings, branding, availability, integrations, guest booking, rescheduling, payments, cancellation, responsive marketing, signup, login, and support.');
+  console.log('E2E passed: health, PWA manifest, auth, calendar, events, settings, branding, availability, integrations, guest booking, rescheduling, payments, cancellation, responsive app and marketing, signup, login, and support.');
 } catch (error) {
   failed = error;
   console.error(error);

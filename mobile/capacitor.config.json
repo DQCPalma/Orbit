@@ -1,0 +1,23 @@
+{
+  "appId": "com.orbitscheduling.app",
+  "appName": "Orbit",
+  "webDir": "../public",
+  "server": {
+    "url": "https://orbit-one-peach.vercel.app",
+    "cleartext": false,
+    "allowNavigation": [
+      "orbit-one-peach.vercel.app",
+      "accounts.google.com",
+      "zoom.us",
+      "connect.stripe.com"
+    ]
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "preferredContentMode": "mobile"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  }
+}
