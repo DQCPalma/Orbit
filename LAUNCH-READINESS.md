@@ -10,6 +10,7 @@
 - Public health endpoint at `/api/health`
 - Self-service workspace data export and permanent account deletion
 - Request throttling, security headers, and deployment-fresh asset loading
+- Production readiness dashboard and idempotent scheduled booking reminders
 
 ## Required before accepting paying customers
 

@@ -42,6 +42,7 @@ const tokenEncryptionSecret = process.env.TOKEN_ENCRYPTION_KEY || sessionSecret;
 const resendApiKey = process.env.RESEND_API_KEY || '';
 const emailFrom = process.env.EMAIL_FROM || 'Orbit <onboarding@resend.dev>';
 const supportEmail = process.env.SUPPORT_EMAIL || process.env.EMAIL_FROM || '';
+const cronSecret = process.env.CRON_SECRET || '';
 const oauthStateStore = new Map();
 let bookingMeetingColumnsAvailable;
 const appUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : `http://127.0.0.1:${port}`)).replace(/\/$/, '');
@@ -1264,7 +1265,11 @@ async function readSupabaseDb({ userId, slug } = {}) {
     users = await supabaseRequest('orbit_users', { query: '?select=*&order=updated_at.desc&limit=1' });
   }
   const userRow = users[0];
-  if (!userRow) return readSupabaseDb();
+  if (!userRow) {
+    const error = new Error(userId ? 'Workspace not found.' : slug ? 'Booking page not found.' : 'No Orbit workspace exists yet.');
+    error.statusCode = 404;
+    throw error;
+  }
   await ensureSupabaseUserResources(userRow.id);
   const [eventTypes, availabilityRows, integrations, bookings, calendarConnections, connectionRows] = await Promise.all([
     supabaseRequest('event_types', { query: `?owner_user_id=eq.${userRow.id}&select=*&order=created_at.asc` }),
@@ -1874,6 +1879,92 @@ async function sendBookingUpdateEmails(db, booking, ev, action) {
     })
   ]);
   return { guest, host };
+}
+
+async function sendBookingReminder(db, booking, ev) {
+  const when = formatBookingDateTime(booking, db);
+  const meetingLink = booking.meetingUrl || booking.googleMeetLink || booking.googleCalendarHtmlLink || '';
+  const result = await sendEmail({
+    to: booking.inviteeEmail,
+    subject: `Reminder: ${ev.name} with ${db.user.name}`,
+    html: emailLayout('Your meeting is coming up', `
+      <p>Hi ${escapeEmailHtml(booking.inviteeName)},</p>
+      <p>This is a reminder about your upcoming meeting with ${escapeEmailHtml(db.user.name)}.</p>
+      ${emailSummary([
+        ['Event', escapeEmailHtml(ev.name)],
+        ['Time', escapeEmailHtml(when)],
+        ['Meeting method', escapeEmailHtml(booking.meetingMethod)]
+      ])}
+      ${emailActionLink(booking.meetingUrl || booking.googleMeetLink ? `Join ${booking.meetingMethod}` : 'Open calendar event', meetingLink)}
+      <p style="margin-top:18px;color:#a7afb7">Need to make a change? <a href="${escapeEmailHtml(publicBookingManageLink(db, booking))}" style="color:#c5f53c">Manage this booking</a>.</p>
+    `)
+  });
+  booking.answers ||= {};
+  booking.answers._email ||= {};
+  booking.answers._email.reminder = {
+    guest: emailDeliveryState(result),
+    guestError: result?.error || '',
+    at: new Date().toISOString()
+  };
+  return result;
+}
+
+async function runBookingReminders() {
+  const ownerIds = databaseProvider === 'supabase'
+    ? (await supabaseRequest('orbit_users', { query: '?select=id' })).map(user => user.id)
+    : [(await readDb()).user.id];
+  const summary = { workspaces: ownerIds.length, checked: 0, sent: 0, failed: 0, skipped: 0 };
+  for (const ownerId of ownerIds) {
+    const db = await readDb({ userId: ownerId });
+    db.settings = normalizeSettings(db.settings);
+    if (!db.settings.preferences.emailReminders) continue;
+    let changed = false;
+    for (const booking of db.bookings) {
+      summary.checked += 1;
+      if (booking.status !== 'upcoming' || booking.answers?._email?.reminder?.at) continue;
+      const eventType = db.eventTypes.find(event => event.id === booking.eventTypeId);
+      if (!eventType) continue;
+      const meetingAt = zonedDateTimeToUtc(
+        booking.date,
+        booking.time,
+        db.availability.timezone || db.user.timezone || 'Europe/Lisbon'
+      );
+      const hoursUntil = (meetingAt.getTime() - Date.now()) / 3_600_000;
+      if (hoursUntil <= 0 || hoursUntil > Number(db.settings.preferences.reminderHoursBefore || 24)) continue;
+      const result = await sendBookingReminder(db, booking, eventType);
+      changed = true;
+      if (result?.error) summary.failed += 1;
+      else if (result?.skipped) summary.skipped += 1;
+      else summary.sent += 1;
+    }
+    if (changed) await writeDb(db);
+  }
+  return summary;
+}
+
+async function productionReadiness() {
+  const tableChecks = databaseProvider === 'supabase'
+    ? await Promise.all(['orbit_users', 'bookings', 'workspace_settings', 'audit_logs', 'stripe_webhook_events']
+      .map(async table => [table, (await optionalSupabaseRequest(table, { query: '?select=id&limit=1' }).catch(() => null)) !== null]))
+    : [['json_database', true]];
+  const checks = {
+    database: databaseProvider === 'supabase' && Boolean(supabaseUrl && supabaseServiceRoleKey),
+    databaseTables: tableChecks.every(([, ready]) => ready),
+    email: Boolean(resendApiKey && emailFrom && !emailFrom.includes('onboarding@resend.dev')),
+    supportInbox: Boolean(supportEmail && !supportEmail.includes('your-domain')),
+    stripe: Boolean(stripeSecretKey),
+    stripeWebhook: Boolean(stripeWebhookSecret),
+    googleOAuth: Boolean(googleClientId && googleClientSecret),
+    encryption: Boolean(process.env.TOKEN_ENCRYPTION_KEY && process.env.ORBIT_SESSION_SECRET),
+    reminders: Boolean(cronSecret && resendApiKey),
+    productionUrl: /^https:\/\//.test(appUrl)
+  };
+  return {
+    ready: Object.values(checks).every(Boolean),
+    checks,
+    tables: Object.fromEntries(tableChecks),
+    generatedAt: new Date().toISOString()
+  };
 }
 
 async function refreshGoogleAccessToken(db, kind = 'calendar') {
@@ -2512,6 +2603,7 @@ async function api(req, res, url) {
   ].includes(url.pathname);
   const publicWithoutSession =
     url.pathname === '/api/health' ||
+    url.pathname === '/api/cron/reminders' ||
     url.pathname.startsWith('/api/public/') ||
     url.pathname === '/api/support/contact' ||
     url.pathname === '/api/oauth/google/status' ||
@@ -2528,6 +2620,7 @@ async function api(req, res, url) {
 
   const skipsDefaultWorkspace =
     url.pathname === '/api/health' ||
+    url.pathname === '/api/cron/reminders' ||
     url.pathname.startsWith('/api/public/') ||
     url.pathname === '/api/support/contact' ||
     url.pathname === '/api/oauth/google/status' ||
@@ -2549,6 +2642,14 @@ async function api(req, res, url) {
         googleOAuth: Boolean(googleClientId && googleClientSecret)
       }
     });
+  }
+
+  if (method === 'GET' && url.pathname === '/api/cron/reminders') {
+    const authorization = String(req.headers.authorization || '');
+    if (!cronSecret || authorization !== `Bearer ${cronSecret}`) {
+      return send(res, 401, { error: 'Invalid cron authorization.' });
+    }
+    return send(res, 200, await runBookingReminders());
   }
 
   if (method === 'POST' && url.pathname === '/api/payments/stripe/webhook') {
@@ -2949,6 +3050,24 @@ async function api(req, res, url) {
   }
 
   if (method === 'GET' && url.pathname === '/api/state') return send(res, 200, publicState(db));
+
+  if (method === 'GET' && url.pathname === '/api/readiness') {
+    return send(res, 200, await productionReadiness());
+  }
+
+  if (method === 'POST' && url.pathname === '/api/readiness/test-email') {
+    if (!resendApiKey) return send(res, 400, { error: 'RESEND_API_KEY is not configured.' });
+    const result = await sendEmail({
+      to: db.user.email,
+      subject: 'Orbit production email test',
+      html: emailLayout('Email delivery is working', `
+        <p>This test confirms that Orbit can deliver transactional email to ${escapeEmailHtml(db.user.email)}.</p>
+        <p>Booking confirmations, changes, and reminders can now use this sender.</p>
+      `)
+    });
+    if (result?.error) return send(res, 400, { error: result.error });
+    return send(res, 200, { message: `Test email sent to ${db.user.email}.` });
+  }
 
   if (method === 'GET' && url.pathname === '/api/account/export') {
     await writeAuditLog(db.user.id, 'account.exported', 'account', db.user.id);

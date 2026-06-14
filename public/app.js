@@ -831,6 +831,15 @@ function settings() {
             <button type="button" class="ghost-btn head-btn danger" data-delete-account>Delete account</button>
           </div>
         </section>
+        <section class="card settings-card form-stack account-data-card">
+          <div class="card-head"><h3>Launch readiness</h3><span class="muted-tag">Production</span></div>
+          <p class="muted-p">Orbit checks the live environment without exposing credentials.</p>
+          <div id="readinessChecks" class="readiness-grid"><p class="muted-p">Checking production services...</p></div>
+          <div class="security-actions">
+            <button type="button" class="ghost-btn head-btn" data-refresh-readiness>Refresh checks</button>
+            <button type="button" class="ghost-btn head-btn" data-test-email>Send test email</button>
+          </div>
+        </section>
       </form>
     </div>`);
   const form = $('#settingsForm');
@@ -843,6 +852,7 @@ function settings() {
   form.currency.value = billing.currency || 'USD';
   form.paymentMode.value = billing.mode || 'auto';
   loadAuthMethods();
+  loadReadiness();
 }
 
 function settingCheck(name, title, sub, checked) {
@@ -1635,6 +1645,43 @@ async function exportAccountData(button) {
   }
 }
 
+const readinessLabels = {
+  database: 'Supabase database',
+  databaseTables: 'Production database tables',
+  email: 'Verified email sender',
+  supportInbox: 'Support inbox',
+  stripe: 'Stripe payments',
+  stripeWebhook: 'Stripe webhook',
+  googleOAuth: 'Google OAuth',
+  encryption: 'Session and token encryption',
+  reminders: 'Scheduled reminders',
+  productionUrl: 'Production URL'
+};
+
+async function loadReadiness() {
+  const container = $('#readinessChecks');
+  if (!container) return;
+  try {
+    const result = await api('/api/readiness');
+    container.innerHTML = Object.entries(result.checks).map(([key, ready]) => `
+      <div class="readiness-row ${ready ? 'ready' : 'blocked'}">
+        <span class="readiness-icon">${ready ? I.check : I.x}</span>
+        <div><strong>${readinessLabels[key] || cap(key)}</strong><small>${ready ? 'Ready' : 'Setup required'}</small></div>
+      </div>`).join('');
+  } catch (error) {
+    container.innerHTML = `<p class="auth-error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+async function sendTestEmail(button) {
+  try {
+    const result = await withBusy(button, 'Sending...', () => api('/api/readiness/test-email', { method: 'POST' }));
+    toast(result.message);
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
 function openDeleteAccountModal() {
   modal = `<div class="modal-backdrop"><div class="modal security-modal">
     <div class="modal-head"><h2>Delete Orbit account</h2><button class="icon-btn" data-close-modal aria-label="Close">${I.x}</button></div>
@@ -2119,6 +2166,8 @@ function bind() {
   document.querySelectorAll('[data-logout]').forEach(b => b.onclick = logout);
   document.querySelectorAll('[data-export-account]').forEach(b => b.onclick = () => exportAccountData(b));
   document.querySelectorAll('[data-delete-account]').forEach(b => b.onclick = openDeleteAccountModal);
+  document.querySelectorAll('[data-refresh-readiness]').forEach(b => b.onclick = loadReadiness);
+  document.querySelectorAll('[data-test-email]').forEach(b => b.onclick = () => sendTestEmail(b));
   document.querySelectorAll('[data-open-public]').forEach(b => b.onclick = () => window.open(`/${state.user.slug}`, '_blank'));
   document.querySelectorAll('[data-onboard-day]').forEach(b => b.onclick = () => b.classList.toggle('active'));
   document.querySelectorAll('[data-complete-onboarding]').forEach(b => b.onclick = completeOnboarding);

@@ -19,6 +19,7 @@ process.env.STRIPE_SECRET_KEY = '';
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_orbit_e2e';
 process.env.TOKEN_ENCRYPTION_KEY = 'orbit-e2e-token-encryption-key';
 process.env.ORBIT_SESSION_SECRET = 'orbit-e2e-session-secret';
+process.env.CRON_SECRET = 'orbit-e2e-cron-secret';
 
 const { encryptToken, decryptToken } = await import('../server.js');
 const encryptedToken = encryptToken('google-refresh-token');
@@ -51,6 +52,12 @@ try {
   assert.equal(manifest.status, 200);
   assert.match(manifest.headers.get('content-type') || '', /manifest\+json/);
   assert.equal((await manifest.json()).display, 'standalone');
+  assert.equal((await fetch(`${base}/api/cron/reminders`)).status, 401);
+  const cronRun = await fetch(`${base}/api/cron/reminders`, {
+    headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` }
+  });
+  assert.equal(cronRun.status, 200);
+  assert.equal(typeof (await cronRun.json()).checked, 'number');
   await fetch(`${base}/api/dev/reset`, { method: 'POST' });
   const anonymousState = await fetch(`${base}/api/state`);
   assert.equal(anonymousState.status, 401);
@@ -121,6 +128,11 @@ try {
 
   await page.click('[data-nav="settings"]');
   await assertVisible('text=Settings');
+  const readinessResponse = await page.request.get(`${base}/api/readiness`);
+  assert.equal(readinessResponse.status(), 200);
+  const readiness = await readinessResponse.json();
+  assert.equal(typeof readiness.checks.database, 'boolean');
+  await assertVisible('#readinessChecks');
   const exportResponse = await page.request.get(`${base}/api/account/export`);
   assert.equal(exportResponse.status(), 200);
   const exportData = await exportResponse.json();
