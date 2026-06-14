@@ -8,6 +8,8 @@
 - Payments foundation, team scheduling, settings, legal, and support pages
 - Installable PWA with mobile and tablet navigation
 - Public health endpoint at `/api/health`
+- Self-service workspace data export and permanent account deletion
+- Request throttling, security headers, and deployment-fresh asset loading
 
 ## Required before accepting paying customers
 
@@ -17,7 +19,7 @@
 - Complete Stripe webhook and live-mode payment testing
 - Add error reporting, uptime alerts, database backups, and audit review
 - Perform accessibility, security, and cross-browser QA
-- Add account data export and deletion verification
+- Complete production monitoring, backup restore drills, and incident response
 
 ## Native release path
 

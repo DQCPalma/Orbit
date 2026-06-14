@@ -57,6 +57,7 @@ const microsoftIntegrationClientSecret = process.env.MICROSOFT_INTEGRATION_CLIEN
 const microsoftIntegrationTenant = process.env.MICROSOFT_INTEGRATION_TENANT || 'common';
 const microsoftIntegrationRedirectUri = process.env.MICROSOFT_INTEGRATION_REDIRECT_URI || `${appUrl}/api/integrations/teams/callback`;
 const integrationOAuthMode = process.env.INTEGRATION_OAUTH_MODE || 'real';
+const requestWindows = new Map();
 const webauthnRpId = process.env.WEBAUTHN_RP_ID || new URL(appUrl).hostname;
 const webauthnOrigin = process.env.WEBAUTHN_ORIGIN || appUrl;
 const microsoftAuthEnabled = process.env.MICROSOFT_AUTH_ENABLED === 'true';
@@ -174,6 +175,47 @@ async function writeDb(db) {
   return db;
 }
 
+function accountExport(db) {
+  return {
+    exportedAt: new Date().toISOString(),
+    product: 'Orbit',
+    formatVersion: 1,
+    profile: {
+      name: db.user.name,
+      email: db.user.email,
+      title: db.user.title,
+      slug: db.user.slug,
+      timezone: db.user.timezone,
+      createdAccountId: db.user.id
+    },
+    eventTypes: db.eventTypes,
+    availability: db.availability,
+    bookings: db.bookings,
+    team: db.team,
+    settings: db.settings,
+    integrations: db.integrations.map(item => ({
+      id: item.id,
+      name: item.name,
+      category: item.category,
+      connected: Boolean(item.connected)
+    }))
+  };
+}
+
+async function deleteAccount(db) {
+  if (databaseProvider === 'supabase') {
+    const authUserId = db.user.authUserId;
+    await supabaseRequest('orbit_users', { method: 'DELETE', query: `?id=eq.${db.user.id}` });
+    if (authUserId) {
+      await supabaseAuthRequest(`admin/users/${authUserId}`, { method: 'DELETE' }).catch(error => {
+        console.error('Supabase Auth account cleanup failed:', error.message);
+      });
+    }
+    return;
+  }
+  await writeFile(dbPath, JSON.stringify(seed, null, 2));
+}
+
 async function saveSupportRequest(entry) {
   await mkdir(dataDir, { recursive: true });
   let requests = [];
@@ -182,6 +224,28 @@ async function saveSupportRequest(entry) {
   }
   requests.push(entry);
   await writeFile(supportRequestsPath, JSON.stringify(requests.slice(-250), null, 2));
+}
+
+function requestIp(req) {
+  return String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+}
+
+function allowRequest(req, bucket, limit, windowMs = 60_000) {
+  const key = `${bucket}:${requestIp(req)}`;
+  const now = Date.now();
+  const current = requestWindows.get(key);
+  if (!current || current.resetAt <= now) {
+    requestWindows.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (current.count >= limit) return false;
+  current.count += 1;
+  if (requestWindows.size > 2000) {
+    for (const [entryKey, entry] of requestWindows) {
+      if (entry.resetAt <= now) requestWindows.delete(entryKey);
+    }
+  }
+  return true;
 }
 
 function supabaseHeaders(extra = {}) {
@@ -1457,8 +1521,8 @@ async function writeSupabaseDb(db) {
   return readSupabaseDb({ userId: db.user.id });
 }
 
-function send(res, status, body, type = 'application/json') {
-  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+function send(res, status, body, type = 'application/json', cacheControl = 'no-store') {
+  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': cacheControl });
   res.end(type === 'application/json' ? JSON.stringify(body) : body);
 }
 
@@ -2420,6 +2484,15 @@ async function testIntegration(db, provider) {
 
 async function api(req, res, url) {
   const method = req.method;
+  const authLimited = url.pathname.startsWith('/api/auth/') && method === 'POST';
+  const publicBookingLimited = url.pathname.startsWith('/api/public/') && ['POST', 'PATCH'].includes(method);
+  const supportLimited = url.pathname === '/api/support/contact' && method === 'POST';
+  if ((authLimited && !allowRequest(req, 'auth', 30)) ||
+      (publicBookingLimited && !allowRequest(req, 'booking', 40)) ||
+      (supportLimited && !allowRequest(req, 'support', 10))) {
+    res.setHeader('Retry-After', '60');
+    return send(res, 429, { error: 'Too many requests. Please wait a minute and try again.' });
+  }
   let userId = requestUserId(req);
   if (databaseProvider === 'supabase' && userId && !isUuid(userId)) {
     clearSession(res);
@@ -2876,6 +2949,23 @@ async function api(req, res, url) {
   }
 
   if (method === 'GET' && url.pathname === '/api/state') return send(res, 200, publicState(db));
+
+  if (method === 'GET' && url.pathname === '/api/account/export') {
+    await writeAuditLog(db.user.id, 'account.exported', 'account', db.user.id);
+    return send(res, 200, accountExport(db));
+  }
+
+  if (method === 'DELETE' && url.pathname === '/api/account') {
+    const input = await body(req);
+    if (input.confirmation !== 'DELETE') return send(res, 400, { error: 'Type DELETE exactly to confirm account deletion.' });
+    if (String(input.email || '').trim().toLowerCase() !== String(db.user.email || '').trim().toLowerCase()) {
+      return send(res, 400, { error: 'The confirmation email does not match this Orbit account.' });
+    }
+    await writeAuditLog(db.user.id, 'account.deletion_requested', 'account', db.user.id);
+    await deleteAccount(db);
+    clearSession(res);
+    return send(res, 200, { deleted: true });
+  }
 
   if (method === 'GET' && url.pathname === '/api/auth/methods') {
     const passkeys = await readPasskeys(db);
@@ -3666,23 +3756,33 @@ async function statik(req, res, url) {
     '.png': 'image/png',
     '.svg': 'image/svg+xml'
   };
+  const cacheControl = ['.png', '.svg', '.jpg', '.jpeg', '.webp', '.woff2'].includes(ext)
+    ? 'public, max-age=31536000, immutable'
+    : 'public, max-age=0, must-revalidate';
   try {
-    send(res, 200, await readFile(target), types[ext] || 'application/octet-stream');
+    send(res, 200, await readFile(target), types[ext] || 'application/octet-stream', cacheControl);
   } catch {
     if (!ext) {
-      return send(res, 200, await readFile(path.join(publicDir, 'index.html')), types['.html']);
+      return send(res, 200, await readFile(path.join(publicDir, 'index.html')), types['.html'], 'public, max-age=0, must-revalidate');
     }
     send(res, 404, 'Not found', 'text/plain');
   }
 }
 
 export async function handler(req, res) {
+  const requestId = crypto.randomUUID();
+  res.setHeader('X-Request-ID', requestId);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
   try {
     const url = new URL(req.url, `http://${req.headers.host}`);
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     return await statik(req, res, url);
   } catch (error) {
-    send(res, 500, { error: error.message });
+    console.error(`[${requestId}]`, error);
+    send(res, 500, { error: 'Orbit encountered an unexpected error.', requestId });
   }
 }
 

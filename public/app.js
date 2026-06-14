@@ -39,18 +39,30 @@ const I = {
 
 const api = async (url, options = {}) => {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
-  const res = await fetch(url, {
-    ...options,
-    headers,
-    body: options.body ? JSON.stringify(options.body) : undefined
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    const error = new Error(data.error || 'Request failed');
-    error.statusCode = res.status;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), options.timeout || 20000);
+  try {
+    const res = await fetch(url, {
+      ...options,
+      headers,
+      signal: options.signal || controller.signal,
+      body: options.body ? JSON.stringify(options.body) : undefined
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const error = new Error(data.error || `Request failed (${res.status})`);
+      error.statusCode = res.status;
+      error.requestId = data.requestId;
+      throw error;
+    }
+    return data;
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('Orbit took too long to respond. Please try again.');
+    if (error instanceof TypeError) throw new Error('Orbit could not reach the server. Check your connection and try again.');
     throw error;
+  } finally {
+    clearTimeout(timeout);
   }
-  return data;
 };
 
 const fmtDate = s => new Date(`${s}T00:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -237,7 +249,7 @@ function mobileMoreModal() {
   ];
   modal = `
     <div class="modal-backdrop mobile-more-backdrop" data-close-modal>
-      <section class="modal mobile-more-sheet" role="dialog" aria-modal="true" aria-label="More navigation" onclick="event.stopPropagation()">
+      <section class="modal mobile-more-sheet" role="dialog" aria-modal="true" aria-label="More navigation" data-stop-propagation>
         <div class="mobile-sheet-handle"></div>
         <div class="modal-head"><h2>More</h2><button class="icon-btn" data-close-modal aria-label="Close">${I.x}</button></div>
         <div class="mobile-more-grid">
@@ -806,6 +818,18 @@ function settings() {
             <button type="button" class="ghost-btn head-btn" data-set-password>Set or change password</button>
           </div>
           <button type="button" class="ghost-btn head-btn danger" data-logout>Sign out on this device</button>
+        </section>
+        <section class="card settings-card form-stack account-data-card">
+          <div class="card-head"><h3>Your Orbit data</h3><span class="muted-tag">Privacy</span></div>
+          <p class="muted-p">Download a portable copy of your workspace data or permanently close this account.</p>
+          <div class="data-control-row">
+            <div><strong>Export workspace data</strong><small>Profile, event types, availability, bookings, team, preferences, and integration status.</small></div>
+            <button type="button" class="ghost-btn head-btn" data-export-account>Download JSON</button>
+          </div>
+          <div class="data-control-row danger-zone">
+            <div><strong>Delete Orbit account</strong><small>Permanently removes this workspace and its booking data. This cannot be undone.</small></div>
+            <button type="button" class="ghost-btn head-btn danger" data-delete-account>Delete account</button>
+          </div>
         </section>
       </form>
     </div>`);
@@ -1593,6 +1617,53 @@ async function logout() {
   window.location.href = '/';
 }
 
+async function exportAccountData(button) {
+  try {
+    const exported = await withBusy(button, 'Preparing...', () => api('/api/account/export'));
+    const file = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `orbit-export-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    toast('Workspace export downloaded');
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+function openDeleteAccountModal() {
+  modal = `<div class="modal-backdrop"><div class="modal security-modal">
+    <div class="modal-head"><h2>Delete Orbit account</h2><button class="icon-btn" data-close-modal aria-label="Close">${I.x}</button></div>
+    <p class="muted-p">This permanently deletes your workspace, event types, availability, customers, bookings, payment records, and integration connections.</p>
+    <form id="deleteAccountForm" class="form-stack">
+      <label>Type DELETE to confirm<input class="form-input" name="confirmation" autocomplete="off" required placeholder="DELETE"></label>
+      <label>Confirm your account email<input class="form-input" name="email" type="email" autocomplete="email" required value="${escapeHtml(state.user.email || '')}"></label>
+      <button class="lime-btn danger-solid" type="submit">Permanently delete account</button>
+    </form>
+  </div></div>`;
+  render();
+}
+
+async function deleteAccount(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const fd = new FormData(form);
+  try {
+    await withBusy(button, 'Deleting...', () => api('/api/account', {
+      method: 'DELETE',
+      body: { confirmation: fd.get('confirmation'), email: fd.get('email') }
+    }));
+    window.location.href = '/?account_deleted=1';
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
 async function completeOnboarding(e) {
   e?.preventDefault();
   const form = $('#onboardingForm');
@@ -1990,6 +2061,9 @@ async function startGoogleCalendarConnect() {
 }
 
 function bind() {
+  document.querySelectorAll('[data-stop-propagation]').forEach(element => {
+    element.onclick = event => event.stopPropagation();
+  });
   document.querySelectorAll('[data-install-app]').forEach(button => {
     button.onclick = installOrbit;
   });
@@ -2043,6 +2117,8 @@ function bind() {
   document.querySelectorAll('[data-enable-mfa]').forEach(b => b.onclick = openMfaSetup);
   document.querySelectorAll('[data-set-password]').forEach(b => b.onclick = openPasswordSetup);
   document.querySelectorAll('[data-logout]').forEach(b => b.onclick = logout);
+  document.querySelectorAll('[data-export-account]').forEach(b => b.onclick = () => exportAccountData(b));
+  document.querySelectorAll('[data-delete-account]').forEach(b => b.onclick = openDeleteAccountModal);
   document.querySelectorAll('[data-open-public]').forEach(b => b.onclick = () => window.open(`/${state.user.slug}`, '_blank'));
   document.querySelectorAll('[data-onboard-day]').forEach(b => b.onclick = () => b.classList.toggle('active'));
   document.querySelectorAll('[data-complete-onboarding]').forEach(b => b.onclick = completeOnboarding);
@@ -2078,6 +2154,8 @@ function bind() {
   if (mfaVerifyForm) mfaVerifyForm.onsubmit = verifyMfa;
   const passwordSetupForm = $('#passwordSetupForm');
   if (passwordSetupForm) passwordSetupForm.onsubmit = saveAccountPassword;
+  const deleteAccountForm = $('#deleteAccountForm');
+  if (deleteAccountForm) deleteAccountForm.onsubmit = deleteAccount;
 }
 
 function updateInstallButtons() {

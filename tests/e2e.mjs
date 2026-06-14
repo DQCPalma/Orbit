@@ -44,6 +44,8 @@ let failed = null;
 try {
   const health = await fetch(`${base}/api/health`);
   assert.equal(health.status, 200);
+  assert.ok(health.headers.get('x-request-id'));
+  assert.match(health.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
   assert.equal((await health.json()).status, 'ok');
   const manifest = await fetch(`${base}/manifest.webmanifest`);
   assert.equal(manifest.status, 200);
@@ -119,6 +121,19 @@ try {
 
   await page.click('[data-nav="settings"]');
   await assertVisible('text=Settings');
+  const exportResponse = await page.request.get(`${base}/api/account/export`);
+  assert.equal(exportResponse.status(), 200);
+  const exportData = await exportResponse.json();
+  const stateBeforeExport = await authenticatedState();
+  assert.equal(exportData.product, 'Orbit');
+  assert.equal(exportData.profile.email, stateBeforeExport.user.email);
+  assert.equal('googleTokens' in exportData, false);
+  const rejectedDeletion = await page.request.delete(`${base}/api/account`, {
+    data: { confirmation: 'delete', email: exportData.profile.email }
+  });
+  assert.equal(rejectedDeletion.status(), 400);
+  await assertVisible('[data-export-account]');
+  await assertVisible('[data-delete-account]');
   await page.locator('input[name="accentColor"]').fill('#7dd3fc');
   await page.selectOption('select[name="theme"]', { label: 'Light minimal' });
   await page.selectOption('select[name="defaultMeetingMethod"]', { label: 'Zoom' });
@@ -289,7 +304,17 @@ try {
   await page.click('text=Submit request');
   await assertVisible('text=Request saved.');
 
-  console.log('E2E passed: health, PWA manifest, auth, calendar, events, settings, branding, availability, integrations, guest booking, rescheduling, payments, cancellation, responsive app and marketing, signup, login, and support.');
+  await page.goto(`${base}/#settings`, { waitUntil: 'networkidle' });
+  const finalState = await authenticatedState();
+  const deletedAccount = await page.request.delete(`${base}/api/account`, {
+    data: { confirmation: 'DELETE', email: finalState.user.email }
+  });
+  assert.equal(deletedAccount.status(), 200);
+  assert.equal((await deletedAccount.json()).deleted, true);
+  assert.equal((await page.request.get(`${base}/api/state`)).status(), 401);
+  assert.equal((await fetch(`${base}/api/health`)).status, 200);
+
+  console.log('E2E passed: health, PWA manifest, auth, calendar, events, settings, data export/deletion, branding, availability, integrations, guest booking, rescheduling, payments, cancellation, responsive app and marketing, signup, login, and support.');
 } catch (error) {
   failed = error;
   console.error(error);
