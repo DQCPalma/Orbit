@@ -748,6 +748,50 @@ function ruleRow(label, sub, id, value) {
   return `<div class="rule-row"><div><div class="rule-label">${label}</div><div class="rule-sub">${sub}</div></div><input class="inline-input" id="${id}" type="number" min="0" value="${value}" style="max-width:95px"></div>`;
 }
 
+function integrationGuide(id) {
+  const guides = {
+    'google-calendar': {
+      verb: 'Prevent conflicts',
+      value: 'Reads availability and creates calendar events for confirmed bookings.',
+      steps: ['Google OAuth credentials', 'Calendar consent', 'Event sync test'],
+      bestFor: 'Availability, calendar invites, Google Meet creation'
+    },
+    'google-meet': {
+      verb: 'Create Meet links',
+      value: 'Uses the Google Calendar connection to add Meet conferencing automatically.',
+      steps: ['Connect Google Calendar', 'Choose Google Meet on event types', 'Book a test meeting'],
+      bestFor: 'One-click video links for Google users'
+    },
+    zoom: {
+      verb: 'Generate Zoom rooms',
+      value: 'Creates a unique Zoom meeting link when guests book Zoom event types.',
+      steps: ['Zoom OAuth app', 'Zoom callback URL', 'Connection test'],
+      bestFor: 'Sales calls, coaching sessions, paid consultations'
+    },
+    teams: {
+      verb: 'Create Teams meetings',
+      value: 'Uses Microsoft Graph to create online meetings for work or school tenants.',
+      steps: ['Microsoft Entra app', 'Graph permissions', 'Licensed Microsoft 365 account'],
+      bestFor: 'Companies already standardized on Microsoft 365'
+    },
+    stripe: {
+      verb: 'Collect payments',
+      value: 'Creates Stripe checkout for paid appointments and records payment status.',
+      steps: ['Stripe secret key', 'Webhook endpoint', 'Paid booking test'],
+      bestFor: 'Deposits, paid advisory calls, premium services'
+    }
+  };
+  return guides[id] || { verb: 'Connect app', value: 'Extend Orbit with this provider.', steps: ['Configure credentials', 'Authorize provider', 'Run test'], bestFor: 'Workflow automation' };
+}
+
+function integrationState(i) {
+  const managed = i.connectionMode === 'google-calendar' && i.id === 'google-meet';
+  if (i.connected) return { label: 'Connected', tone: 'ok' };
+  if (managed) return { label: 'Managed by Calendar', tone: 'info' };
+  if (!i.configured) return { label: 'Setup required', tone: 'warn' };
+  return { label: 'Ready to connect', tone: 'neutral' };
+}
+
 function integrations() {
   const cats = ['All', ...new Set(state.integrations.map(i => i.category))];
   const filter = sessionStorage.getItem('integrationFilter') || 'All';
@@ -768,6 +812,62 @@ function integrations() {
             <div class="it-cat">${i.category}</div>
             <p class="it-desc">${i.description}</p>
             ${i.accountLabel ? `<div class="it-account">${escapeHtml(i.accountLabel)}</div>` : ''}
+            <div class="it-actions">
+              ${i.connected ? `<button class="ghost-btn it-btn" data-test-integration="${i.id}">Test</button>` : ''}
+              ${managed ? `<button class="ghost-btn it-btn" data-connect-integration="google-calendar">Manage calendar</button>` : i.connected && !(i.id === 'stripe' && i.connectionMode === 'platform') ? `<button class="ghost-btn it-btn" data-disconnect-integration="${i.id}">Disconnect</button>` : `<button class="lime-btn it-btn" data-connect-integration="${i.id}" ${setupRequired ? 'disabled' : ''}>${setupRequired ? 'Setup required' : i.connected ? 'Reconnect' : 'Connect'}</button>`}
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`);
+}
+
+function integrationsV2() {
+  const cats = ['All', ...new Set(state.integrations.map(i => i.category))];
+  const filter = sessionStorage.getItem('integrationFilter') || 'All';
+  const shown = state.integrations.filter(i => filter === 'All' || i.category === filter);
+  const connected = state.integrations.filter(i => i.connected).length;
+  const configured = state.integrations.filter(i => i.configured).length;
+  const actionNeeded = state.integrations.filter(i => !i.connected && !i.configured).length;
+  shell(`
+    <div class="page">
+      ${pageHead('Integrations', 'Connect calendars, conferencing, payments, and automation providers without guessing what is missing.')}
+      <section class="integrations-command card">
+        <div class="integration-score"><strong>${connected}/${state.integrations.length}</strong><span>connected</span></div>
+        <div class="integration-command-copy">
+          <p class="eyebrow">Connection command center</p>
+          <h2>Keep every booking system in sync.</h2>
+          <p>Orbit separates connected apps, configured credentials, and setup work so launch testing is much faster.</p>
+        </div>
+        <div class="integration-command-metrics">
+          <div><strong>${configured}</strong><span>configured</span></div>
+          <div><strong>${actionNeeded}</strong><span>needs setup</span></div>
+          <div><strong>${state.integrations.filter(i => i.lastTestedAt).length}</strong><span>tested</span></div>
+        </div>
+      </section>
+      <div class="filter-chips integration-filters">${cats.map(c => `<button class="chip${filter === c ? ' active' : ''}" data-filter="${c}">${c}</button>`).join('')}</div>
+      <div class="it-grid it-grid-polished">
+        ${shown.map(i => {
+          const managed = i.connectionMode === 'google-calendar' && i.id === 'google-meet';
+          const setupRequired = !i.configured;
+          const guide = integrationGuide(i.id);
+          const status = integrationState(i);
+          return `
+          <div class="card it-card${i.connected ? ' connected' : ''} it-card-polished">
+            <div class="it-top">
+              <div class="it-title-lockup">${integrationLogo(i.id, 'large')}<div><h3 class="it-name">${i.name}</h3><div class="it-cat">${i.category}</div></div></div>
+              <span class="it-badge ${status.tone}">${i.connected ? '<span class="dot"></span>' : ''} ${status.label}</span>
+            </div>
+            <p class="it-verb">${guide.verb}</p>
+            <p class="it-desc">${guide.value}</p>
+            <div class="it-account ${i.accountLabel ? '' : 'empty'}">${i.accountLabel ? escapeHtml(i.accountLabel) : setupRequired ? 'Credentials not configured' : managed ? 'Uses Google Calendar connection' : 'No account connected yet'}</div>
+            <div class="integration-checklist">
+              ${guide.steps.map((step, index) => {
+                const done = i.connected || (index === 0 && i.configured) || (managed && index === 0 && state.user.googleCalendarConnected);
+                return `<span class="${done ? 'done' : ''}">${done ? I.check : I.clock}${escapeHtml(step)}</span>`;
+              }).join('')}
+            </div>
+            <p class="it-best">Best for: ${escapeHtml(guide.bestFor)}</p>
             <div class="it-actions">
               ${i.connected ? `<button class="ghost-btn it-btn" data-test-integration="${i.id}">Test</button>` : ''}
               ${managed ? `<button class="ghost-btn it-btn" data-connect-integration="google-calendar">Manage calendar</button>` : i.connected && !(i.id === 'stripe' && i.connectionMode === 'platform') ? `<button class="ghost-btn it-btn" data-disconnect-integration="${i.id}">Disconnect</button>` : `<button class="lime-btn it-btn" data-connect-integration="${i.id}" ${setupRequired ? 'disabled' : ''}>${setupRequired ? 'Setup required' : i.connected ? 'Reconnect' : 'Connect'}</button>`}
@@ -2411,7 +2511,7 @@ function render() {
   if (page === 'contacts') return contacts();
   if (page === 'availability') return availability();
   if (page === 'team') return team();
-  if (page === 'integrations') return integrations();
+  if (page === 'integrations') return integrationsV2();
   if (page === 'guest') return guest();
   if (page === 'profile') return profile();
   if (page === 'settings') return settings();

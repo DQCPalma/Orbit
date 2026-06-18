@@ -197,6 +197,7 @@ try {
 
   await page.click('[data-nav="integrations"]');
   await assertVisible('text=Integrations');
+  await assertVisible('text=Connection command center');
   await Promise.all([
     page.waitForNavigation({ waitUntil: 'networkidle' }),
     page.locator('[data-connect-integration="zoom"]').click()
