@@ -304,6 +304,30 @@ body.is-offline::before {
 .stat-value { font-size: 34px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
 .stat-unit { font-size: 13px; color: var(--muted); margin-top: 6px; }
 
+.launch-readiness { margin-bottom: 20px; padding: 22px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(260px, .7fr); gap: 18px 22px; align-items: center; overflow: hidden; }
+.launch-readiness-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; min-width: 0; }
+.readiness-ring { --ready: 0; width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--lime) calc(var(--ready) * 1%), var(--surface-2) 0); box-shadow: inset 0 0 0 1px var(--border); position: relative; flex: none; }
+.readiness-ring::after { content: ""; position: absolute; inset: 10px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); }
+.readiness-ring span { position: relative; z-index: 1; color: var(--text); font-size: 21px; font-weight: 800; letter-spacing: 0; }
+.launch-copy { min-width: 0; }
+.eyebrow.compact { display: block; margin: 0 0 7px !important; font-size: 10.5px !important; }
+.launch-copy h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; line-height: 1.15; }
+.launch-copy p { margin: 8px 0 0; color: var(--muted); line-height: 1.5; font-size: 13.5px; max-width: 620px; }
+.launch-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; grid-column: 1 / -1; }
+.launch-metrics div { min-width: 0; padding: 13px; border: 1px solid var(--border); border-radius: 13px; background: var(--inset); }
+.launch-metrics strong, .launch-metrics span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.launch-metrics strong { font-size: 16px; color: var(--text); }
+.launch-metrics span { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.launch-checklist { display: grid; gap: 8px; align-self: stretch; }
+.launch-check { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 11px; align-items: center; padding: 12px; border: 1px solid var(--border); border-radius: 13px; background: var(--inset); color: var(--text); text-align: left; cursor: pointer; transition: border-color .14s, background .14s, transform .14s; }
+.launch-check:hover { border-color: var(--border-2); background: var(--surface-2); transform: translateY(-1px); }
+.launch-check-icon { width: 28px; height: 28px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; color: var(--lime); background: var(--lime-soft); flex: none; }
+.launch-check-icon svg { width: 15px; height: 15px; }
+.launch-check strong, .launch-check small { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.launch-check strong { font-size: 13.5px; }
+.launch-check small { margin-top: 3px; color: var(--muted); font-size: 12px; }
+.launch-check.done { opacity: .76; }
+
 .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .settings-card { padding: 22px; }
 .form-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -962,7 +986,8 @@ body.is-offline::before {
 @media (max-width: 900px) {
   .booking-shell { grid-template-columns: 1fr; }
   .identity { border-right: none; border-bottom: 1px solid var(--border); }
-  .settings-grid, .marketing-hero, .marketing-section, .pricing-grid, .grid-2, .stat-row { grid-template-columns: 1fr; }
+  .settings-grid, .marketing-hero, .marketing-section, .pricing-grid, .grid-2, .stat-row, .launch-readiness { grid-template-columns: 1fr; }
+  .launch-metrics { grid-template-columns: 1fr; }
   .marketing-nav { padding-inline: 20px; }
   .marketing-nav nav, .marketing-text-link { display: none; }
   .marketing-auth { margin-left: auto; }
@@ -1032,6 +1057,10 @@ body.is-offline::before {
 @media (max-width: 600px) {
   .page-title { font-size: 24px; }
   .page-sub { font-size: 13.5px; }
+  .launch-readiness { padding: 18px; }
+  .launch-readiness-main { grid-template-columns: 1fr; }
+  .readiness-ring { width: 82px; height: 82px; }
+  .launch-copy h2 { font-size: 20px; }
   .marketing-nav { min-height: 68px; gap: 10px; }
   .marketing-auth { gap: 7px; }
   .marketing-login, .marketing-signup { padding: 9px 11px; font-size: 12px !important; }

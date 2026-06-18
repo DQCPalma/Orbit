@@ -117,6 +117,8 @@ try {
   await page.click('text=Finish setup');
   await assertVisible('text=Workspace ready');
   await assertVisible('text=Schedule command center');
+  await assertVisible('text=Launch readiness');
+  await assertVisible('text=core checks');
 
   await page.click('[data-nav="profile"]');
   await assertVisible('text=Profile');

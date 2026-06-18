@@ -342,6 +342,98 @@ function eventIcon(color) {
   return `<span class="ev-ico" style="background:${color}22;color:${color}">${I.clock}</span>`;
 }
 
+function launchReadiness() {
+  const enabledDays = (state.availability?.weekly || []).filter(day => day.enabled && day.ranges?.length).length;
+  const connectedIntegrations = (state.integrations || []).filter(i => i.connected).length;
+  const paidEvents = (state.eventTypes || []).filter(e => Number(e.price) > 0);
+  const stripe = (state.integrations || []).find(i => i.id === 'stripe');
+  const teamMembers = state.team?.members || [];
+  const settings = state.settings || {};
+  const checks = [
+    {
+      id: 'profile',
+      label: 'Public profile',
+      detail: state.user.slug ? `${location.origin}/${state.user.slug}` : 'Set your booking link and display name.',
+      done: Boolean(state.user.name && state.user.slug),
+      nav: 'profile'
+    },
+    {
+      id: 'events',
+      label: 'Event types',
+      detail: `${state.eventTypes.filter(e => e.active).length} active booking options`,
+      done: state.eventTypes.some(e => e.active),
+      nav: 'events'
+    },
+    {
+      id: 'availability',
+      label: 'Availability',
+      detail: enabledDays ? `${enabledDays} days open for booking` : 'Add weekly hours before guests book.',
+      done: enabledDays > 0,
+      nav: 'availability'
+    },
+    {
+      id: 'calendar',
+      label: 'Calendar sync',
+      detail: state.user.googleCalendarConnected ? 'Google Calendar protects your time.' : 'Connect Google Calendar to avoid conflicts.',
+      done: Boolean(state.user.googleCalendarConnected),
+      nav: 'integrations'
+    },
+    {
+      id: 'payments',
+      label: 'Payments',
+      detail: paidEvents.length ? (stripe?.connected ? 'Paid bookings can collect payment.' : 'Connect Stripe for paid event types.') : 'No paid event type yet.',
+      done: !paidEvents.length || Boolean(stripe?.connected),
+      nav: paidEvents.length ? 'integrations' : 'events'
+    },
+    {
+      id: 'policies',
+      label: 'Guest rules',
+      detail: `${settings.preferences?.bookingWindowDays || 28}-day window, ${settings.preferences?.bufferBefore || 0} min buffer`,
+      done: Boolean(settings.preferences?.bookingWindowDays),
+      nav: 'settings'
+    },
+    {
+      id: 'team',
+      label: 'Team access',
+      detail: teamMembers.length > 1 ? `${teamMembers.length} members in workspace` : 'Invite teammates when you need shared scheduling.',
+      done: teamMembers.length > 1,
+      nav: 'team',
+      optional: true
+    }
+  ];
+  const required = checks.filter(item => !item.optional);
+  const done = required.filter(item => item.done).length;
+  const percent = Math.round((done / required.length) * 100);
+  const focus = checks.filter(item => !item.done).slice(0, 4);
+  const connectedLabel = connectedIntegrations === 1 ? '1 app connected' : `${connectedIntegrations} apps connected`;
+  return `
+    <section class="launch-readiness card">
+      <div class="launch-readiness-main">
+        <div class="readiness-ring" style="--ready:${percent}">
+          <span>${percent}%</span>
+        </div>
+        <div class="launch-copy">
+          <span class="eyebrow compact">Launch readiness</span>
+          <h2>${percent >= 100 ? 'Workspace is ready for real users.' : 'Turn Orbit into a launch-ready workspace.'}</h2>
+          <p>${percent >= 100 ? 'Core profile, event types, availability, calendar sync, payments, and guest rules are in place.' : 'Finish the core setup items that make bookings reliable, polished, and safe for guests.'}</p>
+        </div>
+      </div>
+      <div class="launch-metrics">
+        <div><strong>${done}/${required.length}</strong><span>core checks</span></div>
+        <div><strong>${connectedLabel}</strong><span>integrations</span></div>
+        <div><strong>${state.bookings.length}</strong><span>total bookings</span></div>
+      </div>
+      <div class="launch-checklist">
+        ${(focus.length ? focus : checks.slice(0, 4)).map(item => `
+          <button class="launch-check ${item.done ? 'done' : ''}" data-nav="${item.nav}">
+            <span class="launch-check-icon">${item.done ? I.check : I.chevR}</span>
+            <span><strong>${item.label}</strong><small>${item.detail}</small></span>
+          </button>
+        `).join('')}
+      </div>
+    </section>`;
+}
+
 function home() {
   const upcoming = state.bookings.filter(b => b.status === 'upcoming');
   const revenue = state.bookings.reduce((sum, b) => sum + (b.status !== 'canceled' ? eventById(b.eventTypeId).price || 0 : 0), 0);
@@ -353,6 +445,7 @@ function home() {
         ${statCard('Bookings this month', state.bookings.length, 'Confirmed', I.trend)}
         ${statCard('Revenue', `$${revenue}`, 'Mock payments', I.globe)}
       </div>
+      ${launchReadiness()}
       <div class="grid-2">
         ${availabilityChart()}
         ${bookingPageCard()}
