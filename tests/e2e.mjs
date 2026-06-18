@@ -122,12 +122,26 @@ try {
 
   await page.click('[data-nav="profile"]');
   await assertVisible('text=Profile');
+  await page.setInputFiles('[data-profile-photo-input]', {
+    name: 'avatar.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=', 'base64')
+  });
   await page.fill('input[name="title"]', 'Principal Consultant');
+  await page.fill('textarea[name="welcomeMessage"]', 'Welcome to my Orbit scheduling page.');
+  await page.selectOption('select[name="country"]', { label: 'Portugal' });
+  await page.selectOption('select[name="timeFormat"]', { label: '24h' });
   await page.fill('input[name="slug"]', 'daniel-carter');
   await page.click('text=Save profile');
   await assertVisible('text=Profile saved');
   await assert.equal(await page.locator('input[name="title"]').inputValue(), 'Principal Consultant');
   await assertVisible(`text=${base}/daniel-carter`);
+  let profileState = await authenticatedState();
+  assert.equal(profileState.user.welcomeMessage, 'Welcome to my Orbit scheduling page.');
+  assert.match(profileState.user.picture, /^data:image\/png;base64,/);
+  await page.goto(`${base}/daniel-carter`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Welcome to my Orbit scheduling page.');
+  await page.goto(`${base}/#home`, { waitUntil: 'networkidle' });
 
   await page.click('[data-nav="settings"]');
   await assertVisible('text=Settings');

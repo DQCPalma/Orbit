@@ -10,6 +10,8 @@ create table if not exists public.orbit_users (
   title text,
   slug text unique not null,
   timezone text not null default 'Europe/Lisbon',
+  country text,
+  welcome_message text,
   picture_url text,
   google_logged_in boolean not null default false,
   google_calendar_connected boolean not null default false,

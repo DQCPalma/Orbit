@@ -126,6 +126,15 @@ const languageOptions = [
   'Chinese','Japanese','Korean','Vietnamese','Thai','Indonesian','Malay','Filipino','Russian','Ukrainian','Portuguese (Brazil)'
 ];
 
+const countryOptions = [
+  'Portugal','United States','United Kingdom','Canada','Australia','Spain','France','Germany','Italy','Netherlands','Belgium','Ireland',
+  'Switzerland','Austria','Sweden','Norway','Denmark','Finland','Poland','Czech Republic','Slovakia','Hungary','Romania','Brazil',
+  'Mexico','Argentina','Chile','Colombia','India','Singapore','Japan','South Korea','China','United Arab Emirates','South Africa'
+];
+
+const profileDateFormats = ['Month day, year', 'Day month year', 'DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'ISO date'];
+const profileTimeFormats = ['24h', '12h'];
+
 const i18n = {
   Portuguese: {
     Dashboard: 'Painel', 'Event Types': 'Tipos de evento', Bookings: 'Reservas', Contacts: 'Contactos', Availability: 'Disponibilidade', Team: 'Equipa', Integrations: 'Integrações', Extensions: 'Extensões', 'Guest Page': 'Página pública', Profile: 'Perfil', Settings: 'Definições',
@@ -476,8 +485,15 @@ function signIn() {
   bind();
 }
 
-function avatar(name, size = 32) {
-  return `<span class="mono" style="width:${size}px;height:${size}px;font-size:${size * .4}px">${initials(name)}</span>`;
+function avatar(name, size = 32, picture = '') {
+  if (picture) {
+    return `<span class="mono avatar-img" style="width:${size}px;height:${size}px;font-size:${size * .4}px"><img src="${escapeHtml(picture)}" alt="${escapeHtml(name || 'Profile picture')}"></span>`;
+  }
+  return `<span class="mono" style="width:${size}px;height:${size}px;font-size:${size * .4}px">${initials(name || 'Orbit')}</span>`;
+}
+
+function userAvatar(size = 32) {
+  return avatar(state.user.name, size, state.user.picture);
 }
 
 function sidebar() {
@@ -515,7 +531,7 @@ function sidebar() {
       </div>
       <button class="ghost-btn install-app-btn" data-install-app hidden>${I.plus}<span>Install Orbit</span></button>
       <button class="side-foot" data-account-menu type="button" aria-label="Open account menu">
-        ${avatar(state.user.name, 36)}
+        ${userAvatar(36)}
         <div class="side-foot-txt">
           <div class="side-name">${state.user.name}</div>
           <div class="side-sub">${workspaceRole()} access</div>
@@ -531,7 +547,7 @@ function mobileHeader() {
       ${logo()}
       <div class="mobile-header-actions">
         <button class="icon-btn" data-install-app hidden title="Install Orbit">${I.plus}</button>
-        <button class="mobile-avatar" data-account-menu aria-label="Open account">${avatar(state.user.name, 36)}</button>
+        <button class="mobile-avatar" data-account-menu aria-label="Open account">${userAvatar(36)}</button>
       </div>
     </header>`;
 }
@@ -583,7 +599,7 @@ function accountMenuModal() {
     <div class="modal-backdrop account-menu-backdrop" data-close-modal>
       <section class="modal account-menu" role="dialog" aria-modal="true" aria-label="Account menu" data-stop-propagation>
         <div class="account-menu-head">
-          ${avatar(state.user.name, 46)}
+          ${userAvatar(46)}
           <div>
             <h2>${escapeHtml(state.user.name)}</h2>
             <p>${escapeHtml(state.user.email || `${workspaceRole()} access`)}</p>
@@ -624,7 +640,7 @@ function pageHead(title, sub, children = '') {
           ${canManageWorkspace() ? `<button class="auth-card${state.user.googleCalendarConnected ? ' connected' : ''}" data-action="connect-calendar">
             <span class="dot"></span> ${state.user.googleCalendarConnected ? 'Google Calendar connected' : 'Connect Google Calendar'}
           </button>` : `<span class="muted-tag">${workspaceRole()}</span>`}
-          ${avatar(state.user.name, 40)}
+          ${userAvatar(40)}
         </div>
       </div>
     </header>`;
@@ -1379,37 +1395,85 @@ function team() {
     </div>`);
 }
 
+function currentTimeForZone(timezone) {
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit' }).format(new Date());
+  } catch {
+    return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date());
+  }
+}
+
 function profile() {
-  const timezones = ['Europe/Lisbon','America/Los_Angeles','America/New_York','Europe/London','Europe/Paris','UTC'];
+  const timezones = ['Europe/Lisbon','Europe/London','Europe/Paris','Europe/Berlin','America/Los_Angeles','America/New_York','America/Chicago','America/Sao_Paulo','Asia/Dubai','Asia/Singapore','Asia/Tokyo','Australia/Sydney','UTC'];
+  const prefs = state.settings?.preferences || {};
+  const welcomeMessage = state.user.welcomeMessage || 'Welcome to my scheduling page. Please follow the instructions to add an event to my calendar.';
   shell(`
     <div class="page">
-      ${pageHead('Profile', 'Set how your public booking page appears to guests.', `<button class="lime-btn head-btn" data-save-profile>${I.check} Save profile</button>`)}
-      <div class="grid-2 av-grid">
-        <form id="profileForm" class="card av-card form-stack">
-          <div class="card-head"><h3>Public identity</h3><span class="muted-tag">Workspace</span></div>
+      ${pageHead('Profile', 'Manage your public identity, booking link, regional preferences, and profile photo.', `<button class="lime-btn head-btn" data-save-profile>${I.check} Save profile</button>`)}
+      <form id="profileForm" class="profile-settings-layout">
+        <aside class="card profile-preview-card">
+          <div class="profile-photo-block">
+            <div class="profile-photo-preview" data-profile-photo-preview>${userAvatar(88)}</div>
+            <div>
+              <button type="button" class="ghost-btn head-btn" data-upload-profile-photo>Upload picture</button>
+              <input type="file" accept="image/png,image/jpeg,image/gif" data-profile-photo-input hidden>
+              <input type="hidden" name="picture" value="${escapeHtml(state.user.picture || '')}">
+              <p class="muted-p photo-hint">JPG, GIF or PNG. Max size of 5MB.</p>
+            </div>
+          </div>
+          <div class="profile-preview-copy">
+            <span class="muted-tag">Public preview</span>
+            <h3>${escapeHtml(state.user.name)}</h3>
+            <p>${escapeHtml(state.user.title || 'Add a public title')}</p>
+            <small>${escapeHtml(welcomeMessage)}</small>
+          </div>
+        </aside>
+        <section class="card profile-details-card form-stack">
+          <div class="card-head"><h3>Account details</h3><span class="muted-tag">General</span></div>
           <label>Name<input class="form-input" name="name" required value="${escapeHtml(state.user.name)}"></label>
-          <label>Title<input class="form-input" name="title" value="${escapeHtml(state.user.title || '')}" placeholder="Product Consultant"></label>
+          <label>Title<input class="form-input" name="title" value="${escapeHtml(state.user.title || '')}" placeholder="Consultant, coach, founder"></label>
+          <label>Welcome message<textarea class="form-textarea" name="welcomeMessage" placeholder="Welcome guests before they book.">${escapeHtml(welcomeMessage)}</textarea></label>
+          <div class="form-2">
+            <label>Language<select class="form-select" name="language">${languageOptions.map(x => `<option>${x}</option>`).join('')}</select></label>
+            <label>Country<select class="form-select" name="country">${countryOptions.map(x => `<option>${x}</option>`).join('')}</select></label>
+          </div>
+          <div class="form-2">
+            <label>Date format<select class="form-select" name="dateFormat">${profileDateFormats.map(x => `<option>${x}</option>`).join('')}</select></label>
+            <label>Time format<select class="form-select" name="timeFormat">${profileTimeFormats.map(x => `<option>${x}</option>`).join('')}</select></label>
+          </div>
           <label>Booking link<input class="form-input" name="slug" required value="${escapeHtml(state.user.slug)}"></label>
-          <label>Timezone<select class="form-select" name="timezone">${timezones.map(t => `<option>${t}</option>`).join('')}</select></label>
-        </form>
-        <div class="av-side">
+          <div class="form-2 timezone-row">
+            <label>Time zone<select class="form-select" name="timezone">${timezones.map(t => `<option>${t}</option>`).join('')}</select></label>
+            <div class="current-time-card"><span>Current time</span><strong data-current-profile-time>${currentTimeForZone(state.user.timezone || state.availability.timezone)}</strong></div>
+          </div>
+          <div class="profile-form-actions">
+            <button type="button" class="ghost-btn head-btn" data-nav="home">Cancel</button>
+            <button type="button" class="ghost-btn head-btn danger" data-delete-account>Delete account</button>
+          </div>
+        </section>
+        <aside class="av-side profile-side">
           <div class="card bookingpage">
             <div class="card-head"><h3>Public page</h3></div>
             <p class="muted-p">Guests use this link to book your available event types.</p>
-            <div class="link-box"><span class="link-url">${location.origin}/${state.user.slug}</span><button class="copy-btn" data-action="copy-link">${I.copy}</button></div>
-            <button class="lime-btn head-btn" data-open-public>${I.ext} Open public page</button>
+            <div class="link-box"><span class="link-url">${location.origin}/${state.user.slug}</span><button type="button" class="copy-btn" data-action="copy-link">${I.copy}</button></div>
+            <button type="button" class="lime-btn head-btn" data-open-public>${I.ext} Open public page</button>
           </div>
           <div class="card mini-card">
-            <div class="card-head"><h3>Google</h3></div>
+            <div class="card-head"><h3>Connected identity</h3></div>
             <div class="integ-row">
-              <div class="integ-pill"><span class="integ-logo" style="background:#34a853">G</span><div><div class="integ-name">Google account</div><div class="integ-status"><span class="dot"></span> ${state.user.googleLoggedIn ? 'Connected' : 'Not connected'}</div></div></div>
+              <div class="integ-pill">${integrationLogo('google', 'compact')}<div><div class="integ-name">Google account</div><div class="integ-status"><span class="dot"></span> ${state.user.googleLoggedIn ? 'Connected' : 'Not connected'}</div></div></div>
               <div class="integ-pill">${integrationLogo('google-calendar', 'compact')}<div><div class="integ-name">Google Calendar</div><div class="integ-status"><span class="dot"></span> ${state.user.googleCalendarConnected ? 'Connected' : 'Not connected'}</div></div></div>
             </div>
           </div>
-        </div>
-      </div>
+        </aside>
+      </form>
     </div>`);
-  $('[name="timezone"]').value = state.user.timezone || state.availability.timezone;
+  const form = $('#profileForm');
+  form.language.value = prefs.language || 'English';
+  form.country.value = state.user.country || 'Portugal';
+  form.dateFormat.value = prefs.dateFormat || 'Month day, year';
+  form.timeFormat.value = prefs.timeFormat || '24h';
+  form.timezone.value = state.user.timezone || state.availability.timezone;
 }
 
 function settings() {
@@ -1490,7 +1554,7 @@ function settings() {
         </section>
         <section id="settings-security" class="card settings-card form-stack">
           <div class="card-head"><h3>${t('Account security')}</h3><span class="muted-tag">${t('Access')}</span></div>
-          <div class="account-row">${avatar(state.user.name, 42)}<div><strong>${escapeHtml(state.user.name)}</strong><small>${escapeHtml(state.user.email || 'No email connected')}</small></div></div>
+          <div class="account-row">${userAvatar(42)}<div><strong>${escapeHtml(state.user.name)}</strong><small>${escapeHtml(state.user.email || 'No email connected')}</small></div></div>
           <div id="authMethods" class="auth-methods"><p class="muted-p">Loading connected sign-in methods...</p></div>
           <div class="security-actions">
             <button type="button" class="ghost-btn head-btn" data-add-passkey>Add a passkey</button>
@@ -2169,7 +2233,7 @@ async function guestManage(selectedDate = '') {
       <div class="booking-shell manage-shell">
         <section class="identity">
           ${logo()}
-          <div class="profile-row"><div class="profile-pic">${avatar(state.user.name, 62)}</div><div><div class="profile-name">${state.user.name}</div><div class="profile-title">${state.user.title}</div></div></div>
+          <div class="profile-row"><div class="profile-pic">${userAvatar(62)}</div><div><div class="profile-name">${escapeHtml(state.user.name)}</div><div class="profile-title">${escapeHtml(state.user.title || '')}</div></div></div>
           <h1 class="event-title">Manage booking</h1>
           <p class="event-desc">${eventType?.name || 'Meeting'} with ${state.user.name}</p>
           <div class="event-meta"><span>${I.clock} ${eventType?.duration || 30} min</span><span>${fmtDate(booking.date)} at ${fmtTime(booking.time)}</span><span>${booking.status}</span></div>
@@ -2263,12 +2327,13 @@ async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
             <svg class="logo-mark" viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="11" stroke="var(--lime)" stroke-width="2.4" opacity="0.55"></circle><circle cx="16" cy="16" r="4.5" fill="var(--lime)"></circle><circle cx="27" cy="11" r="2.6" fill="var(--lime)"></circle></svg>
             <div class="logo-word">Orbit</div>
           </div>
-          <div class="profile-row"><div class="profile-pic">${avatar(state.user.name, 62)}</div><div><div class="profile-name">${state.user.name}</div><div class="profile-title">${state.user.title}</div></div></div>
+          <div class="profile-row"><div class="profile-pic">${userAvatar(62)}</div><div><div class="profile-name">${escapeHtml(state.user.name)}</div><div class="profile-title">${escapeHtml(state.user.title || '')}</div></div></div>
           <label class="field-label">Event type</label>
           <select id="guestEvent" class="form-select">${state.eventTypes.filter(e => e.active).map(e => `<option value="${e.id}">${e.name} · ${money(e.price)}</option>`).join('')}</select>
           <h1 class="event-title">${ev.name}</h1>
           <div class="event-meta"><span>${I.clock} ${ev.duration} min</span><span class="price">${money(ev.price)}</span><span>${I.video} ${ev.location}</span></div>
           <p class="event-desc">${ev.description}</p>
+          ${state.user.welcomeMessage ? `<p class="event-desc">${escapeHtml(state.user.welcomeMessage)}</p>` : ''}
           ${branding.publicIntro ? `<p class="event-desc">${escapeHtml(branding.publicIntro)}</p>` : ''}
           <div class="included">
             <h4>Included</h4>
@@ -3065,6 +3130,31 @@ async function switchWorkspace(event) {
   }
 }
 
+function handleProfilePhoto(input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  if (!['image/png', 'image/jpeg', 'image/gif'].includes(file.type)) {
+    toast('Use a JPG, PNG, or GIF profile picture');
+    input.value = '';
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toast('Profile picture must be 5MB or smaller');
+    input.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const value = String(reader.result || '');
+    const hidden = $('#profileForm input[name="picture"]');
+    const preview = $('[data-profile-photo-preview]');
+    if (hidden) hidden.value = value;
+    if (preview) preview.innerHTML = avatar($('#profileForm input[name="name"]')?.value || state.user.name, 88, value);
+  };
+  reader.onerror = () => toast('Could not read that image');
+  reader.readAsDataURL(file);
+}
+
 function bind() {
   document.querySelectorAll('[data-stop-propagation]').forEach(element => {
     element.onclick = event => event.stopPropagation();
@@ -3081,7 +3171,7 @@ function bind() {
   document.querySelectorAll('[data-settings-jump]').forEach(button => {
     button.onclick = () => document.getElementById(button.dataset.settingsJump)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
-  document.querySelectorAll('select[name="language"]').forEach(select => {
+  document.querySelectorAll('#settingsForm select[name="language"]').forEach(select => {
     select.onchange = () => {
       state.settings ||= {};
       state.settings.preferences ||= {};
@@ -3089,6 +3179,18 @@ function bind() {
       applyBranding();
       toast(`${select.value} selected`);
       render();
+    };
+  });
+  document.querySelectorAll('[data-upload-profile-photo]').forEach(button => {
+    button.onclick = () => $('[data-profile-photo-input]')?.click();
+  });
+  document.querySelectorAll('[data-profile-photo-input]').forEach(input => {
+    input.onchange = () => handleProfilePhoto(input);
+  });
+  document.querySelectorAll('#profileForm select[name="timezone"]').forEach(select => {
+    select.onchange = () => {
+      const target = $('[data-current-profile-time]');
+      if (target) target.textContent = currentTimeForZone(select.value);
     };
   });
   $('[data-mobile-more]')?.addEventListener('click', () => {

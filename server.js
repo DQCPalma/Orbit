@@ -64,11 +64,17 @@ const webauthnOrigin = process.env.WEBAUTHN_ORIGIN || appUrl;
 const microsoftAuthEnabled = process.env.MICROSOFT_AUTH_ENABLED === 'true';
 const appleAuthEnabled = process.env.APPLE_AUTH_ENABLED === 'true';
 const enterpriseSsoEnabled = process.env.ENTERPRISE_SSO_ENABLED === 'true';
+const profileLanguages = new Set([
+  'English', 'Portuguese', 'Spanish', 'French', 'German', 'Italian', 'Dutch', 'Polish', 'Swedish', 'Norwegian', 'Danish', 'Finnish',
+  'Irish', 'Czech', 'Slovak', 'Hungarian', 'Romanian', 'Bulgarian', 'Greek', 'Turkish', 'Arabic', 'Hebrew', 'Hindi', 'Bengali',
+  'Chinese', 'Japanese', 'Korean', 'Vietnamese', 'Thai', 'Indonesian', 'Malay', 'Filipino', 'Russian', 'Ukrainian', 'Portuguese (Brazil)'
+]);
 
 const defaultSettings = {
   preferences: {
     language: 'English',
     dateFormat: 'Month day, year',
+    timeFormat: '24h',
     startOfWeek: 'Monday',
     defaultMeetingMethod: 'Google Meet',
     theme: 'Dark lime',
@@ -105,6 +111,8 @@ const seed = {
     title: 'Product Consultant',
     slug: 'daniel',
     timezone: 'Europe/Lisbon',
+    country: 'Portugal',
+    welcomeMessage: 'Welcome to my scheduling page. Please follow the instructions to add an event to my calendar.',
     googleLoggedIn: false,
     googleCalendarConnected: false
   },
@@ -1204,6 +1212,34 @@ async function validateUserSlug(slug, userId) {
   return clean;
 }
 
+function cleanProfilePicture(value) {
+  const picture = String(value || '').trim();
+  if (!picture) return '';
+  if (!/^data:image\/(png|jpe?g|gif);base64,[a-z0-9+/=\r\n]+$/i.test(picture) && !/^https?:\/\/.+/i.test(picture)) {
+    const error = new Error('Profile picture must be a JPG, PNG, GIF, or hosted image URL.');
+    error.statusCode = 400;
+    throw error;
+  }
+  if (picture.length > 7_000_000) {
+    const error = new Error('Profile picture must be 5MB or smaller.');
+    error.statusCode = 400;
+    throw error;
+  }
+  return picture;
+}
+
+function applyProfilePreferences(db, input) {
+  const prefs = db.settings?.preferences || {};
+  const nextPreferences = { ...prefs };
+  if (input.language && profileLanguages.has(String(input.language))) nextPreferences.language = String(input.language);
+  if (input.dateFormat) nextPreferences.dateFormat = String(input.dateFormat);
+  if (input.timeFormat) nextPreferences.timeFormat = String(input.timeFormat);
+  db.settings = normalizeSettings({
+    ...(db.settings || {}),
+    preferences: nextPreferences
+  });
+}
+
 async function updateSupabaseProfile(db, input) {
   const slug = await validateUserSlug(input.slug || db.user.slug, db.user.id);
   const name = String(input.name || '').trim();
@@ -1213,6 +1249,7 @@ async function updateSupabaseProfile(db, input) {
     throw error;
   }
   const timezone = String(input.timezone || db.user.timezone || seed.availability.timezone).trim();
+  const picture = input.picture !== undefined ? cleanProfilePicture(input.picture) : db.user.picture;
   const [user] = await supabaseRequest('orbit_users', {
     method: 'PATCH',
     query: `?id=eq.${db.user.id}&select=*`,
@@ -1221,6 +1258,9 @@ async function updateSupabaseProfile(db, input) {
       title: String(input.title || '').trim(),
       slug,
       timezone,
+      country: String(input.country || '').trim() || null,
+      welcome_message: String(input.welcomeMessage || '').trim() || null,
+      picture_url: picture || null,
       updated_at: new Date().toISOString()
     }
   });
@@ -1229,9 +1269,15 @@ async function updateSupabaseProfile(db, input) {
     name: user.name,
     title: user.title,
     slug: user.slug,
-    timezone: user.timezone
+    timezone: user.timezone,
+    country: user.country,
+    welcomeMessage: user.welcome_message,
+    picture: user.picture_url
   };
   db.availability.timezone = timezone;
+  applyProfilePreferences(db, input);
+  await writeWorkspaceSettings(db.user.id, db.settings, db.settings.dateOverrides || []);
+  await writeLegacySettingsMirror(db.user.id, db.settings);
   return writeDb(db);
 }
 
@@ -1498,6 +1544,8 @@ async function readSupabaseDb({ userId, slug } = {}) {
       title: userRow.title,
       slug: userRow.slug,
       timezone: userRow.timezone,
+      country: userRow.country || '',
+      welcomeMessage: userRow.welcome_message || '',
       picture: userRow.picture_url,
       googleLoggedIn: userRow.google_logged_in,
       googleCalendarConnected: userRow.google_calendar_connected,
@@ -1605,6 +1653,8 @@ async function writeSupabaseDb(db) {
       title: db.user.title,
       slug: db.user.slug,
       timezone: db.user.timezone,
+      country: db.user.country || null,
+      welcome_message: db.user.welcomeMessage || null,
       picture_url: db.user.picture,
       google_logged_in: db.user.googleLoggedIn,
       google_calendar_connected: db.user.googleCalendarConnected,
@@ -2648,6 +2698,8 @@ function publicBookingState(db) {
       title: state.user.title,
       slug: state.user.slug,
       timezone: state.user.timezone,
+      country: state.user.country,
+      welcomeMessage: state.user.welcomeMessage,
       picture: state.user.picture,
       googleCalendarConnected: state.user.googleCalendarConnected
     },
@@ -3642,7 +3694,11 @@ async function api(req, res, url) {
       db.user.title = String(input.title || '').trim();
       db.user.slug = slugify(input.slug || db.user.slug, db.user.slug);
       db.user.timezone = String(input.timezone || db.user.timezone || seed.availability.timezone).trim();
+      db.user.country = String(input.country || '').trim();
+      db.user.welcomeMessage = String(input.welcomeMessage || '').trim();
+      if (input.picture !== undefined) db.user.picture = cleanProfilePicture(input.picture);
       db.availability.timezone = db.user.timezone;
+      applyProfilePreferences(db, input);
       const nextDb = await writeDb(db);
       setSession(res, nextDb.user.id);
       await writeAuditLog(nextDb.user.id, 'profile.updated', 'workspace', nextDb.user.id);
