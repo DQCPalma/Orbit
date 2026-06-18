@@ -424,11 +424,11 @@ body.is-offline::before {
 .integration-logos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
 .integration-logos > div { min-height: 88px; padding: 18px; display: flex; align-items: center; gap: 14px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .integration-logos > div:last-child { grid-column: 1 / -1; }
-.integration-brand { width: 42px; height: 42px; border: 1px solid #282b2f; border-radius: 8px; display: grid; place-items: center; background: #fff; flex: none; overflow: hidden; }
-.integration-brand img { display: block; width: 68%; height: 68%; object-fit: contain; }
+.integration-brand { width: 42px; height: 42px; border: 1px solid var(--border); border-radius: 8px; display: grid; place-items: center; background: color-mix(in srgb, var(--surface-2) 86%, white 14%); flex: none; overflow: hidden; box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+.integration-brand img { display: block; width: 72%; height: 72%; object-fit: contain; }
 .integration-brand.compact { width: 36px; height: 36px; border-radius: 9px; }
 .integration-brand.large { width: 48px; height: 48px; border-radius: 10px; }
-.integration-brand.marketing { width: 42px; height: 42px; }
+.integration-brand.marketing-logo { width: 42px; height: 42px; }
 .integration-logos strong { font-size: 14px; }
 
 .use-cases { padding-bottom: 112px; background: var(--surface); border-block: 1px solid var(--border); }

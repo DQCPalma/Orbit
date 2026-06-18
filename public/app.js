@@ -1071,7 +1071,7 @@ function landingPage() {
 
       <section class="integrations-band">
         <div><p class="eyebrow">Fits your workflow</p><h2>Connect the tools meetings already depend on.</h2></div>
-        <div class="integration-logos">${integrations.map(([id, name]) => `<div>${integrationLogo(id, 'marketing')}<strong>${name}</strong></div>`).join('')}</div>
+        <div class="integration-logos">${integrations.map(([id, name]) => `<div>${integrationLogo(id, 'marketing-logo')}<strong>${name}</strong></div>`).join('')}</div>
       </section>
 
       <section class="use-cases">
