@@ -131,6 +131,10 @@ try {
 
   await page.click('[data-nav="settings"]');
   await assertVisible('text=Settings');
+  await assertVisible('.settings-shell');
+  await page.click('[data-account-menu]');
+  await assertVisible('text=Log out');
+  await page.click('[data-close-modal]');
   const readinessResponse = await page.request.get(`${base}/api/readiness`);
   assert.equal(readinessResponse.status(), 200);
   const readiness = await readinessResponse.json();
@@ -312,6 +316,7 @@ try {
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
   await assertVisible('text=Turn availability into meetings that move work forward.');
   await assertVisible('text=Sign up free');
+  await assertVisible('video.landing-hero-video');
   await page.goto(`${base}/signup`, { waitUntil: 'networkidle' });
   await assertVisible('text=Create your free account');
   await assertVisible('[data-action="google-login"]');

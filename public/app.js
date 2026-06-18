@@ -240,13 +240,14 @@ function sidebar() {
         <button class="ghost-btn side-link-btn" data-nav="guest">View booking page</button>
       </div>
       <button class="ghost-btn install-app-btn" data-install-app hidden>${I.plus}<span>Install Orbit</span></button>
-      <div class="side-foot">
+      <button class="side-foot" data-account-menu type="button" aria-label="Open account menu">
         ${avatar(state.user.name, 36)}
-        <div class="side-foot-txt" ${allowedPages().includes('profile') ? 'data-nav="profile"' : ''}>
+        <div class="side-foot-txt">
           <div class="side-name">${state.user.name}</div>
           <div class="side-sub">${workspaceRole()} access</div>
         </div>
-      </div>
+        <span class="side-foot-chev">${I.chevR}</span>
+      </button>
     </nav>`;
 }
 
@@ -256,7 +257,7 @@ function mobileHeader() {
       ${logo()}
       <div class="mobile-header-actions">
         <button class="icon-btn" data-install-app hidden title="Install Orbit">${I.plus}</button>
-        <button class="mobile-avatar" data-nav="${allowedPages().includes('profile') ? 'profile' : 'home'}" aria-label="Open account">${avatar(state.user.name, 36)}</button>
+        <button class="mobile-avatar" data-account-menu aria-label="Open account">${avatar(state.user.name, 36)}</button>
       </div>
     </header>`;
 }
@@ -297,6 +298,26 @@ function mobileMoreModal() {
         <div class="mobile-more-grid">
           ${items.map(item => `<button data-nav="${item[0]}" class="mobile-more-item"><span>${item[2]}</span><strong>${item[1]}</strong></button>`).join('')}
           <button data-install-app class="mobile-more-item" hidden><span>${I.plus}</span><strong>Install Orbit</strong></button>
+        </div>
+      </section>
+    </div>`;
+}
+
+function accountMenuModal() {
+  modal = `
+    <div class="modal-backdrop account-menu-backdrop" data-close-modal>
+      <section class="modal account-menu" role="dialog" aria-modal="true" aria-label="Account menu" data-stop-propagation>
+        <div class="account-menu-head">
+          ${avatar(state.user.name, 46)}
+          <div>
+            <h2>${escapeHtml(state.user.name)}</h2>
+            <p>${escapeHtml(state.user.email || `${workspaceRole()} access`)}</p>
+          </div>
+        </div>
+        <div class="account-menu-actions">
+          ${allowedPages().includes('profile') ? `<button class="account-menu-row" data-nav="profile">${I.edit}<span><strong>Profile</strong><small>Public page identity and booking link</small></span></button>` : ''}
+          ${allowedPages().includes('settings') ? `<button class="account-menu-row" data-nav="settings">${I.settings}<span><strong>Settings</strong><small>Preferences, branding, security and data</small></span></button>` : ''}
+          <button class="account-menu-row danger" data-logout>${I.x}<span><strong>Log out</strong><small>Sign out on this device</small></span></button>
         </div>
       </section>
     </div>`;
@@ -1071,8 +1092,20 @@ function settings() {
   shell(`
     <div class="page">
       ${pageHead('Settings', 'Control workspace preferences, guest policies, reminders, branding, and payment behavior.', `<button class="lime-btn head-btn" data-save-settings>${I.check} Save settings</button>`)}
-      <form id="settingsForm" class="settings-grid">
-        <section class="card settings-card form-stack">
+      <form id="settingsForm" class="settings-shell">
+        <aside class="settings-nav card">
+          <span>Workspace</span>
+          <button type="button" data-settings-jump="settings-general">Preferences</button>
+          <button type="button" data-settings-jump="settings-booking">Booking policy</button>
+          <button type="button" data-settings-jump="settings-notifications">Notifications</button>
+          <button type="button" data-settings-jump="settings-branding">Branding</button>
+          <button type="button" data-settings-jump="settings-payments">Payments</button>
+          <button type="button" data-settings-jump="settings-security">Security</button>
+          <button type="button" data-settings-jump="settings-data">Data</button>
+          <button type="button" data-settings-jump="settings-readiness">Readiness</button>
+        </aside>
+        <div class="settings-panels">
+        <section id="settings-general" class="card settings-card form-stack">
           <div class="card-head"><h3>Workspace preferences</h3><span class="muted-tag">General</span></div>
           <div class="form-2">
             <label>Language<select class="form-select" name="language">${['English','Portuguese','Spanish','French','German'].map(x => `<option>${x}</option>`).join('')}</select></label>
@@ -1083,7 +1116,7 @@ function settings() {
             <label>Default meeting method<select class="form-select" name="defaultMeetingMethod">${['Google Meet','Zoom','Microsoft Teams','Phone call','In person'].map(x => `<option>${x}</option>`).join('')}</select></label>
           </div>
         </section>
-        <section class="card settings-card form-stack">
+        <section id="settings-booking" class="card settings-card form-stack">
           <div class="card-head"><h3>Booking policy</h3><span class="muted-tag">Guests</span></div>
           <div class="form-3">
             <label>Booking window days<input class="form-input" name="bookingWindowDays" type="number" min="7" max="180" value="${prefs.bookingWindowDays || 28}"></label>
@@ -1095,13 +1128,13 @@ function settings() {
           ${settingCheck('requireApproval', 'Require host approval', 'Mark new paid or sensitive bookings for review later.', prefs.requireApproval)}
           ${settingCheck('collectPhoneNumber', 'Collect phone number', 'Adds an optional phone field to guest booking forms.', prefs.collectPhoneNumber)}
         </section>
-        <section class="card settings-card form-stack">
+        <section id="settings-notifications" class="card settings-card form-stack">
           <div class="card-head"><h3>Notifications</h3><span class="muted-tag">Email</span></div>
           ${settingCheck('emailConfirmations', 'Send confirmation emails', 'Email guests and hosts when a booking is created.', prefs.emailConfirmations)}
           ${settingCheck('emailReminders', 'Send reminder emails', 'Prepare reminder timing for future automation.', prefs.emailReminders)}
           <label>Reminder hours before<input class="form-input" name="reminderHoursBefore" type="number" min="1" value="${prefs.reminderHoursBefore || 24}"></label>
         </section>
-        <section class="card settings-card form-stack">
+        <section id="settings-branding" class="card settings-card form-stack">
           <div class="card-head"><h3>Public page branding</h3><span class="muted-tag">Design</span></div>
           <div class="form-2">
             <label>Accent color<input class="form-input" name="accentColor" type="color" value="${escapeHtml(branding.accentColor || '#c5f53c')}"></label>
@@ -1118,7 +1151,7 @@ function settings() {
           </div>
           ${settingCheck('showPricesOnPublicPage', 'Show prices on public page', 'Display free or paid appointment pricing to guests.', prefs.showPricesOnPublicPage)}
         </section>
-        <section class="card settings-card form-stack">
+        <section id="settings-payments" class="card settings-card form-stack">
           <div class="card-head"><h3>Payments</h3><span class="muted-tag">Stripe-ready</span></div>
           <div class="form-2">
             <label>Provider<select class="form-select" name="paymentProvider"><option>stripe</option><option>mock</option></select></label>
@@ -1127,7 +1160,7 @@ function settings() {
           <label>Checkout mode<select class="form-select" name="paymentMode"><option value="auto">Use Stripe when configured</option><option value="mock">Mock payments only</option></select></label>
           <p class="muted-p">Stripe checkout is ${billing.checkoutReady ? 'ready on this environment' : 'waiting for STRIPE_SECRET_KEY in Vercel'}. Mock mode keeps paid booking tests moving before launch.</p>
         </section>
-        <section class="card settings-card form-stack">
+        <section id="settings-security" class="card settings-card form-stack">
           <div class="card-head"><h3>Account security</h3><span class="muted-tag">Access</span></div>
           <div class="account-row">${avatar(state.user.name, 42)}<div><strong>${escapeHtml(state.user.name)}</strong><small>${escapeHtml(state.user.email || 'No email connected')}</small></div></div>
           <div id="authMethods" class="auth-methods"><p class="muted-p">Loading connected sign-in methods...</p></div>
@@ -1138,7 +1171,7 @@ function settings() {
           </div>
           <button type="button" class="ghost-btn head-btn danger" data-logout>Sign out on this device</button>
         </section>
-        <section class="card settings-card form-stack account-data-card">
+        <section id="settings-data" class="card settings-card form-stack account-data-card">
           <div class="card-head"><h3>Your Orbit data</h3><span class="muted-tag">Privacy</span></div>
           <p class="muted-p">Download a portable copy of your workspace data or permanently close this account.</p>
           <div class="data-control-row">
@@ -1150,7 +1183,7 @@ function settings() {
             <button type="button" class="ghost-btn head-btn danger" data-delete-account>Delete account</button>
           </div>
         </section>
-        <section class="card settings-card form-stack account-data-card">
+        <section id="settings-readiness" class="card settings-card form-stack account-data-card">
           <div class="card-head"><h3>Launch readiness</h3><span class="muted-tag">Production</span></div>
           <p class="muted-p">Orbit checks the live environment without exposing credentials.</p>
           <div id="readinessChecks" class="readiness-grid"><p class="muted-p">Checking production services...</p></div>
@@ -1159,6 +1192,7 @@ function settings() {
             <button type="button" class="ghost-btn head-btn" data-test-email>Send test email</button>
           </div>
         </section>
+        </div>
       </form>
     </div>`);
   const form = $('#settingsForm');
@@ -1213,7 +1247,9 @@ function landingPage() {
   return `
     <main>
       <section class="landing-hero">
-        <div class="landing-hero-bg" role="img" aria-label="Orbit scheduling dashboard"></div>
+        <video class="landing-hero-video" aria-label="Orbit scheduling product video" autoplay muted loop playsinline poster="/orbit-dashboard.png">
+          <source src="/orbit-launch.mp4" type="video/mp4">
+        </video>
         <div class="landing-hero-shade"></div>
         <div class="landing-hero-content">
           <p class="eyebrow">Scheduling that runs itself</p>
@@ -2469,6 +2505,15 @@ function bind() {
   });
   document.querySelectorAll('[data-install-app]').forEach(button => {
     button.onclick = installOrbit;
+  });
+  document.querySelectorAll('[data-account-menu]').forEach(button => {
+    button.onclick = () => {
+      accountMenuModal();
+      render();
+    };
+  });
+  document.querySelectorAll('[data-settings-jump]').forEach(button => {
+    button.onclick = () => document.getElementById(button.dataset.settingsJump)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   $('[data-mobile-more]')?.addEventListener('click', () => {
     mobileMoreModal();
