@@ -332,20 +332,51 @@ body.is-offline::before {
 .launch-check small { margin-top: 3px; color: var(--muted); font-size: 12px; }
 .launch-check.done { opacity: .76; }
 
-.settings-shell { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 20px; align-items: start; }
-.settings-nav { position: sticky; top: 24px; padding: 14px; display: grid; gap: 4px; }
+.settings-shell { display: grid; grid-template-columns: 210px minmax(0, 860px); gap: 18px; align-items: start; }
+.settings-nav { position: sticky; top: 24px; padding: 12px; display: grid; gap: 3px; }
 .settings-nav span { padding: 8px 10px 10px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .07em; font-weight: 800; }
-.settings-nav button { padding: 10px 11px; border: 0; border-radius: 10px; background: transparent; color: var(--text-2); text-align: left; font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; }
+.settings-nav button { padding: 9px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text-2); text-align: left; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
 .settings-nav button:hover { color: var(--text); background: var(--surface-2); }
-.settings-panels { display: grid; gap: 14px; }
-.settings-card { padding: 18px; border-radius: 14px; }
-.settings-card .card-head { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.settings-panels { display: grid; gap: 12px; min-width: 0; }
+.settings-card { padding: 15px; border-radius: 12px; }
+.settings-card.form-stack { gap: 12px; }
+.settings-card .card-head { margin-bottom: 8px; padding-bottom: 9px; border-bottom: 1px solid var(--border); }
 .settings-card .card-head h3 { font-size: 15px; }
 .form-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.setting-check { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--inset); color: var(--text); }
-.setting-check input { margin-top: 3px; accent-color: var(--lime); }
+.form-stack .setting-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  min-height: 58px;
+  padding: 11px 13px 11px 15px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--inset);
+  color: var(--text);
+  cursor: pointer;
+}
+.form-stack .setting-check:hover { border-color: var(--border-2); background: var(--surface-2); }
+.setting-check input[type="checkbox"] {
+  order: 2;
+  appearance: none;
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--surface);
+  display: grid;
+  place-items: center;
+  color: var(--on-lime);
+  flex: none;
+}
+.setting-check input[type="checkbox"]::after { content: ""; font-size: 20px; font-weight: 900; line-height: 1; }
+.setting-check input[type="checkbox"]:checked { background: var(--lime); border-color: var(--lime); }
+.setting-check input[type="checkbox"]:checked::after { content: "✓"; }
+.setting-check span { order: 1; min-width: 0; }
 .setting-check strong { display: block; font-size: 13.5px; }
-.setting-check small { display: block; margin-top: 3px; color: var(--muted); line-height: 1.4; }
+.setting-check small { display: block; margin-top: 3px; color: var(--muted); line-height: 1.35; font-size: 12px; }
 .brand-preview { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: linear-gradient(135deg, var(--lime-soft), var(--inset)); }
 .brand-preview-dot { width: 26px; height: 26px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 0 5px var(--lime-soft); }
 .brand-preview strong { display: block; font-size: 13.5px; }
@@ -902,8 +933,8 @@ body.is-offline::before {
 }
 .modal h2 { margin: 0 0 18px; }
 .form-stack { display: grid; gap: 15px; }
-.form-stack label { display: grid; gap: 7px; color: var(--text-2); font-size: 13px; font-weight: 600; }
-.form-stack input,
+.form-stack label:not(.setting-check) { display: grid; gap: 7px; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.form-stack input:not([type="checkbox"]),
 .form-stack textarea,
 .form-stack select,
 .inline-input {
