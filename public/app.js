@@ -2,8 +2,8 @@ const $ = (q, el = document) => el.querySelector(q);
 const app = $('#app');
 let state;
 const pathSlug = location.pathname.split('/').filter(Boolean)[0] || '';
-const marketingRoutes = new Set(['', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy', 'login', 'signup', 'forgot-password', 'reset-password', 'auth']);
-const isMarketingPage = marketingRoutes.has(pathSlug) && !location.hash;
+const marketingRoutes = new Set(['', 'pricing', 'features', 'solutions', 'resources', 'integrations', 'contact', 'terms', 'privacy', 'login', 'signup', 'forgot-password', 'reset-password', 'auth']);
+const isMarketingPage = marketingRoutes.has(pathSlug) && (pathSlug || !location.hash);
 const publicSlug = marketingRoutes.has(pathSlug) ? '' : pathSlug;
 const isPublicBookingPage = Boolean(publicSlug);
 let page = isMarketingPage ? (pathSlug || 'landing') : isPublicBookingPage ? 'guest' : (location.hash.replace('#', '') || 'home');
@@ -93,7 +93,95 @@ const integrationAssets = {
   'google-meet': ['/integrations/googlemeet.svg', 'Google Meet'],
   zoom: ['/integrations/zoom.svg', 'Zoom'],
   teams: ['/integrations/microsoftteams.svg', 'Microsoft Teams'],
-  stripe: ['/integrations/stripe.svg', 'Stripe']
+  stripe: ['/integrations/stripe.svg', 'Stripe'],
+  salesforce: ['/integrations/salesforce.svg', 'Salesforce'],
+  slack: ['/integrations/slack.svg', 'Slack'],
+  gmail: ['/integrations/gmail.svg', 'Gmail'],
+  outlook: ['/integrations/outlook.svg', 'Outlook'],
+  chrome: ['/integrations/chrome.svg', 'Chrome'],
+  edge: ['/integrations/edge.svg', 'Microsoft Edge'],
+  firefox: ['/integrations/firefox.svg', 'Firefox'],
+  safari: ['/integrations/safari.svg', 'Safari'],
+  webex: ['/integrations/webex.svg', 'Webex'],
+  hubspot: ['/integrations/hubspot.svg', 'HubSpot'],
+  zapier: ['/integrations/zapier.svg', 'Zapier'],
+  greenhouse: ['/integrations/greenhouse.svg', 'Greenhouse'],
+  linkedin: ['/integrations/linkedin.svg', 'LinkedIn'],
+  notion: ['/integrations/notion.svg', 'Notion'],
+  intercom: ['/integrations/intercom.svg', 'Intercom'],
+  activecampaign: ['/integrations/activecampaign.svg', 'ActiveCampaign'],
+  paypal: ['/integrations/paypal.svg', 'PayPal'],
+  microsoft: ['/integrations/microsoft.svg', 'Microsoft'],
+  google: ['/integrations/google.svg', 'Google'],
+  apple: ['/integrations/apple.svg', 'Apple'],
+  android: ['/integrations/android.svg', 'Google Play'],
+  api: ['/integrations/api.svg', 'API'],
+  analytics: ['/integrations/analytics.svg', 'Analytics'],
+  claude: ['/integrations/claude.svg', 'Claude']
+};
+
+const languageOptions = [
+  'English','Portuguese','Spanish','French','German','Italian','Dutch','Polish','Swedish','Norwegian','Danish','Finnish',
+  'Irish','Czech','Slovak','Hungarian','Romanian','Bulgarian','Greek','Turkish','Arabic','Hebrew','Hindi','Bengali',
+  'Chinese','Japanese','Korean','Vietnamese','Thai','Indonesian','Malay','Filipino','Russian','Ukrainian','Portuguese (Brazil)'
+];
+
+const i18n = {
+  Portuguese: {
+    Dashboard: 'Painel', 'Event Types': 'Tipos de evento', Bookings: 'Reservas', Contacts: 'Contactos', Availability: 'Disponibilidade', Team: 'Equipa', Integrations: 'Integrações', Extensions: 'Extensões', 'Guest Page': 'Página pública', Profile: 'Perfil', Settings: 'Definições',
+    'Save settings': 'Guardar definições', 'Workspace preferences': 'Preferências do workspace', Preferences: 'Preferências', 'Booking policy': 'Política de reservas', Notifications: 'Notificações', Branding: 'Marca', Payments: 'Pagamentos', Security: 'Segurança', Data: 'Dados', Readiness: 'Preparação',
+    Language: 'Idioma', 'Date format': 'Formato de data', 'Start of week': 'Início da semana', 'Default meeting method': 'Método de reunião padrão', 'Booking window days': 'Janela de reserva em dias', 'Max bookings/day': 'Máximo de reservas/dia', 'Cancel notice hours': 'Aviso para cancelar em horas',
+    'Allow guests to reschedule': 'Permitir reagendamento', 'Allow guests to cancel': 'Permitir cancelamento', 'Require host approval': 'Exigir aprovação', 'Collect phone number': 'Recolher telefone', 'Send confirmation emails': 'Enviar confirmações por email', 'Send reminder emails': 'Enviar lembretes por email',
+    'Public page branding': 'Marca da página pública', 'Accent color': 'Cor principal', Theme: 'Tema', Currency: 'Moeda', Provider: 'Fornecedor', General: 'Geral', Guests: 'Convidados', Email: 'Email', Design: 'Design', 'Stripe-ready': 'Preparado para Stripe'
+  },
+  Spanish: { Dashboard: 'Panel', 'Event Types': 'Tipos de evento', Bookings: 'Reservas', Contacts: 'Contactos', Availability: 'Disponibilidad', Team: 'Equipo', Integrations: 'Integraciones', Extensions: 'Extensiones', 'Guest Page': 'Página pública', Profile: 'Perfil', Settings: 'Configuración', 'Save settings': 'Guardar configuración', Language: 'Idioma', 'Workspace preferences': 'Preferencias del espacio', 'Booking policy': 'Política de reservas', Notifications: 'Notificaciones', Branding: 'Marca', Payments: 'Pagos', Security: 'Seguridad', Data: 'Datos', Readiness: 'Preparación' },
+  French: { Dashboard: 'Tableau de bord', 'Event Types': "Types d'événements", Bookings: 'Réservations', Contacts: 'Contacts', Availability: 'Disponibilités', Team: 'Équipe', Integrations: 'Intégrations', Extensions: 'Extensions', 'Guest Page': 'Page publique', Profile: 'Profil', Settings: 'Paramètres', 'Save settings': 'Enregistrer', Language: 'Langue', 'Workspace preferences': 'Préférences', 'Booking policy': 'Règles de réservation', Notifications: 'Notifications', Branding: 'Marque', Payments: 'Paiements', Security: 'Sécurité', Data: 'Données', Readiness: 'Préparation' },
+  German: { Dashboard: 'Dashboard', 'Event Types': 'Terminarten', Bookings: 'Buchungen', Contacts: 'Kontakte', Availability: 'Verfügbarkeit', Team: 'Team', Integrations: 'Integrationen', Extensions: 'Erweiterungen', 'Guest Page': 'Öffentliche Seite', Profile: 'Profil', Settings: 'Einstellungen', 'Save settings': 'Speichern', Language: 'Sprache', 'Workspace preferences': 'Arbeitsbereich', 'Booking policy': 'Buchungsregeln', Notifications: 'Benachrichtigungen', Branding: 'Branding', Payments: 'Zahlungen', Security: 'Sicherheit', Data: 'Daten', Readiness: 'Bereitschaft' },
+  Italian: { Dashboard: 'Dashboard', 'Event Types': 'Tipi di evento', Bookings: 'Prenotazioni', Contacts: 'Contatti', Availability: 'Disponibilità', Team: 'Team', Integrations: 'Integrazioni', Extensions: 'Estensioni', 'Guest Page': 'Pagina pubblica', Profile: 'Profilo', Settings: 'Impostazioni', 'Save settings': 'Salva', Language: 'Lingua' },
+  Dutch: { Dashboard: 'Dashboard', 'Event Types': 'Afspraaktypen', Bookings: 'Boekingen', Contacts: 'Contacten', Availability: 'Beschikbaarheid', Team: 'Team', Integrations: 'Integraties', Extensions: 'Extensies', 'Guest Page': 'Publieke pagina', Profile: 'Profiel', Settings: 'Instellingen', 'Save settings': 'Opslaan', Language: 'Taal' },
+  Polish: { Dashboard: 'Panel', 'Event Types': 'Typy wydarzeń', Bookings: 'Rezerwacje', Contacts: 'Kontakty', Availability: 'Dostępność', Team: 'Zespół', Integrations: 'Integracje', Extensions: 'Rozszerzenia', 'Guest Page': 'Strona publiczna', Profile: 'Profil', Settings: 'Ustawienia', 'Save settings': 'Zapisz', Language: 'Język' },
+  Arabic: { Dashboard: 'لوحة التحكم', 'Event Types': 'أنواع الاجتماعات', Bookings: 'الحجوزات', Contacts: 'جهات الاتصال', Availability: 'التوفر', Team: 'الفريق', Integrations: 'التكاملات', Extensions: 'الإضافات', 'Guest Page': 'الصفحة العامة', Profile: 'الملف الشخصي', Settings: 'الإعدادات', 'Save settings': 'حفظ الإعدادات', Language: 'اللغة' },
+  Chinese: { Dashboard: '仪表盘', 'Event Types': '活动类型', Bookings: '预约', Contacts: '联系人', Availability: '可用时间', Team: '团队', Integrations: '集成', Extensions: '浏览器扩展', 'Guest Page': '公开页面', Profile: '资料', Settings: '设置', 'Save settings': '保存设置', Language: '语言' },
+  Japanese: { Dashboard: 'ダッシュボード', 'Event Types': 'イベントタイプ', Bookings: '予約', Contacts: '連絡先', Availability: '空き時間', Team: 'チーム', Integrations: '連携', Extensions: '拡張機能', 'Guest Page': '公開ページ', Profile: 'プロフィール', Settings: '設定', 'Save settings': '設定を保存', Language: '言語' },
+  Korean: { Dashboard: '대시보드', 'Event Types': '이벤트 유형', Bookings: '예약', Contacts: '연락처', Availability: '가능 시간', Team: '팀', Integrations: '연동', Extensions: '확장 프로그램', 'Guest Page': '공개 페이지', Profile: '프로필', Settings: '설정', 'Save settings': '설정 저장', Language: '언어' }
+};
+
+Object.assign(i18n, {
+  Swedish: { Dashboard: 'Oversikt', 'Event Types': 'Eventtyper', Bookings: 'Bokningar', Contacts: 'Kontakter', Availability: 'Tillganglighet', Team: 'Team', Integrations: 'Integrationer', Extensions: 'Tillagg', 'Guest Page': 'Publik sida', Profile: 'Profil', Settings: 'Installningar', 'Save settings': 'Spara installningar', Language: 'Sprak' },
+  Norwegian: { Dashboard: 'Oversikt', 'Event Types': 'Arrangementstyper', Bookings: 'Bookinger', Contacts: 'Kontakter', Availability: 'Tilgjengelighet', Team: 'Team', Integrations: 'Integrasjoner', Extensions: 'Utvidelser', 'Guest Page': 'Offentlig side', Profile: 'Profil', Settings: 'Innstillinger', 'Save settings': 'Lagre innstillinger', Language: 'Sprak' },
+  Danish: { Dashboard: 'Oversigt', 'Event Types': 'Eventtyper', Bookings: 'Bookinger', Contacts: 'Kontakter', Availability: 'Tilgaengelighed', Team: 'Team', Integrations: 'Integrationer', Extensions: 'Udvidelser', 'Guest Page': 'Offentlig side', Profile: 'Profil', Settings: 'Indstillinger', 'Save settings': 'Gem indstillinger', Language: 'Sprog' },
+  Finnish: { Dashboard: 'Hallintapaneeli', 'Event Types': 'Tapahtumatyypit', Bookings: 'Varaukset', Contacts: 'Yhteystiedot', Availability: 'Saatavuus', Team: 'Tiimi', Integrations: 'Integraatiot', Extensions: 'Laajennukset', 'Guest Page': 'Julkinen sivu', Profile: 'Profiili', Settings: 'Asetukset', 'Save settings': 'Tallenna asetukset', Language: 'Kieli' },
+  Irish: { Dashboard: 'Painéal', 'Event Types': 'Cineálacha imeachta', Bookings: 'Áirithintí', Contacts: 'Teagmhálacha', Availability: 'Infhaighteacht', Team: 'Foireann', Integrations: 'Comhtháthuithe', Extensions: 'Síntí', 'Guest Page': 'Leathanach poiblí', Profile: 'Próifíl', Settings: 'Socruithe', 'Save settings': 'Sábháil socruithe', Language: 'Teanga' },
+  Czech: { Dashboard: 'Prehled', 'Event Types': 'Typy udalosti', Bookings: 'Rezervace', Contacts: 'Kontakty', Availability: 'Dostupnost', Team: 'Tym', Integrations: 'Integrace', Extensions: 'Rozsireni', 'Guest Page': 'Verejna stranka', Profile: 'Profil', Settings: 'Nastaveni', 'Save settings': 'Ulozit nastaveni', Language: 'Jazyk' },
+  Slovak: { Dashboard: 'Prehlad', 'Event Types': 'Typy udalosti', Bookings: 'Rezervacie', Contacts: 'Kontakty', Availability: 'Dostupnost', Team: 'Tim', Integrations: 'Integracie', Extensions: 'Rozsirenia', 'Guest Page': 'Verejna stranka', Profile: 'Profil', Settings: 'Nastavenia', 'Save settings': 'Ulozit nastavenia', Language: 'Jazyk' },
+  Hungarian: { Dashboard: 'Iranyitopult', 'Event Types': 'Esemenytipusok', Bookings: 'Foglalasok', Contacts: 'Kapcsolatok', Availability: 'Elerhetoseg', Team: 'Csapat', Integrations: 'Integraciok', Extensions: 'Bovitmenyek', 'Guest Page': 'Nyilvanos oldal', Profile: 'Profil', Settings: 'Beallitasok', 'Save settings': 'Beallitasok mentese', Language: 'Nyelv' },
+  Romanian: { Dashboard: 'Panou', 'Event Types': 'Tipuri de evenimente', Bookings: 'Rezervari', Contacts: 'Contacte', Availability: 'Disponibilitate', Team: 'Echipa', Integrations: 'Integrari', Extensions: 'Extensii', 'Guest Page': 'Pagina publica', Profile: 'Profil', Settings: 'Setari', 'Save settings': 'Salveaza setarile', Language: 'Limba' },
+  Bulgarian: { Dashboard: 'Tablo', 'Event Types': 'Tipove sabitiya', Bookings: 'Rezervatsii', Contacts: 'Kontakti', Availability: 'Nalichnost', Team: 'Ekip', Integrations: 'Integratsii', Extensions: 'Razshirenia', 'Guest Page': 'Publichna stranitsa', Profile: 'Profil', Settings: 'Nastroyki', 'Save settings': 'Zapazi nastroykite', Language: 'Ezik' },
+  Greek: { Dashboard: 'Pinakas', 'Event Types': 'Typoi ekdiloseon', Bookings: 'Kratiseis', Contacts: 'Epafes', Availability: 'Diathesimotita', Team: 'Omada', Integrations: 'Ensomatoseis', Extensions: 'Epektaseis', 'Guest Page': 'Dimosia selida', Profile: 'Profil', Settings: 'Rythmiseis', 'Save settings': 'Apothikefsi rythmiseon', Language: 'Glossa' },
+  Turkish: { Dashboard: 'Panel', 'Event Types': 'Etkinlik turleri', Bookings: 'Rezervasyonlar', Contacts: 'Kisiler', Availability: 'Uygunluk', Team: 'Ekip', Integrations: 'Entegrasyonlar', Extensions: 'Uzantilar', 'Guest Page': 'Herkese acik sayfa', Profile: 'Profil', Settings: 'Ayarlar', 'Save settings': 'Ayarlari kaydet', Language: 'Dil' },
+  Hebrew: { Dashboard: 'Dashboard', 'Event Types': 'Event types', Bookings: 'Bookings', Contacts: 'Contacts', Availability: 'Availability', Team: 'Team', Integrations: 'Integrations', Extensions: 'Extensions', 'Guest Page': 'Public page', Profile: 'Profile', Settings: 'Settings', 'Save settings': 'Save settings', Language: 'Language' },
+  Hindi: { Dashboard: 'Dashboard', 'Event Types': 'Event types', Bookings: 'Bookings', Contacts: 'Contacts', Availability: 'Availability', Team: 'Team', Integrations: 'Integrations', Extensions: 'Extensions', 'Guest Page': 'Public page', Profile: 'Profile', Settings: 'Settings', 'Save settings': 'Save settings', Language: 'Language' },
+  Bengali: { Dashboard: 'Dashboard', 'Event Types': 'Event types', Bookings: 'Bookings', Contacts: 'Contacts', Availability: 'Availability', Team: 'Team', Integrations: 'Integrations', Extensions: 'Extensions', 'Guest Page': 'Public page', Profile: 'Profile', Settings: 'Settings', 'Save settings': 'Save settings', Language: 'Language' },
+  Vietnamese: { Dashboard: 'Bang dieu khien', 'Event Types': 'Loai su kien', Bookings: 'Lich hen', Contacts: 'Lien he', Availability: 'Thoi gian ranh', Team: 'Nhom', Integrations: 'Tich hop', Extensions: 'Tien ich', 'Guest Page': 'Trang cong khai', Profile: 'Ho so', Settings: 'Cai dat', 'Save settings': 'Luu cai dat', Language: 'Ngon ngu' },
+  Thai: { Dashboard: 'Dashboard', 'Event Types': 'Event types', Bookings: 'Bookings', Contacts: 'Contacts', Availability: 'Availability', Team: 'Team', Integrations: 'Integrations', Extensions: 'Extensions', 'Guest Page': 'Public page', Profile: 'Profile', Settings: 'Settings', 'Save settings': 'Save settings', Language: 'Language' },
+  Indonesian: { Dashboard: 'Dasbor', 'Event Types': 'Jenis acara', Bookings: 'Pemesanan', Contacts: 'Kontak', Availability: 'Ketersediaan', Team: 'Tim', Integrations: 'Integrasi', Extensions: 'Ekstensi', 'Guest Page': 'Halaman publik', Profile: 'Profil', Settings: 'Pengaturan', 'Save settings': 'Simpan pengaturan', Language: 'Bahasa' },
+  Malay: { Dashboard: 'Papan pemuka', 'Event Types': 'Jenis acara', Bookings: 'Tempahan', Contacts: 'Kenalan', Availability: 'Ketersediaan', Team: 'Pasukan', Integrations: 'Integrasi', Extensions: 'Sambungan', 'Guest Page': 'Halaman awam', Profile: 'Profil', Settings: 'Tetapan', 'Save settings': 'Simpan tetapan', Language: 'Bahasa' },
+  Filipino: { Dashboard: 'Dashboard', 'Event Types': 'Mga uri ng event', Bookings: 'Mga booking', Contacts: 'Mga contact', Availability: 'Availability', Team: 'Team', Integrations: 'Integrations', Extensions: 'Extensions', 'Guest Page': 'Public page', Profile: 'Profile', Settings: 'Settings', 'Save settings': 'I-save ang settings', Language: 'Wika' },
+  Russian: { Dashboard: 'Panel', 'Event Types': 'Tipy sobytiy', Bookings: 'Bronirovaniya', Contacts: 'Kontakty', Availability: 'Dostupnost', Team: 'Komanda', Integrations: 'Integratsii', Extensions: 'Rasshireniya', 'Guest Page': 'Publichnaya stranitsa', Profile: 'Profil', Settings: 'Nastroyki', 'Save settings': 'Sokhranit nastroyki', Language: 'Yazyk' },
+  Ukrainian: { Dashboard: 'Panel', 'Event Types': 'Typy podii', Bookings: 'Broniuvannia', Contacts: 'Kontakty', Availability: 'Dostupnist', Team: 'Komanda', Integrations: 'Intehratsii', Extensions: 'Rozshyrennia', 'Guest Page': 'Publichna storinka', Profile: 'Profil', Settings: 'Nalashtuvannia', 'Save settings': 'Zberehty nalashtuvannia', Language: 'Mova' },
+  'Portuguese (Brazil)': { Dashboard: 'Painel', 'Event Types': 'Tipos de evento', Bookings: 'Reservas', Contacts: 'Contatos', Availability: 'Disponibilidade', Team: 'Equipe', Integrations: 'Integracoes', Extensions: 'Extensoes', 'Guest Page': 'Pagina publica', Profile: 'Perfil', Settings: 'Configuracoes', 'Save settings': 'Salvar configuracoes', Language: 'Idioma' }
+});
+
+const languageMeta = {
+  English: ['en', 'ltr'], Portuguese: ['pt', 'ltr'], Spanish: ['es', 'ltr'], French: ['fr', 'ltr'],
+  German: ['de', 'ltr'], Italian: ['it', 'ltr'], Dutch: ['nl', 'ltr'], Polish: ['pl', 'ltr'],
+  Swedish: ['sv', 'ltr'], Norwegian: ['no', 'ltr'], Danish: ['da', 'ltr'], Finnish: ['fi', 'ltr'],
+  Irish: ['ga', 'ltr'], Czech: ['cs', 'ltr'], Slovak: ['sk', 'ltr'], Hungarian: ['hu', 'ltr'],
+  Romanian: ['ro', 'ltr'], Bulgarian: ['bg', 'ltr'], Greek: ['el', 'ltr'], Turkish: ['tr', 'ltr'],
+  Arabic: ['ar', 'rtl'], Hebrew: ['he', 'rtl'], Hindi: ['hi', 'ltr'], Bengali: ['bn', 'ltr'],
+  Chinese: ['zh', 'ltr'], Japanese: ['ja', 'ltr'], Korean: ['ko', 'ltr'], Vietnamese: ['vi', 'ltr'],
+  Thai: ['th', 'ltr'], Indonesian: ['id', 'ltr'], Malay: ['ms', 'ltr'], Filipino: ['fil', 'ltr'],
+  Russian: ['ru', 'ltr'], Ukrainian: ['uk', 'ltr'], 'Portuguese (Brazil)': ['pt-BR', 'ltr']
 };
 
 const marketingTools = [
@@ -108,6 +196,80 @@ const browserExtensions = [
   { id: 'chrome', name: 'Chrome extension', browser: 'Chrome', status: 'Available soon', href: '#extensions', copy: 'Share Orbit links from Gmail, LinkedIn, Salesforce, and any webpage.' },
   { id: 'edge', name: 'Microsoft Edge add-on', browser: 'Edge', status: 'Available soon', href: '#extensions', copy: 'Use Orbit directly inside Microsoft 365, Outlook web, and your daily browser.' },
   { id: 'firefox', name: 'Firefox extension', browser: 'Firefox', status: 'Planned', href: '#extensions', copy: 'Quick copy booking links and create meetings without opening the dashboard.' }
+];
+
+const footerGroups = [
+  ['Product', [
+    ['Scheduling automation', '/features#scheduling-automation'],
+    ['Meeting assistant', '/features#meeting-assistant'],
+    ['Contacts', '/features#contacts'],
+    ['Payments', '/features#payments'],
+    ['Customizable availability', '/features#availability'],
+    ['Mobile apps', '/features#mobile-apps'],
+    ['Browser extensions', '/features#browser-extensions'],
+    ['Meeting routing', '/features#routing'],
+    ['Event Types', '/features#event-types'],
+    ['Email & website embeds', '/features#embeds'],
+    ['Reminders & follow-ups', '/features#reminders'],
+    ['Meeting polls', '/features#polls'],
+    ['Analytics', '/features#analytics'],
+    ['Admin management', '/features#admin']
+  ]],
+  ['Integrations', [
+    ['Google ecosystem', '/integrations#google'],
+    ['Microsoft ecosystem', '/integrations#microsoft'],
+    ['Calendars', '/integrations#calendars'],
+    ['Video conferencing', '/integrations#video'],
+    ['Payment processors', '/integrations#payments'],
+    ['Sales & CRM', '/integrations#sales-and-crm'],
+    ['Recruiting & ATS', '/integrations#recruiting'],
+    ['Email messaging', '/integrations#email'],
+    ['Embed Orbit', '/integrations#embed'],
+    ['Analytics', '/integrations#analytics'],
+    ['API & connectors', '/integrations#api'],
+    ['Security & compliance', '/integrations#security']
+  ]],
+  ['Orbit', [
+    ['Pricing', '/pricing'],
+    ['Product overview', '/features'],
+    ['Solutions', '/solutions'],
+    ['For individuals', '/solutions#individuals'],
+    ['For small businesses', '/solutions#small-business'],
+    ['For large companies', '/solutions#enterprise'],
+    ['Compare', '/resources#compare'],
+    ['Security', '/privacy#security'],
+    ['Sign up for free', '/signup'],
+    ['Talk to us', '/contact'],
+    ['Get a demo', '/contact#demo']
+  ]],
+  ['Resources', [
+    ['Help center', '/resources#help'],
+    ['Resource center', '/resources'],
+    ['Blog', '/resources#blog'],
+    ['Customer stories', '/resources#stories'],
+    ['Learning hub', '/resources#learning'],
+    ['Orbit community', '/resources#community'],
+    ['Developer tools', '/resources#developers'],
+    ['Release notes', '/resources#release-notes']
+  ]],
+  ['Company', [
+    ['About us', '/resources#about'],
+    ['Leadership', '/resources#leadership'],
+    ['Careers', '/resources#careers'],
+    ['Newsroom', '/resources#newsroom'],
+    ['Become a partner', '/contact#partners'],
+    ['Contact us', '/contact']
+  ]]
+];
+
+const downloadLinks = [
+  ['apple', 'App Store', '/resources#ios'],
+  ['android', 'Google Play', '/resources#android'],
+  ['chrome', 'Chrome extension', '/features#browser-extensions'],
+  ['edge', 'Edge extension', '/features#browser-extensions'],
+  ['firefox', 'Firefox extension', '/features#browser-extensions'],
+  ['safari', 'Safari extension', '/features#browser-extensions'],
+  ['outlook', 'Outlook add-in', '/integrations#microsoft']
 ];
 
 const eventTemplates = [
@@ -140,6 +302,15 @@ function eventFormatLabel(format = 'one-on-one') {
   return ({ 'one-on-one': 'One-on-one', group: 'Group', collective: 'Collective', 'round-robin': 'Round robin' }[format] || 'One-on-one');
 }
 
+function languageName() {
+  const selected = state?.settings?.preferences?.language || 'English';
+  return selected === 'Portuguese (Brazil)' ? 'Portuguese' : selected;
+}
+
+function t(text) {
+  return i18n[languageName()]?.[text] || text;
+}
+
 function slugifyClient(value = 'event') {
   return String(value || 'event').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'event';
 }
@@ -166,7 +337,10 @@ function applyBranding() {
       ? 'light'
       : 'dark';
 
+  const [langCode, direction] = languageMeta[state?.settings?.preferences?.language || 'English'] || ['en', 'ltr'];
   document.body.dataset.theme = theme;
+  document.documentElement.lang = langCode;
+  document.documentElement.dir = direction;
   document.documentElement.style.setProperty('--lime', accent);
   document.documentElement.style.setProperty('--lime-soft', `rgba(${r},${g},${b},0.14)`);
   document.documentElement.style.setProperty('--border-lime', `rgba(${r},${g},${b},0.5)`);
@@ -276,7 +450,7 @@ function sidebar() {
           </select>
         </label>` : ''}
       <div class="nav-list">
-        ${nav.map(n => `<button data-nav="${n[0]}" class="nav-item${page === n[0] ? ' active' : ''}"><span class="nav-ico">${n[2]}</span>${n[1]}</button>`).join('')}
+        ${nav.map(n => `<button data-nav="${n[0]}" class="nav-item${page === n[0] ? ' active' : ''}"><span class="nav-ico">${n[2]}</span>${t(n[1])}</button>`).join('')}
       </div>
       <div class="side-link">
         <div class="side-link-label">Public booking link</div>
@@ -317,7 +491,7 @@ function mobileNav() {
     <nav class="mobile-bottom-nav" aria-label="Primary navigation">
       ${items.map(item => `
         <button data-nav="${item[0]}" class="mobile-nav-item${page === item[0] ? ' active' : ''}">
-          <span>${item[2]}</span><small>${item[1]}</small>
+          <span>${item[2]}</span><small>${t(item[1])}</small>
         </button>`).join('')}
       <button data-mobile-more class="mobile-nav-item${['team', 'contacts', 'integrations', 'extensions', 'guest', 'profile', 'settings'].includes(page) ? ' active' : ''}">
         <span>${I.dots}</span><small>More</small>
@@ -341,7 +515,7 @@ function mobileMoreModal() {
         <div class="mobile-sheet-handle"></div>
         <div class="modal-head"><h2>More</h2><button class="icon-btn" data-close-modal aria-label="Close">${I.x}</button></div>
         <div class="mobile-more-grid">
-          ${items.map(item => `<button data-nav="${item[0]}" class="mobile-more-item"><span>${item[2]}</span><strong>${item[1]}</strong></button>`).join('')}
+          ${items.map(item => `<button data-nav="${item[0]}" class="mobile-more-item"><span>${item[2]}</span><strong>${t(item[1])}</strong></button>`).join('')}
           <button data-install-app class="mobile-more-item" hidden><span>${I.plus}</span><strong>Install Orbit</strong></button>
         </div>
       </section>
@@ -1189,54 +1363,54 @@ function settings() {
   const billing = settings.billing || {};
   shell(`
     <div class="page">
-      ${pageHead('Settings', 'Control workspace preferences, guest policies, reminders, branding, and payment behavior.', `<button class="lime-btn head-btn" data-save-settings>${I.check} Save settings</button>`)}
+      ${pageHead(t('Settings'), 'Control workspace preferences, guest policies, reminders, branding, and payment behavior.', `<button class="lime-btn head-btn" data-save-settings>${I.check} ${t('Save settings')}</button>`)}
       <form id="settingsForm" class="settings-shell">
         <aside class="settings-nav card">
           <span>Workspace</span>
-          <button type="button" data-settings-jump="settings-general">Preferences</button>
-          <button type="button" data-settings-jump="settings-booking">Booking policy</button>
-          <button type="button" data-settings-jump="settings-notifications">Notifications</button>
-          <button type="button" data-settings-jump="settings-branding">Branding</button>
-          <button type="button" data-settings-jump="settings-payments">Payments</button>
-          <button type="button" data-settings-jump="settings-security">Security</button>
-          <button type="button" data-settings-jump="settings-data">Data</button>
-          <button type="button" data-settings-jump="settings-readiness">Readiness</button>
+          <button type="button" data-settings-jump="settings-general">${t('Preferences')}</button>
+          <button type="button" data-settings-jump="settings-booking">${t('Booking policy')}</button>
+          <button type="button" data-settings-jump="settings-notifications">${t('Notifications')}</button>
+          <button type="button" data-settings-jump="settings-branding">${t('Branding')}</button>
+          <button type="button" data-settings-jump="settings-payments">${t('Payments')}</button>
+          <button type="button" data-settings-jump="settings-security">${t('Security')}</button>
+          <button type="button" data-settings-jump="settings-data">${t('Data')}</button>
+          <button type="button" data-settings-jump="settings-readiness">${t('Readiness')}</button>
         </aside>
         <div class="settings-panels">
         <section id="settings-general" class="card settings-card form-stack">
-          <div class="card-head"><h3>Workspace preferences</h3><span class="muted-tag">General</span></div>
+          <div class="card-head"><h3>${t('Workspace preferences')}</h3><span class="muted-tag">${t('General')}</span></div>
           <div class="form-2">
-            <label>Language<select class="form-select" name="language">${['English','Portuguese','Spanish','French','German'].map(x => `<option>${x}</option>`).join('')}</select></label>
-            <label>Date format<select class="form-select" name="dateFormat">${['Month day, year','Day month year','ISO date'].map(x => `<option>${x}</option>`).join('')}</select></label>
+            <label>${t('Language')}<select class="form-select" name="language">${languageOptions.map(x => `<option>${x}</option>`).join('')}</select></label>
+            <label>${t('Date format')}<select class="form-select" name="dateFormat">${['Month day, year','Day month year','ISO date'].map(x => `<option>${x}</option>`).join('')}</select></label>
           </div>
           <div class="form-2">
-            <label>Start of week<select class="form-select" name="startOfWeek">${['Monday','Sunday'].map(x => `<option>${x}</option>`).join('')}</select></label>
-            <label>Default meeting method<select class="form-select" name="defaultMeetingMethod">${['Google Meet','Zoom','Microsoft Teams','Phone call','In person'].map(x => `<option>${x}</option>`).join('')}</select></label>
+            <label>${t('Start of week')}<select class="form-select" name="startOfWeek">${['Monday','Sunday'].map(x => `<option>${x}</option>`).join('')}</select></label>
+            <label>${t('Default meeting method')}<select class="form-select" name="defaultMeetingMethod">${['Google Meet','Zoom','Microsoft Teams','Phone call','In person'].map(x => `<option>${x}</option>`).join('')}</select></label>
           </div>
         </section>
         <section id="settings-booking" class="card settings-card form-stack">
-          <div class="card-head"><h3>Booking policy</h3><span class="muted-tag">Guests</span></div>
+          <div class="card-head"><h3>${t('Booking policy')}</h3><span class="muted-tag">${t('Guests')}</span></div>
           <div class="form-3">
-            <label>Booking window days<input class="form-input" name="bookingWindowDays" type="number" min="7" max="180" value="${prefs.bookingWindowDays || 28}"></label>
-            <label>Max bookings/day<input class="form-input" name="maxBookingsPerDay" type="number" min="0" value="${prefs.maxBookingsPerDay || 0}"></label>
-            <label>Cancel notice hours<input class="form-input" name="cancellationNoticeHours" type="number" min="0" value="${prefs.cancellationNoticeHours || 0}"></label>
+            <label>${t('Booking window days')}<input class="form-input" name="bookingWindowDays" type="number" min="7" max="180" value="${prefs.bookingWindowDays || 28}"></label>
+            <label>${t('Max bookings/day')}<input class="form-input" name="maxBookingsPerDay" type="number" min="0" value="${prefs.maxBookingsPerDay || 0}"></label>
+            <label>${t('Cancel notice hours')}<input class="form-input" name="cancellationNoticeHours" type="number" min="0" value="${prefs.cancellationNoticeHours || 0}"></label>
           </div>
-          ${settingCheck('allowGuestReschedule', 'Allow guests to reschedule', 'Guests can use their email link to pick a new time.', prefs.allowGuestReschedule)}
-          ${settingCheck('allowGuestCancel', 'Allow guests to cancel', 'Guests can cancel from their booking management link.', prefs.allowGuestCancel)}
-          ${settingCheck('requireApproval', 'Require host approval', 'Mark new paid or sensitive bookings for review later.', prefs.requireApproval)}
-          ${settingCheck('collectPhoneNumber', 'Collect phone number', 'Adds an optional phone field to guest booking forms.', prefs.collectPhoneNumber)}
+          ${settingCheck('allowGuestReschedule', t('Allow guests to reschedule'), 'Guests can use their email link to pick a new time.', prefs.allowGuestReschedule)}
+          ${settingCheck('allowGuestCancel', t('Allow guests to cancel'), 'Guests can cancel from their booking management link.', prefs.allowGuestCancel)}
+          ${settingCheck('requireApproval', t('Require host approval'), 'Mark new paid or sensitive bookings for review later.', prefs.requireApproval)}
+          ${settingCheck('collectPhoneNumber', t('Collect phone number'), 'Adds an optional phone field to guest booking forms.', prefs.collectPhoneNumber)}
         </section>
         <section id="settings-notifications" class="card settings-card form-stack">
-          <div class="card-head"><h3>Notifications</h3><span class="muted-tag">Email</span></div>
-          ${settingCheck('emailConfirmations', 'Send confirmation emails', 'Email guests and hosts when a booking is created.', prefs.emailConfirmations)}
-          ${settingCheck('emailReminders', 'Send reminder emails', 'Prepare reminder timing for future automation.', prefs.emailReminders)}
+          <div class="card-head"><h3>${t('Notifications')}</h3><span class="muted-tag">${t('Email')}</span></div>
+          ${settingCheck('emailConfirmations', t('Send confirmation emails'), 'Email guests and hosts when a booking is created.', prefs.emailConfirmations)}
+          ${settingCheck('emailReminders', t('Send reminder emails'), 'Prepare reminder timing for future automation.', prefs.emailReminders)}
           <label>Reminder hours before<input class="form-input" name="reminderHoursBefore" type="number" min="1" value="${prefs.reminderHoursBefore || 24}"></label>
         </section>
         <section id="settings-branding" class="card settings-card form-stack">
-          <div class="card-head"><h3>Public page branding</h3><span class="muted-tag">Design</span></div>
+          <div class="card-head"><h3>${t('Public page branding')}</h3><span class="muted-tag">${t('Design')}</span></div>
           <div class="form-2">
-            <label>Accent color<input class="form-input" name="accentColor" type="color" value="${escapeHtml(branding.accentColor || '#c5f53c')}"></label>
-            <label>Theme<select class="form-select" name="theme">${['Dark lime','Light minimal','System'].map(x => `<option>${x}</option>`).join('')}</select></label>
+            <label>${t('Accent color')}<input class="form-input" name="accentColor" type="color" value="${escapeHtml(branding.accentColor || '#c5f53c')}"></label>
+            <label>${t('Theme')}<select class="form-select" name="theme">${['Dark lime','Light minimal','System'].map(x => `<option>${x}</option>`).join('')}</select></label>
           </div>
           <label>Public intro<textarea class="form-textarea" name="publicIntro">${escapeHtml(branding.publicIntro || '')}</textarea></label>
           <div class="brand-preview">
@@ -1250,10 +1424,10 @@ function settings() {
           ${settingCheck('showPricesOnPublicPage', 'Show prices on public page', 'Display free or paid appointment pricing to guests.', prefs.showPricesOnPublicPage)}
         </section>
         <section id="settings-payments" class="card settings-card form-stack">
-          <div class="card-head"><h3>Payments</h3><span class="muted-tag">Stripe-ready</span></div>
+          <div class="card-head"><h3>${t('Payments')}</h3><span class="muted-tag">${t('Stripe-ready')}</span></div>
           <div class="form-2">
-            <label>Provider<select class="form-select" name="paymentProvider"><option>stripe</option><option>mock</option></select></label>
-            <label>Currency<select class="form-select" name="currency">${['USD','EUR','GBP'].map(x => `<option>${x}</option>`).join('')}</select></label>
+            <label>${t('Provider')}<select class="form-select" name="paymentProvider"><option>stripe</option><option>mock</option></select></label>
+            <label>${t('Currency')}<select class="form-select" name="currency">${['USD','EUR','GBP'].map(x => `<option>${x}</option>`).join('')}</select></label>
           </div>
           <label>Checkout mode<select class="form-select" name="paymentMode"><option value="auto">Use Stripe when configured</option><option value="mock">Mock payments only</option></select></label>
           <p class="muted-p">Stripe checkout is ${billing.checkoutReady ? 'ready on this environment' : 'waiting for STRIPE_SECRET_KEY in Vercel'}. Mock mode keeps paid booking tests moving before launch.</p>
@@ -1311,7 +1485,7 @@ function settingCheck(name, title, sub, checked) {
 }
 
 function marketingNav() {
-  const nav = ['features', 'solutions', 'resources', 'pricing'];
+  const nav = ['features', 'solutions', 'integrations', 'resources', 'pricing'];
   return `
     <header class="marketing-nav">
       <a class="marketing-brand" href="/">${logo()}</a>
@@ -1326,11 +1500,41 @@ function marketingNav() {
 
 function marketingFooter() {
   return `
-    <footer class="marketing-footer marketing-footer-grid">
-      <div><a class="marketing-brand" href="/">${logo()}</a><p>Scheduling infrastructure for people and teams that value their time.</p></div>
-      <div><strong>Product</strong><a href="/features">Features</a><a href="/pricing">Pricing</a><a href="/solutions">Solutions</a></div>
-      <div><strong>Resources</strong><a href="/resources">Guides</a><a href="/contact">Support</a><a href="/contact">Contact</a></div>
-      <div><strong>Company</strong><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/contact">Security</a></div>
+    <footer class="marketing-footer power-footer">
+      <section class="footer-cta">
+        <h2>Power up your scheduling</h2>
+        <div>
+          <p>Get started in seconds, for free.</p>
+          <a class="lime-btn marketing-primary" href="/signup">Start for free</a>
+          <a class="ghost-btn marketing-secondary" href="/contact">Get a demo</a>
+        </div>
+      </section>
+      <section class="footer-link-grid">
+        ${footerGroups.map(([title, links]) => `
+          <nav>
+            <h3>${title}</h3>
+            ${links.map(([label, href]) => `<a href="${href}">${label}</a>`).join('')}
+          </nav>`).join('')}
+      </section>
+      <section class="footer-downloads">
+        <div>
+          <h3>Downloads</h3>
+          <div class="download-grid">${downloadLinks.map(([id, label, href]) => `<a href="${href}">${toolLogo(id, label, 'download-logo')}<span>${label}</span></a>`).join('')}</div>
+        </div>
+        <div class="footer-social">
+          <a href="/resources#x">X</a>
+          <a href="/resources#facebook">f</a>
+          <a href="/resources#instagram">ig</a>
+          <a href="/resources#linkedin">in</a>
+          <a href="/resources#youtube">yt</a>
+        </div>
+      </section>
+      <section class="footer-legal">
+        <a class="marketing-brand" href="/">${logo()}</a>
+        <span>© ${new Date().getFullYear()} Orbit. Scheduling infrastructure for modern teams.</span>
+        <a href="/terms">Terms</a>
+        <a href="/privacy">Privacy</a>
+      </section>
     </footer>`;
 }
 
@@ -1338,17 +1542,42 @@ function landingPage() {
   return `
     <main>
       <section class="landing-hero">
-        <div class="landing-hero-bg" role="img" aria-label="Orbit scheduling dashboard"></div>
-        <div class="landing-hero-shade"></div>
         <div class="landing-hero-content">
-          <p class="eyebrow">Scheduling that runs itself</p>
-          <h1>Turn availability into meetings that move work forward.</h1>
-          <p>Orbit keeps calendars, booking pages, payments, reminders, and guest changes in one calm workflow.</p>
-          <div class="marketing-actions">
-            <a class="lime-btn marketing-primary" href="/signup">Start scheduling free</a>
-            <a class="ghost-btn marketing-secondary" href="/features">See how Orbit works</a>
+          <div class="hero-copy">
+            <p class="eyebrow">Scheduling that runs itself</p>
+            <h1>Easy scheduling ahead.</h1>
+            <p>Share one booking page, let guests choose the right time, and keep calendars, payments, reminders, and rescheduling in sync.</p>
+            <div class="hero-signup-stack">
+              <a class="lime-btn marketing-primary" href="/signup">${toolLogo('google', 'Google', 'auth-logo')} Sign up with Google</a>
+              <a class="ghost-btn marketing-secondary" href="/signup">${toolLogo('microsoft', 'Microsoft', 'auth-logo')} Sign up with Microsoft</a>
+              <span><a href="/signup">Sign up free with email</a>. No credit card required.</span>
+            </div>
+            <div class="hero-proof"><span>${I.check} Free to start</span><span>${I.check} Google Calendar ready</span><span>${I.check} No credit card</span></div>
           </div>
-          <div class="hero-proof"><span>${I.check} Free to start</span><span>${I.check} Google Calendar ready</span><span>${I.check} No credit card</span></div>
+          <figure class="booking-hero-shot" aria-label="Example Orbit booking page">
+            <div class="booking-shot-title">Share your booking page</div>
+            <div class="booking-shot-body">
+              <aside class="booking-shot-host">
+                ${logo()}
+                ${avatar('Diogo Palma', 42)}
+                <strong>Diogo Palma</strong>
+                <h3>Client Check-in</h3>
+                <span>${I.clock} 30 min</span>
+                <span>${I.video} Google Meet</span>
+                <p>A focused session to align on next steps.</p>
+              </aside>
+              <section class="booking-shot-calendar">
+                <strong>Select a date & time</strong>
+                <div class="booking-shot-month"><button>${I.chevR}</button><span>July 2026</span><button>${I.chevR}</button></div>
+                <div class="booking-shot-days">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(day => `<b>${day}</b>`).join('')}${Array.from({ length: 35 }, (_, index) => `<span class="${[17,18,22,23,24].includes(index) ? 'hot' : ''} ${index === 22 ? 'picked' : ''}">${index < 3 ? 28 + index : index - 2}</span>`).join('')}</div>
+                <small>Time zone · Europe/Lisbon</small>
+              </section>
+              <aside class="booking-shot-times">
+                <strong>Monday, July 22</strong>
+                ${['10:00am','11:00am','1:00pm','2:30pm','4:00pm'].map((time, index) => `<button class="${index === 1 ? 'selected' : ''}">${time}${index === 1 ? '<span>Confirm</span>' : ''}</button>`).join('')}
+              </aside>
+            </div>
+          </figure>
         </div>
       </section>
 
@@ -1385,7 +1614,7 @@ function landingPage() {
           <a class="lime-btn marketing-primary" href="/signup">Create your workspace</a>
         </div>
         <figure class="product-screenshot">
-          <video class="product-video" aria-label="Orbit scheduling product video" autoplay muted loop playsinline poster="/orbit-dashboard.png">
+          <video class="product-video" aria-label="Orbit scheduling product video" autoplay muted loop playsinline preload="auto" poster="/orbit-dashboard.png">
             <source src="/orbit-launch.mp4" type="video/mp4">
           </video>
         </figure>
@@ -1432,6 +1661,7 @@ function landingPage() {
             <li><strong>Routing forms</strong><span>Send guests to the right event type or teammate.</span></li>
             <li><strong>Round robin & collective events</strong><span>Use team scheduling formats from the extension launcher.</span></li>
           </ul>
+        </div>
         </section>
 
       <section class="use-cases">
@@ -1462,6 +1692,103 @@ function landingPage() {
         <h2>Make the next meeting the easiest one to schedule.</h2>
         <p>Create your workspace, connect Google Calendar, and publish your first booking link.</p>
         <div class="marketing-actions"><a class="lime-btn marketing-primary" href="/signup">Sign up for free</a><a class="ghost-btn marketing-secondary" href="/contact">Talk to us</a></div>
+      </section>
+    </main>`;
+}
+
+function integrationsMarketingPage() {
+  const heroLogos = [
+    ['zoom', 'Zoom'], ['teams', 'Microsoft Teams'], ['salesforce', 'Salesforce'],
+    ['zapier', 'Zapier'], ['paypal', 'PayPal'], ['stripe', 'Stripe']
+  ];
+  const featured = [
+    ['claude', 'Claude', 'Use AI-ready scheduling workflows for research, notes, and follow-up preparation.'],
+    ['stripe', 'Stripe', 'Collect payments for paid sessions and keep booking revenue visible in Orbit.'],
+    ['linkedin', 'LinkedIn', 'Share scheduling links from prospecting, recruiting, and relationship workflows.']
+  ];
+  const categories = [
+    ['All', '#all'],
+    ['Popular', '#popular'],
+    ['Extensions & Apps', '#extensions'],
+    ['Sales & CRM', '#sales-and-crm'],
+    ['Calendars', '#calendars'],
+    ['Video conferencing', '#video'],
+    ['Payments', '#payments'],
+    ['Recruiting & ATS', '#recruiting'],
+    ['Email messaging', '#email'],
+    ['Analytics', '#analytics'],
+    ['API & connectors', '#api']
+  ];
+  const cards = [
+    ['salesforce', 'Salesforce', 'Sales & CRM', 'Route prospects from CRM work into the right booking flow.'],
+    ['hubspot', 'HubSpot', 'Sales & CRM', 'Keep scheduling close to pipeline, contact, and service workflows.'],
+    ['activecampaign', 'ActiveCampaign', 'Sales & CRM', 'Trigger scheduling from marketing automation and customer journeys.'],
+    ['linkedin', 'LinkedIn', 'Sales & CRM', 'Share availability while prospecting, recruiting, or networking.'],
+    ['google-calendar', 'Google Calendar', 'Calendars', 'Sync availability, protect busy time, and create calendar events.'],
+    ['outlook', 'Outlook Calendar', 'Calendars', 'Prepare Microsoft calendar workflows for Outlook-heavy teams.'],
+    ['google-meet', 'Google Meet', 'Video conferencing', 'Add Meet links automatically for Google-connected meetings.'],
+    ['zoom', 'Zoom', 'Video conferencing', 'Create Zoom meeting links for demos, coaching, and support calls.'],
+    ['teams', 'Microsoft Teams', 'Video conferencing', 'Prepare Teams meetings for Microsoft 365 workspaces.'],
+    ['stripe', 'Stripe', 'Payments', 'Charge for appointments, packages, and paid consultations.'],
+    ['paypal', 'PayPal', 'Payments', 'Support additional payment options for global customers.'],
+    ['gmail', 'Gmail', 'Email messaging', 'Share booking links and meeting updates from email workflows.'],
+    ['slack', 'Slack', 'Email messaging', 'Send booking activity into team channels and operational workflows.'],
+    ['greenhouse', 'Greenhouse', 'Recruiting & ATS', 'Coordinate candidate screens and panel interviews.'],
+    ['zapier', 'Zapier', 'API & connectors', 'Connect Orbit to thousands of automation destinations.'],
+    ['intercom', 'Intercom', 'Support', 'Let support teams offer meeting links from customer conversations.'],
+    ['notion', 'Notion', 'Productivity', 'Document meeting workflows and keep links close to team knowledge.'],
+    ['claude', 'Claude', 'AI', 'Prepare AI-assisted meeting workflows and follow-up notes.'],
+    ['analytics', 'Analytics', 'Analytics', 'Understand booking conversion, traffic, and operational performance.'],
+    ['api', 'API', 'API & connectors', 'Build custom scheduling flows with Orbit endpoints and webhooks.']
+  ];
+  return `
+    <main class="integrations-page">
+      <section class="integrations-page-hero">
+        <div>
+          <p class="eyebrow">Apps & integrations</p>
+          <h1>Connect Orbit, boost productivity</h1>
+          <p>Smart scheduling automation works best when it lives beside your calendar, CRM, inbox, payment tools, browser, and video meeting stack.</p>
+          <div class="marketing-actions"><a class="lime-btn marketing-primary" href="/signup">Get started for free</a><a class="ghost-btn marketing-secondary" href="#sales-and-crm">Browse integrations</a></div>
+        </div>
+        <div class="integration-orbit-visual" aria-label="Orbit integration ecosystem">
+          <div class="orbit-hub">${logo()}</div>
+          ${heroLogos.map(([id, name], index) => `<span class="orbit-node node-${index + 1}">${toolLogo(id, name, 'orbit-node-logo')}</span>`).join('')}
+        </div>
+      </section>
+
+      <section class="featured-integrations" id="popular">
+        ${featured.map(([id, title, text]) => `
+          <article class="featured-integration-card">
+            <div>${toolLogo(id, title, 'featured-logo')}</div>
+            <p class="eyebrow">Featured</p>
+            <h2>${title}</h2>
+            <p>${text}</p>
+            <a class="marketing-inline-link" href="#${slugifyClient(title)}">Learn more ${I.chevR}</a>
+          </article>`).join('')}
+      </section>
+
+      <section class="integration-directory" id="all">
+        <aside class="integration-category-list">
+          <h2>Categories</h2>
+          ${categories.map(([label, href]) => `<a href="${href}">${label}</a>`).join('')}
+        </aside>
+        <div>
+          <div class="integration-search-row">
+            <label class="integration-search">${I.search}<input placeholder="Search for an integration" aria-label="Search integrations"></label>
+            <span>Viewing: ${cards.length} integrations</span>
+          </div>
+          <div class="directory-section-label" id="sales-and-crm">Sales & CRM</div>
+          <div class="directory-grid">
+            ${cards.map(([id, title, category, text]) => `
+              <article class="directory-card" id="${slugifyClient(title)}">
+                ${toolLogo(id, title, 'directory-logo')}
+                <small>${category}</small>
+                <h3>${title}</h3>
+                <p>${text}</p>
+                <a href="/signup">Connect ${I.chevR}</a>
+              </article>`).join('')}
+          </div>
+        </div>
       </section>
     </main>`;
 }
@@ -1628,6 +1955,12 @@ function marketing(route = 'landing') {
   }
   if (route === 'landing') {
     app.innerHTML = `<div class="marketing">${marketingNav()}${landingPage()}${marketingFooter()}</div>`;
+    startMarketingVideos();
+    return;
+  }
+  if (route === 'integrations') {
+    app.innerHTML = `<div class="marketing">${marketingNav()}${integrationsMarketingPage()}${marketingFooter()}</div>`;
+    startMarketingVideos();
     return;
   }
   const content = pages[route] || pages.features;
@@ -1659,6 +1992,16 @@ function marketing(route = 'landing') {
     </div>`;
   const contact = $('#contactForm');
   if (contact) contact.onsubmit = submitContactForm;
+  startMarketingVideos();
+}
+
+function startMarketingVideos() {
+  document.querySelectorAll('video[autoplay]').forEach(video => {
+    video.muted = true;
+    video.playsInline = true;
+    video.load?.();
+    video.play?.().catch(() => {});
+  });
 }
 
 async function submitContactForm(e) {
@@ -2679,6 +3022,16 @@ function bind() {
   });
   document.querySelectorAll('[data-settings-jump]').forEach(button => {
     button.onclick = () => document.getElementById(button.dataset.settingsJump)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  document.querySelectorAll('select[name="language"]').forEach(select => {
+    select.onchange = () => {
+      state.settings ||= {};
+      state.settings.preferences ||= {};
+      state.settings.preferences.language = select.value;
+      applyBranding();
+      toast(`${select.value} selected`);
+      render();
+    };
   });
   $('[data-mobile-more]')?.addEventListener('click', () => {
     mobileMoreModal();

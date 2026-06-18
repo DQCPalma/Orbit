@@ -161,6 +161,11 @@ try {
   await assertVisible('text=Settings saved');
   await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--lime').trim() === '#7dd3fc');
   assert.equal(await page.evaluate(() => document.body.dataset.theme), 'light');
+  await page.selectOption('select[name="language"]', { label: 'Portuguese' });
+  await assertVisible('text=Guardar definições');
+  await assertVisible('text=Painel');
+  await page.selectOption('select[name="language"]', { label: 'English' });
+  await assertVisible('text=Save settings');
 
   await page.click('[data-nav="team"]');
   await assertVisible('text=Team members');
@@ -322,12 +327,17 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
 
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
-  await assertVisible('text=Turn availability into meetings that move work forward.');
+  await assertVisible('text=Easy scheduling ahead.');
   await assertVisible('text=Sign up free');
+  await assertVisible('text=Share your booking page');
   await assertVisible('.product-screenshot video.product-video');
   await assertVisible('text=Connect Orbit to the tools you already use.');
   assert.equal(await page.locator('.tool-card').count(), 18);
   await assertVisible('text=Browser extensions');
+  await page.goto(`${base}/integrations#sales-and-crm`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Connect Orbit, boost productivity');
+  await assertVisible('text=Sales & CRM');
+  await assertVisible('text=Salesforce');
   await page.goto(`${base}/signup`, { waitUntil: 'networkidle' });
   await assertVisible('text=Create your free account');
   await assertVisible('[data-action="google-login"]');
@@ -341,7 +351,7 @@ try {
   await assertVisible('[data-recovery-form="request"]');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
-  await assertVisible('text=Start scheduling free');
+  await assertVisible('text=Easy scheduling ahead.');
   const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(mobileOverflow <= 1, `Landing page overflows the mobile viewport by ${mobileOverflow}px`);
   await page.goto(`${base}/signup`, { waitUntil: 'networkidle' });
