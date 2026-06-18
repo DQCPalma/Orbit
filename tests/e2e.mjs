@@ -184,6 +184,9 @@ try {
   await page.click('[data-nav="events"]');
   await assertVisible('text=Event Types');
   await page.click('text=New event type');
+  await assertVisible('text=Start from a template');
+  await assertVisible('text=Custom event type');
+  assert.ok(await page.locator('.event-template-card').count() >= 10, 'event template gallery is available');
   await page.fill('input[name="name"]', 'Paid Design Review');
   await page.fill('input[name="duration"]', '45');
   await page.fill('input[name="price"]', '95');
@@ -211,6 +214,11 @@ try {
   await assertVisible('text=Connected');
   await page.locator('[data-test-integration="zoom"]').click();
   await assertVisible('text=zoom mock connection is healthy.');
+
+  await page.click('[data-nav="extensions"]');
+  await assertVisible('text=Browser extensions');
+  await assertVisible('text=Chrome extension');
+  assert.equal(await page.locator('.extension-card').count(), 3);
 
   await page.click('[data-nav="guest"]');
   await assertVisible('text=Select a date & time');
@@ -317,6 +325,9 @@ try {
   await assertVisible('text=Turn availability into meetings that move work forward.');
   await assertVisible('text=Sign up free');
   await assertVisible('.product-screenshot video.product-video');
+  await assertVisible('text=Connect Orbit to the tools you already use.');
+  assert.equal(await page.locator('.tool-card').count(), 18);
+  await assertVisible('text=Browser extensions');
   await page.goto(`${base}/signup`, { waitUntil: 'networkidle' });
   await assertVisible('text=Create your free account');
   await assertVisible('[data-action="google-login"]');

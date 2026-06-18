@@ -96,9 +96,52 @@ const integrationAssets = {
   stripe: ['/integrations/stripe.svg', 'Stripe']
 };
 
+const marketingTools = [
+  ['zoom', 'Zoom'], ['salesforce', 'Salesforce'], ['google-calendar', 'Google Calendar'], ['slack', 'Slack'],
+  ['teams', 'Microsoft Teams'], ['gmail', 'Gmail'], ['outlook', 'Outlook'], ['chrome', 'Chrome'],
+  ['webex', 'Webex'], ['hubspot', 'HubSpot'], ['zapier', 'Zapier'], ['greenhouse', 'Greenhouse'],
+  ['linkedin', 'LinkedIn'], ['stripe', 'Stripe'], ['notion', 'Notion'], ['intercom', 'Intercom'],
+  ['activecampaign', 'ActiveCampaign'], ['paypal', 'PayPal']
+];
+
+const browserExtensions = [
+  { id: 'chrome', name: 'Chrome extension', browser: 'Chrome', status: 'Available soon', href: '#extensions', copy: 'Share Orbit links from Gmail, LinkedIn, Salesforce, and any webpage.' },
+  { id: 'edge', name: 'Microsoft Edge add-on', browser: 'Edge', status: 'Available soon', href: '#extensions', copy: 'Use Orbit directly inside Microsoft 365, Outlook web, and your daily browser.' },
+  { id: 'firefox', name: 'Firefox extension', browser: 'Firefox', status: 'Planned', href: '#extensions', copy: 'Quick copy booking links and create meetings without opening the dashboard.' }
+];
+
+const eventTemplates = [
+  { id: 'custom', format: 'one-on-one', name: 'Custom event type', duration: 30, price: 0, location: 'Google Meet', color: '#c5f53c', description: '', questions: ['What should we cover?'] },
+  { id: 'intro-call', format: 'one-on-one', name: 'Intro Call', duration: 30, price: 0, location: 'Google Meet', color: '#c5f53c', description: 'A simple one-on-one meeting for introductions, client calls, or coffee chats.', questions: ['What would you like to discuss?'] },
+  { id: 'candidate-screen', format: 'one-on-one', name: 'Candidate Screen', duration: 30, price: 0, location: 'Google Meet', color: '#7dd3fc', description: 'A structured first conversation with a candidate.', questions: ['Which role are you applying for?', 'Share anything we should review before the call.'] },
+  { id: 'office-hours', format: 'one-on-one', name: 'Office Hours', duration: 20, price: 0, location: 'Google Meet', color: '#facc15', description: 'Short focused time for students, clients, or internal teammates.', questions: ['What topic should we focus on?'] },
+  { id: 'webinar', format: 'group', name: 'Webinar', duration: 60, price: 0, location: 'Zoom', color: '#60a5fa', description: 'A group event where multiple invitees can join the same time slot.', questions: ['What are you hoping to learn?'], capacity: 25 },
+  { id: 'tour', format: 'group', name: 'Campus or Product Tour', duration: 45, price: 0, location: 'Google Meet', color: '#34d399', description: 'A tour-style group session for admissions, onboarding, or product walkthroughs.', questions: ['How many people are joining you?'], capacity: 10 },
+  { id: 'class', format: 'group', name: 'Group Class', duration: 60, price: 25, location: 'Zoom', color: '#fb7185', description: 'A paid or free group class with limited seats per time slot.', questions: ['What is your experience level?'], capacity: 12 },
+  { id: 'panel-interview', format: 'collective', name: 'Panel Interview', duration: 60, price: 0, location: 'Microsoft Teams', color: '#a78bfa', description: 'Multiple hosts meet one invitee when everyone is available.', questions: ['Which role is this interview for?'] },
+  { id: 'product-discovery', format: 'collective', name: 'Product Discovery Call', duration: 45, price: 0, location: 'Google Meet', color: '#22d3ee', description: 'Bring several teammates into one discovery conversation with a prospect or client.', questions: ['What problem are you trying to solve?'] },
+  { id: 'sales-routing', format: 'round-robin', name: 'Sales Routing Call', duration: 30, price: 0, location: 'Zoom', color: '#bef264', description: 'Rotate one-on-one meetings across available teammates.', questions: ['Company size', 'What are you evaluating?'] },
+  { id: 'support-routing', format: 'round-robin', name: 'Support Triage Call', duration: 30, price: 0, location: 'Google Meet', color: '#f0abfc', description: 'Assign customers to the next available support teammate.', questions: ['What issue should we investigate?'] },
+  { id: 'onboarding-rotation', format: 'round-robin', name: 'Client Onboarding Session', duration: 45, price: 0, location: 'Google Meet', color: '#fdba74', description: 'Rotate onboarding sessions across the client services team.', questions: ['What product or service are you onboarding to?'] }
+];
+
 function integrationLogo(id, className = '') {
   const [src, label] = integrationAssets[id] || ['', id];
-  return `<span class="integration-brand ${className}"><img src="${src}" alt="${label} logo"></span>`;
+  return `<span class="integration-brand ${className}">${src ? `<img src="${src}" alt="${label} logo">` : `<b>${escapeHtml(String(label).slice(0, 2).toUpperCase())}</b>`}</span>`;
+}
+
+function toolLogo(id, name, className = 'marketing-logo') {
+  const [src, label] = integrationAssets[id] || ['', name];
+  const fallback = String(label || name || id).split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
+  return `<span class="integration-brand ${className} tool-logo tool-${id}">${src ? `<img src="${src}" alt="${escapeHtml(label)} logo">` : `<b>${escapeHtml(fallback)}</b>`}</span>`;
+}
+
+function eventFormatLabel(format = 'one-on-one') {
+  return ({ 'one-on-one': 'One-on-one', group: 'Group', collective: 'Collective', 'round-robin': 'Round robin' }[format] || 'One-on-one');
+}
+
+function slugifyClient(value = 'event') {
+  return String(value || 'event').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'event';
 }
 
 function hexToRgb(hex) {
@@ -170,8 +213,8 @@ function canManageWorkspace() {
 
 function allowedPages() {
   if (workspaceRole() === 'Member') return ['home', 'bookings', 'contacts', 'team', 'guest'];
-  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'contacts', 'availability', 'team', 'integrations', 'guest', 'settings'];
-  return ['home', 'events', 'bookings', 'contacts', 'availability', 'team', 'integrations', 'guest', 'profile', 'settings'];
+  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'contacts', 'availability', 'team', 'integrations', 'extensions', 'guest', 'settings'];
+  return ['home', 'events', 'bookings', 'contacts', 'availability', 'team', 'integrations', 'extensions', 'guest', 'profile', 'settings'];
 }
 
 function logo() {
@@ -216,6 +259,7 @@ function sidebar() {
     ['availability', 'Availability', I.avail],
     ['team', 'Team', I.users],
     ['integrations', 'Integrations', I.integ],
+    ['extensions', 'Extensions', I.ext],
     ['guest', 'Guest Page', I.ext],
     ['profile', 'Profile', I.edit],
     ['settings', 'Settings', I.settings],
@@ -275,7 +319,7 @@ function mobileNav() {
         <button data-nav="${item[0]}" class="mobile-nav-item${page === item[0] ? ' active' : ''}">
           <span>${item[2]}</span><small>${item[1]}</small>
         </button>`).join('')}
-      <button data-mobile-more class="mobile-nav-item${['team', 'contacts', 'integrations', 'guest', 'profile', 'settings'].includes(page) ? ' active' : ''}">
+      <button data-mobile-more class="mobile-nav-item${['team', 'contacts', 'integrations', 'extensions', 'guest', 'profile', 'settings'].includes(page) ? ' active' : ''}">
         <span>${I.dots}</span><small>More</small>
       </button>
     </nav>`;
@@ -286,6 +330,7 @@ function mobileMoreModal() {
     ['team', 'Team', I.users],
     ['contacts', 'Contacts', I.users],
     ['integrations', 'Integrations', I.integ],
+    ['extensions', 'Extensions', I.ext],
     ['guest', 'Guest Page', I.ext],
     ['profile', 'Profile', I.edit],
     ['settings', 'Settings', I.settings]
@@ -579,7 +624,7 @@ function eventTypeCard(e) {
       <div class="et-body">
         <div class="et-top">${eventIcon(e.color)}<button class="toggle${e.active ? ' on' : ''}" data-toggle-event="${e.id}"><span class="knob"></span></button></div>
         <h3 class="et-name">${e.name}</h3>
-        <div class="et-meta"><span>${I.clock} ${e.duration} min</span><span class="free">${money(e.price)}</span><span>${I.video} ${e.location}</span>${routing?.mode === 'round-robin' ? `<span>${I.users} Round robin</span>` : ''}</div>
+        <div class="et-meta"><span>${I.clock} ${e.duration} min</span><span class="free">${money(e.price)}</span><span>${I.video} ${e.location}</span><span>${I.users} ${eventFormatLabel(e.eventFormat || routing?.mode)}</span></div>
         <p class="et-desc">${e.description}</p>
         <div class="et-foot">
           <span class="et-count">${state.bookings.filter(b => b.eventTypeId === e.id).length} bookings</span>
@@ -992,6 +1037,59 @@ function integrationsV2() {
     </div>`);
 }
 
+function extensions() {
+  const publicLink = `${location.origin}/${state.user.slug}`;
+  const activeEvents = state.eventTypes.filter(event => event.active);
+  shell(`
+    <div class="page">
+      ${pageHead('Browser extensions', 'Share booking links from your browser, inbox, CRM, LinkedIn, and support tools.', `<button class="lime-btn head-btn" data-copy-extension-link="${publicLink}">${I.copy} Copy booking link</button>`)}
+      <section class="extensions-hero card">
+        <div>
+          <p class="eyebrow">Orbit anywhere</p>
+          <h2>Bring scheduling into the tabs where work happens.</h2>
+          <p>Use extension-ready links, quick event shortcuts, and browser actions to book meetings without context switching.</p>
+          <div class="extensions-actions">
+            <button class="lime-btn head-btn" data-copy-extension-link="${publicLink}">${I.copy} Copy public link</button>
+            <button class="ghost-btn head-btn" data-open-public>${I.ext} Open booking page</button>
+          </div>
+        </div>
+        <div class="extension-panel-preview">
+          <div class="extension-panel-head">${logo()}<button>${I.plus} Create</button></div>
+          <label>${I.search}<span>Search event types...</span></label>
+          ${activeEvents.slice(0, 3).map(event => `
+            <article class="extension-event-shortcut">
+              <span class="routing-color" style="background:${event.color}"></span>
+              <div><strong>${escapeHtml(event.name)}</strong><small>${event.duration} min · ${eventFormatLabel(event.eventFormat)}</small></div>
+              <button data-copy-extension-link="${location.origin}/${state.user.slug}?event=${event.slug}" title="Copy event link">${I.copy}</button>
+            </article>`).join('')}
+        </div>
+      </section>
+      <section class="extension-grid">
+        ${browserExtensions.map(extension => `
+          <article class="card extension-card">
+            <div class="extension-card-top">${toolLogo(extension.id, extension.browser, 'large')}<span class="it-badge info">${escapeHtml(extension.status)}</span></div>
+            <h3>${escapeHtml(extension.name)}</h3>
+            <p>${escapeHtml(extension.copy)}</p>
+            <div class="extension-card-actions">
+              <button class="ghost-btn it-btn" data-copy-bookmarklet="${extension.id}">${I.copy} Copy quick action</button>
+              <button class="lime-btn it-btn" data-open-extension-store="${extension.id}">Prepare ${escapeHtml(extension.browser)}</button>
+            </div>
+          </article>`).join('')}
+      </section>
+      <section class="extensions-workflows card">
+        <div class="card-head"><div><h3>Extension workflows</h3><p class="muted-p">Calendly-style browser extension behavior, adapted for Orbit.</p></div><span class="muted-tag">Launch-ready UX</span></div>
+        <div class="workflow-list compact">
+          ${[
+            ['Gmail and Outlook', 'Paste a booking link inside an email reply with one click.'],
+            ['LinkedIn and CRM pages', 'Copy a specific event type link while viewing a prospect or customer.'],
+            ['Support inboxes', 'Send guests to support triage, onboarding, or paid sessions.'],
+            ['Team scheduling', 'Use round robin or collective event shortcuts when the workspace has multiple hosts.']
+          ].map(([title, text]) => `<article><span>${I.check}</span><div><strong>${title}</strong><small>${text}</small></div></article>`).join('')}
+        </div>
+      </section>
+    </div>`);
+}
+
 function team() {
   const members = state.team?.members || [];
   const activeMembers = members.filter(member => member.active);
@@ -1237,13 +1335,6 @@ function marketingFooter() {
 }
 
 function landingPage() {
-  const integrations = [
-    ['google-calendar', 'Google Calendar'],
-    ['google-meet', 'Google Meet'],
-    ['zoom', 'Zoom'],
-    ['teams', 'Microsoft Teams'],
-    ['stripe', 'Stripe']
-  ];
   return `
     <main>
       <section class="landing-hero">
@@ -1301,9 +1392,47 @@ function landingPage() {
       </section>
 
       <section class="integrations-band">
-        <div><p class="eyebrow">Fits your workflow</p><h2>Connect the tools meetings already depend on.</h2></div>
-        <div class="integration-logos">${integrations.map(([id, name]) => `<div>${integrationLogo(id, 'marketing-logo')}<strong>${name}</strong></div>`).join('')}</div>
+        <div class="integrations-copy">
+          <p class="eyebrow">Fits your workflow</p>
+          <h2>Connect Orbit to the tools you already use.</h2>
+          <p>Bring calendars, video meetings, CRM, payments, messaging, automation, and browser workflows into one scheduling command center.</p>
+          <a class="marketing-inline-link" href="/features">View all integrations ${I.chevR}</a>
+        </div>
+        <div class="tools-showcase">
+          <div class="tools-grid">${marketingTools.map(([id, name]) => `<article class="tool-card">${toolLogo(id, name, 'marketing-logo')}<span>${escapeHtml(name)}</span></article>`).join('')}</div>
+          <div class="suite-grid">
+            <article class="suite-card">${toolLogo('google', 'Google suite', 'suite-logo')}<div><h3>Google suite</h3><p>Connect Google Calendar, Meet, Gmail, and Analytics-ready scheduling flows.</p></div>${I.ext}</article>
+            <article class="suite-card">${toolLogo('microsoft', 'Microsoft suite', 'suite-logo')}<div><h3>Microsoft suite</h3><p>Prepare Teams, Outlook, Azure SSO, and Microsoft 365 workflows for teams.</p></div>${I.ext}</article>
+          </div>
+        </div>
       </section>
+
+      <section class="extension-marketing">
+        <div class="extension-visual" aria-label="Orbit browser extension preview">
+          <div class="extension-demo-card">
+            <div class="extension-demo-head">${logo()}<button>${I.plus} Create</button></div>
+            <h3>Event types</h3>
+            <label>${I.search}<span>Search event types...</span></label>
+            <div class="extension-mini-host">${avatar('Diogo Palma', 38)}<strong>Diogo Palma</strong><span>${I.ext}</span><span>${I.check}</span></div>
+            <div class="extension-mini-event">
+              <strong>Follow-up Call</strong>
+              <small>30 min · One-on-one</small>
+              <div><button>${I.cal} Book meeting</button><button>${I.ext} Share availability</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="extension-copy">
+          <span class="extension-mark">${I.ext}</span>
+          <h2>Browser extensions</h2>
+          <p>Quickly find and share scheduling links from Gmail, LinkedIn, CRM pages, support inboxes, and anywhere your work already happens.</p>
+          <a class="marketing-inline-link" href="/signup">Start with extensions ${I.chevR}</a>
+          <ul class="extension-feature-list">
+            <li><strong>Browser extensions</strong><span>Share links without opening the dashboard.</span></li>
+            <li><strong>Automated workflows</strong><span>Keep booking actions close to email and CRM work.</span></li>
+            <li><strong>Routing forms</strong><span>Send guests to the right event type or teammate.</span></li>
+            <li><strong>Round robin & collective events</strong><span>Use team scheduling formats from the extension launcher.</span></li>
+          </ul>
+        </section>
 
       <section class="use-cases">
         <div class="section-heading"><p class="eyebrow">Built around real work</p><h2>One platform, many ways to meet.</h2></div>
@@ -1819,19 +1948,32 @@ async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
 }
 
 function openEventModal(id) {
-  const ev = state.eventTypes.find(e => e.id === id) || { name: '', slug: '', duration: 30, price: 0, location: state.settings?.preferences?.defaultMeetingMethod || 'Google Meet', color: '#c5f53c', active: true, description: '', questions: [] };
+  const ev = state.eventTypes.find(e => e.id === id) || { name: '', slug: '', duration: 30, price: 0, location: state.settings?.preferences?.defaultMeetingMethod || 'Google Meet', color: '#c5f53c', active: true, description: '', questions: [], eventFormat: 'one-on-one', capacity: 1 };
   const routing = state.team?.eventRouting?.[ev.id] || { mode: 'individual', memberIds: [state.user.id] };
   const members = state.team?.members?.filter(member => member.active) || [];
+  const format = ev.eventFormat || (routing.mode === 'round-robin' ? 'round-robin' : 'one-on-one');
   modal = `
     <div class="modal-backdrop">
-      <div class="modal">
+      <div class="modal event-modal">
         <h2>${id ? 'Edit' : 'New'} event type</h2>
         <form id="eventForm" data-id="${id || ''}" class="form-stack">
+          ${id ? '' : `
+            <section class="event-template-section">
+              <div class="modal-subhead"><strong>Start from a template</strong><span>Choose a proven format or write your own from scratch.</span></div>
+              <div class="event-template-grid">
+                ${eventTemplates.map(template => `
+                  <button type="button" class="event-template-card${template.id === 'custom' ? ' selected' : ''}" data-event-template="${template.id}">
+                    <span class="event-format-pill">${eventFormatLabel(template.format)}</span>
+                    <strong>${escapeHtml(template.name)}</strong>
+                    <small>${template.duration} min · ${template.capacity || 1} ${template.capacity > 1 ? 'seats' : 'host'}</small>
+                  </button>`).join('')}
+              </div>
+            </section>`}
           <label>Name<input name="name" required value="${escapeHtml(ev.name)}"></label>
           <label>Public slug<input name="slug" value="${escapeHtml(ev.slug || '')}" placeholder="strategy-session"></label>
-          <div class="form-3"><label>Duration<input name="duration" type="number" required value="${ev.duration}"></label><label>Price<input name="price" type="number" value="${ev.price || 0}"></label><label>Color<input name="color" type="color" value="${ev.color || '#c5f53c'}"></label></div>
-          <label>Location<select name="location"><option>Google Meet</option><option>Zoom</option><option>Microsoft Teams</option></select></label>
-          <label>Scheduling type<select name="schedulingMode"><option value="individual">Individual host</option><option value="round-robin">Round robin</option></select></label>
+          <div class="form-3"><label>Duration<input name="duration" type="number" required value="${ev.duration}"></label><label>Price<input name="price" type="number" value="${ev.price || 0}"></label><label>Seats<input name="capacity" type="number" min="1" value="${ev.capacity || 1}"></label></div>
+          <div class="form-3"><label>Color<input name="color" type="color" value="${ev.color || '#c5f53c'}"></label><label>Event format<select name="eventFormat"><option value="one-on-one">One-on-one</option><option value="group">Group</option><option value="collective">Collective</option><option value="round-robin">Round robin</option></select></label><label>Location<select name="location"><option>Google Meet</option><option>Zoom</option><option>Microsoft Teams</option></select></label></div>
+          <label>Host routing<select name="schedulingMode"><option value="individual">Individual host</option><option value="group">Group event</option><option value="collective">Collective availability</option><option value="round-robin">Round robin</option></select></label>
           <fieldset class="member-picker">
             <legend>Eligible hosts</legend>
             ${members.map(member => `<label class="member-check"><input type="checkbox" name="memberIds" value="${member.id}" ${routing.memberIds?.includes(member.id) ? 'checked' : ''}><span>${avatar(member.name, 28)}<span><strong>${escapeHtml(member.name)}</strong><small>${member.role}</small></span></span></label>`).join('')}
@@ -1845,7 +1987,26 @@ function openEventModal(id) {
     </div>`;
   render();
   $('[name="location"]').value = ev.location || 'Google Meet';
+  $('[name="eventFormat"]').value = format;
   $('[name="schedulingMode"]').value = routing.mode || 'individual';
+}
+
+function applyEventTemplate(templateId) {
+  const template = eventTemplates.find(item => item.id === templateId) || eventTemplates[0];
+  const form = $('#eventForm');
+  if (!form) return;
+  form.name.value = template.id === 'custom' ? '' : template.name;
+  form.slug.value = template.id === 'custom' ? '' : slugifyClient(template.name);
+  form.duration.value = template.duration || 30;
+  form.price.value = template.price || 0;
+  form.capacity.value = template.capacity || 1;
+  form.color.value = template.color || '#c5f53c';
+  form.location.value = template.location || state.settings?.preferences?.defaultMeetingMethod || 'Google Meet';
+  form.eventFormat.value = template.format || 'one-on-one';
+  form.schedulingMode.value = template.format === 'round-robin' ? 'round-robin' : template.format === 'collective' ? 'collective' : template.format === 'group' ? 'group' : 'individual';
+  form.description.value = template.description || '';
+  form.questions.value = (template.questions || []).join('\n');
+  document.querySelectorAll('[data-event-template]').forEach(button => button.classList.toggle('selected', button.dataset.eventTemplate === template.id));
 }
 
 async function saveEvent(e) {
@@ -1856,6 +2017,8 @@ async function saveEvent(e) {
   payload.active = fd.has('active');
   payload.memberIds = fd.getAll('memberIds');
   payload.questions = String(payload.questions || '').split('\n').map(q => q.trim()).filter(Boolean);
+  payload.eventFormat = payload.eventFormat || 'one-on-one';
+  payload.capacity = Number(payload.capacity || 1);
   state = await withBusy(e.submitter, 'Saving...', () => api(id ? `/api/event-types/${id}` : '/api/event-types', { method: id ? 'PATCH' : 'POST', body: payload }));
   modal = '';
   toast('Event type saved');
@@ -2533,9 +2696,13 @@ function bind() {
   if (document.querySelector('.signup-panel')) applyAuthStatus();
   document.querySelectorAll('[data-action="connect-calendar"]').forEach(b => b.onclick = startGoogleCalendarConnect);
   document.querySelectorAll('[data-action="copy-link"]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`${location.origin}/${state.user.slug}`); toast('Booking link copied'); });
-  document.querySelectorAll('[data-copy-event]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`${location.origin}/${state.user.slug}`); toast('Event link copied'); });
+  document.querySelectorAll('[data-copy-event]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`${location.origin}/${state.user.slug}${b.dataset.copyEvent ? `?event=${b.dataset.copyEvent}` : ''}`); toast('Event link copied'); });
+  document.querySelectorAll('[data-copy-extension-link]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(b.dataset.copyExtensionLink || `${location.origin}/${state.user.slug}`); toast('Extension link copied'); });
+  document.querySelectorAll('[data-copy-bookmarklet]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`Orbit ${b.dataset.copyBookmarklet} quick action: ${location.origin}/${state.user.slug}`); toast('Quick action copied'); });
+  document.querySelectorAll('[data-open-extension-store]').forEach(b => b.onclick = () => toast(`${cap(b.dataset.openExtensionStore)} extension package is ready for store publishing`));
   document.querySelectorAll('[data-new-event]').forEach(b => b.onclick = () => openEventModal());
   document.querySelectorAll('[data-edit-event]').forEach(b => b.onclick = () => openEventModal(b.dataset.editEvent));
+  document.querySelectorAll('[data-event-template]').forEach(b => b.onclick = () => applyEventTemplate(b.dataset.eventTemplate));
   document.querySelectorAll('[data-toggle-event]').forEach(b => b.onclick = async () => { const ev = state.eventTypes.find(e => e.id === b.dataset.toggleEvent); state = await api(`/api/event-types/${ev.id}`, { method: 'PATCH', body: { active: !ev.active } }); toast('Event updated'); render(); });
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { sessionStorage.setItem('bookingTab', b.dataset.tab); render(); });
   const search = $('#bookingSearch');
@@ -2652,6 +2819,7 @@ function render() {
   if (page === 'availability') return availability();
   if (page === 'team') return team();
   if (page === 'integrations') return integrationsV2();
+  if (page === 'extensions') return extensions();
   if (page === 'guest') return guest();
   if (page === 'profile') return profile();
   if (page === 'settings') return settings();

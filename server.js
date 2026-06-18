@@ -109,9 +109,14 @@ const seed = {
     googleCalendarConnected: false
   },
   eventTypes: [
-    { id: 'discovery', name: 'Discovery Call', slug: 'discovery', duration: 30, price: 0, active: true, location: 'Google Meet', color: '#c5f53c', description: 'A quick intro to understand your needs and see if we are a good fit.', questions: ['What should we cover?'] },
-    { id: 'strategy', name: 'Strategy Session', slug: 'strategy', duration: 60, price: 150, active: true, location: 'Zoom', color: '#7dd3fc', description: 'A focused session to align on your goals and create a winning plan.', questions: ['What would you like to focus on?', 'Anything else we should know?'] },
-    { id: 'implementation', name: 'Implementation Call', slug: 'implementation', duration: 90, price: 250, active: true, location: 'Microsoft Teams', color: '#f0abfc', description: 'Hands-on working session to get your project shipped.', questions: ['What are we implementing?'] }
+    { id: 'discovery', name: 'Discovery Call', slug: 'discovery', duration: 30, price: 0, active: true, location: 'Google Meet', color: '#c5f53c', eventFormat: 'one-on-one', capacity: 1, description: 'A quick intro to understand your needs and see if we are a good fit.', questions: ['What should we cover?'] },
+    { id: 'strategy', name: 'Strategy Session', slug: 'strategy', duration: 60, price: 150, active: true, location: 'Zoom', color: '#7dd3fc', eventFormat: 'one-on-one', capacity: 1, description: 'A focused session to align on your goals and create a winning plan.', questions: ['What would you like to focus on?', 'Anything else we should know?'] },
+    { id: 'implementation', name: 'Implementation Call', slug: 'implementation', duration: 90, price: 250, active: true, location: 'Microsoft Teams', color: '#f0abfc', eventFormat: 'collective', capacity: 1, description: 'Hands-on working session to get your project shipped.', questions: ['What are we implementing?'] },
+    { id: 'candidate-screen', name: 'Candidate Screen', slug: 'candidate-screen', duration: 30, price: 0, active: true, location: 'Google Meet', color: '#7dd3fc', eventFormat: 'one-on-one', capacity: 1, description: 'A structured first conversation with a candidate.', questions: ['Which role are you applying for?'] },
+    { id: 'office-hours', name: 'Office Hours', slug: 'office-hours', duration: 20, price: 0, active: true, location: 'Google Meet', color: '#facc15', eventFormat: 'one-on-one', capacity: 1, description: 'Short focused time for students, clients, or internal teammates.', questions: ['What topic should we focus on?'] },
+    { id: 'webinar', name: 'Webinar', slug: 'webinar', duration: 60, price: 0, active: true, location: 'Zoom', color: '#60a5fa', eventFormat: 'group', capacity: 25, description: 'A group event where multiple invitees can join the same time slot.', questions: ['What are you hoping to learn?'] },
+    { id: 'panel-interview', name: 'Panel Interview', slug: 'panel-interview', duration: 60, price: 0, active: true, location: 'Microsoft Teams', color: '#a78bfa', eventFormat: 'collective', capacity: 1, description: 'Multiple hosts meet one invitee when everyone is available.', questions: ['Which role is this interview for?'] },
+    { id: 'sales-routing', name: 'Sales Routing Call', slug: 'sales-routing', duration: 30, price: 0, active: true, location: 'Zoom', color: '#bef264', eventFormat: 'round-robin', capacity: 1, description: 'Rotate one-on-one meetings across available teammates.', questions: ['Company size', 'What are you evaluating?'] }
   ],
   availability: {
     timezone: 'Europe/Lisbon',
@@ -763,6 +768,16 @@ function slugify(value, fallback = 'user') {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
   return slug || fallback;
+}
+
+function schedulingMode(value) {
+  return ['individual', 'group', 'collective', 'round-robin'].includes(value) ? value : 'individual';
+}
+
+function eventFormat(value, mode = 'individual') {
+  if (['one-on-one', 'group', 'collective', 'round-robin'].includes(value)) return value;
+  if (mode === 'group' || mode === 'collective' || mode === 'round-robin') return mode;
+  return 'one-on-one';
 }
 
 function deepMerge(base, override = {}) {
@@ -2606,7 +2621,11 @@ function publicState(db) {
   db.availability.overrides ||= db.settings.dateOverrides || [];
   return {
     user: db.user,
-    eventTypes: db.eventTypes,
+    eventTypes: (db.eventTypes || []).map(event => ({
+      ...event,
+      eventFormat: eventFormat(event.eventFormat, db.team?.eventRouting?.[event.id]?.mode),
+      capacity: Math.max(1, Number(event.capacity || 1))
+    })),
     availability: db.availability,
     integrations: decorateIntegrations(db),
     team: normalizeTeam(db),
@@ -4085,6 +4104,7 @@ async function api(req, res, url) {
     const input = await body(req);
     if (!input.name || !input.duration) return send(res, 400, { error: 'Name and duration are required' });
     const id = crypto.randomUUID();
+    const mode = schedulingMode(input.schedulingMode);
     db.eventTypes.push({
       id,
       name: input.name,
@@ -4094,12 +4114,14 @@ async function api(req, res, url) {
       active: input.active === undefined ? true : Boolean(input.active),
       location: input.location || 'Google Meet',
       color: input.color || '#c5f53c',
+      eventFormat: eventFormat(input.eventFormat, mode),
+      capacity: Math.max(1, Number(input.capacity || 1)),
       description: input.description || '',
       questions: Array.isArray(input.questions) ? input.questions : String(input.questions || '').split('\n').map(q => q.trim()).filter(Boolean)
     });
     db.team = normalizeTeam(db);
     db.team.eventRouting[id] = {
-      mode: input.schedulingMode === 'round-robin' ? 'round-robin' : 'individual',
+      mode,
       memberIds: Array.isArray(input.memberIds) && input.memberIds.length ? input.memberIds : [db.user.id]
     };
     let nextDb;
@@ -4144,11 +4166,15 @@ async function api(req, res, url) {
     if (input.active !== undefined) ev.active = Boolean(input.active);
     db.team = normalizeTeam(db);
     if (input.schedulingMode !== undefined || input.memberIds !== undefined) {
+      const mode = schedulingMode(input.schedulingMode);
       db.team.eventRouting[id] = {
-        mode: input.schedulingMode === 'round-robin' ? 'round-robin' : 'individual',
+        mode,
         memberIds: Array.isArray(input.memberIds) && input.memberIds.length ? input.memberIds : [db.user.id]
       };
+      ev.eventFormat = eventFormat(input.eventFormat ?? ev.eventFormat, mode);
     }
+    if (input.eventFormat !== undefined) ev.eventFormat = eventFormat(input.eventFormat, db.team.eventRouting?.[id]?.mode);
+    if (input.capacity !== undefined) ev.capacity = Math.max(1, Number(input.capacity || 1));
     let nextDb;
     if (databaseProvider === 'supabase') {
       await supabaseRequest('event_types', {
