@@ -316,7 +316,7 @@ try {
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
   await assertVisible('text=Turn availability into meetings that move work forward.');
   await assertVisible('text=Sign up free');
-  await assertVisible('video.landing-hero-video');
+  await assertVisible('.product-screenshot video.product-video');
   await page.goto(`${base}/signup`, { waitUntil: 'networkidle' });
   await assertVisible('text=Create your free account');
   await assertVisible('[data-action="google-login"]');

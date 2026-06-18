@@ -458,7 +458,6 @@ body.is-offline::before {
 
 .landing-hero { position: relative; min-height: min(780px, calc(100vh - 76px)); overflow: hidden; display: flex; align-items: flex-end; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .landing-hero-bg { position: absolute; inset: 0; background: url('/orbit-dashboard.png') center 18% / cover no-repeat; }
-.landing-hero-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 18%; filter: saturate(.96) contrast(1.08); }
 .landing-hero-shade { position: absolute; inset: 0; background: rgba(2, 3, 2, .78); box-shadow: inset 0 -240px 180px rgba(2, 3, 2, .72); }
 .landing-hero-content { position: relative; z-index: 1; width: 100%; max-width: 1240px; margin: 0 auto; padding: 110px 30px 82px; }
 .landing-hero-content h1 { max-width: 900px; margin: 0; font-size: clamp(52px, 7vw, 94px); line-height: .98; letter-spacing: 0; }
@@ -485,7 +484,8 @@ body.is-offline::before {
 .product-showcase-copy li { display: flex; align-items: center; gap: 10px; color: var(--text-2); }
 .product-showcase-copy li svg { width: 17px; color: var(--lime); flex: none; }
 .product-screenshot { margin: 0; overflow: hidden; border: 1px solid var(--border-2); border-radius: 8px; box-shadow: var(--shadow); background: #080a08; }
-.product-screenshot img { display: block; width: 100%; height: auto; }
+.product-screenshot img, .product-video { display: block; width: 100%; height: auto; }
+.product-video { aspect-ratio: 16 / 9; object-fit: cover; object-position: center; filter: saturate(.96) contrast(1.05); }
 
 .integrations-band { max-width: 1240px; margin: 0 auto; padding: 112px 30px; display: grid; grid-template-columns: minmax(300px, .8fr) minmax(500px, 1.2fr); align-items: center; gap: 72px; }
 .integration-logos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
@@ -1052,7 +1052,6 @@ body.is-offline::before {
   .marketing-auth { margin-left: auto; }
   .landing-hero { min-height: 700px; }
   .landing-hero-bg { background-position: 60% 18%; }
-  .landing-hero-video { object-position: 60% 18%; }
   .landing-hero-content { padding: 92px 22px 62px; }
   .landing-hero-content h1 { font-size: clamp(44px, 12vw, 70px); }
   .workflow-section, .product-showcase, .integrations-band, .security-band { grid-template-columns: 1fr; }

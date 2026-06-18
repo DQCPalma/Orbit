@@ -1247,9 +1247,7 @@ function landingPage() {
   return `
     <main>
       <section class="landing-hero">
-        <video class="landing-hero-video" aria-label="Orbit scheduling product video" autoplay muted loop playsinline poster="/orbit-dashboard.png">
-          <source src="/orbit-launch.mp4" type="video/mp4">
-        </video>
+        <div class="landing-hero-bg" role="img" aria-label="Orbit scheduling dashboard"></div>
         <div class="landing-hero-shade"></div>
         <div class="landing-hero-content">
           <p class="eyebrow">Scheduling that runs itself</p>
@@ -1295,7 +1293,11 @@ function landingPage() {
           </ul>
           <a class="lime-btn marketing-primary" href="/signup">Create your workspace</a>
         </div>
-        <figure class="product-screenshot"><img src="/orbit-dashboard.png" alt="Orbit dashboard showing availability, event types, bookings, and integrations"></figure>
+        <figure class="product-screenshot">
+          <video class="product-video" aria-label="Orbit scheduling product video" autoplay muted loop playsinline poster="/orbit-dashboard.png">
+            <source src="/orbit-launch.mp4" type="video/mp4">
+          </video>
+        </figure>
       </section>
 
       <section class="integrations-band">
