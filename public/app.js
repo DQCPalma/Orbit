@@ -311,6 +311,62 @@ function t(text) {
   return i18n[languageName()]?.[text] || text;
 }
 
+Object.assign(i18n.Portuguese, {
+  Workspace: 'Workspace',
+  'Log out': 'Terminar sessão',
+  'Schedule command center': 'Centro de comando da agenda',
+  'Everything you need to run your schedule, in one place.': 'Tudo o que precisas para gerir a tua agenda, num só lugar.',
+  Upcoming: 'Próximas',
+  Meetings: 'Reuniões',
+  'Bookings this month': 'Reservas este mês',
+  Confirmed: 'Confirmadas',
+  Revenue: 'Receita',
+  'Mock payments': 'Pagamentos simulados',
+  'Create and manage the types of meetings people can book.': 'Cria e gere os tipos de reuniões que as pessoas podem reservar.',
+  'New event type': 'Novo tipo de evento',
+  'Every scheduled meeting in one place.': 'Todas as reuniões marcadas num só lugar.',
+  'People who book with your workspace, with history and internal notes.': 'Pessoas que reservam no teu workspace, com histórico e notas internas.',
+  'Set the hours you\'re open for bookings.': 'Define os horários em que aceitas reservas.',
+  'Save changes': 'Guardar alterações',
+  'Manage hosts, invitations, round-robin routing, and booking distribution.': 'Gere anfitriões, convites, rotação round-robin e distribuição de reservas.',
+  'Invite teammate': 'Convidar colega',
+  'Set how your public booking page appears to guests.': 'Define como a tua página pública de reservas aparece aos convidados.',
+  'Save profile': 'Guardar perfil',
+  'Control workspace preferences, guest policies, reminders, branding, and payment behavior.': 'Controla preferências do workspace, políticas para convidados, lembretes, marca e pagamentos.',
+  'Preferences, branding, security and data': 'Preferências, marca, segurança e dados',
+  'Public page identity and booking link': 'Identidade pública e link de reservas',
+  'Sign out on this device': 'Terminar sessão neste dispositivo',
+  'Guests can use their email link to pick a new time.': 'Os convidados podem usar o link recebido por email para escolher uma nova hora.',
+  'Guests can cancel from their booking management link.': 'Os convidados podem cancelar através do link de gestão da reserva.',
+  'Mark new paid or sensitive bookings for review later.': 'Marca novas reservas pagas ou sensíveis para revisão.',
+  'Adds an optional phone field to guest booking forms.': 'Adiciona um campo opcional de telefone aos formulários de reserva.',
+  'Email guests and hosts when a booking is created.': 'Envia email aos convidados e anfitriões quando uma reserva é criada.',
+  'Prepare reminder timing for future automation.': 'Prepara o timing dos lembretes para automação futura.',
+  'Public intro': 'Introdução pública',
+  'Show prices on public page': 'Mostrar preços na página pública',
+  'Display free or paid appointment pricing to guests.': 'Mostra aos convidados se a reunião é gratuita ou paga.',
+  'Checkout mode': 'Modo de checkout',
+  'Use Stripe when configured': 'Usar Stripe quando configurado',
+  'Mock payments only': 'Apenas pagamentos simulados',
+  'Account security': 'Segurança da conta',
+  Access: 'Acesso',
+  'Your Orbit data': 'Os teus dados Orbit',
+  Privacy: 'Privacidade',
+  'Download a portable copy of your workspace data or permanently close this account.': 'Descarrega uma cópia portátil dos dados do workspace ou fecha esta conta permanentemente.',
+  'Export workspace data': 'Exportar dados do workspace',
+  'Profile, event types, availability, bookings, team, preferences, and integration status.': 'Perfil, tipos de evento, disponibilidade, reservas, equipa, preferências e estado das integrações.',
+  'Delete Orbit account': 'Eliminar conta Orbit',
+  'Permanently removes this workspace and its booking data. This cannot be undone.': 'Remove permanentemente este workspace e os respetivos dados de reservas. Esta ação não pode ser anulada.',
+  'Launch readiness': 'Preparação de lançamento',
+  Production: 'Produção',
+  'Orbit checks the live environment without exposing credentials.': 'O Orbit verifica o ambiente live sem expor credenciais.',
+  'Checking production services...': 'A verificar serviços de produção...',
+  'Reminder hours before': 'Horas antes do lembrete',
+  'Booking page preview': 'Pré-visualização da página de reservas',
+  'Buttons, selected slots, badges, and Orbit marks use this accent.': 'Botões, horários selecionados, badges e marcas Orbit usam esta cor.',
+  'Confirm booking': 'Confirmar reserva'
+});
+
 function slugifyClient(value = 'event') {
   return String(value || 'event').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'event';
 }
@@ -444,7 +500,7 @@ function sidebar() {
       ${logo()}
       ${workspaces.length > 1 ? `
         <label class="workspace-picker">
-          <span>Workspace</span>
+          <span>${t('Workspace')}</span>
           <select data-workspace-switch>
             ${workspaces.map(workspace => `<option value="${workspace.id}" ${workspace.current ? 'selected' : ''}>${escapeHtml(workspace.name)} · ${workspace.role}</option>`).join('')}
           </select>
@@ -534,9 +590,9 @@ function accountMenuModal() {
           </div>
         </div>
         <div class="account-menu-actions">
-          ${allowedPages().includes('profile') ? `<button class="account-menu-row" data-nav="profile">${I.edit}<span><strong>Profile</strong><small>Public page identity and booking link</small></span></button>` : ''}
-          ${allowedPages().includes('settings') ? `<button class="account-menu-row" data-nav="settings">${I.settings}<span><strong>Settings</strong><small>Preferences, branding, security and data</small></span></button>` : ''}
-          <button class="account-menu-row danger" data-logout>${I.x}<span><strong>Log out</strong><small>Sign out on this device</small></span></button>
+          ${allowedPages().includes('profile') ? `<button class="account-menu-row" data-nav="profile">${I.edit}<span><strong>${t('Profile')}</strong><small>${t('Public page identity and booking link')}</small></span></button>` : ''}
+          ${allowedPages().includes('settings') ? `<button class="account-menu-row" data-nav="settings">${I.settings}<span><strong>${t('Settings')}</strong><small>${t('Preferences, branding, security and data')}</small></span></button>` : ''}
+          <button class="account-menu-row danger" data-logout>${I.x}<span><strong>${t('Log out')}</strong><small>${t('Sign out on this device')}</small></span></button>
         </div>
       </section>
     </div>`;
@@ -555,8 +611,8 @@ function pageHead(title, sub, children = '') {
   return `
     <header class="page-top">
       <div>
-        <h1 class="page-title">${title}</h1>
-        ${sub ? `<p class="page-sub">${sub}</p>` : ''}
+        <h1 class="page-title">${t(title)}</h1>
+        ${sub ? `<p class="page-sub">${t(sub)}</p>` : ''}
       </div>
       <div class="page-top-right">
         ${children}
@@ -575,7 +631,7 @@ function pageHead(title, sub, children = '') {
 }
 
 function statCard(label, value, unit, icon) {
-  return `<div class="stat card"><div class="stat-top"><span class="stat-label">${label}</span><span class="stat-ico">${icon}</span></div><div class="stat-value">${value}</div><div class="stat-unit">${unit}</div></div>`;
+  return `<div class="stat card"><div class="stat-top"><span class="stat-label">${t(label)}</span><span class="stat-ico">${icon}</span></div><div class="stat-value">${value}</div><div class="stat-unit">${t(unit)}</div></div>`;
 }
 
 function eventIcon(color) {
@@ -1404,7 +1460,7 @@ function settings() {
           <div class="card-head"><h3>${t('Notifications')}</h3><span class="muted-tag">${t('Email')}</span></div>
           ${settingCheck('emailConfirmations', t('Send confirmation emails'), 'Email guests and hosts when a booking is created.', prefs.emailConfirmations)}
           ${settingCheck('emailReminders', t('Send reminder emails'), 'Prepare reminder timing for future automation.', prefs.emailReminders)}
-          <label>Reminder hours before<input class="form-input" name="reminderHoursBefore" type="number" min="1" value="${prefs.reminderHoursBefore || 24}"></label>
+          <label>${t('Reminder hours before')}<input class="form-input" name="reminderHoursBefore" type="number" min="1" value="${prefs.reminderHoursBefore || 24}"></label>
         </section>
         <section id="settings-branding" class="card settings-card form-stack">
           <div class="card-head"><h3>${t('Public page branding')}</h3><span class="muted-tag">${t('Design')}</span></div>
@@ -1412,16 +1468,16 @@ function settings() {
             <label>${t('Accent color')}<input class="form-input" name="accentColor" type="color" value="${escapeHtml(branding.accentColor || '#c5f53c')}"></label>
             <label>${t('Theme')}<select class="form-select" name="theme">${['Dark lime','Light minimal','System'].map(x => `<option>${x}</option>`).join('')}</select></label>
           </div>
-          <label>Public intro<textarea class="form-textarea" name="publicIntro">${escapeHtml(branding.publicIntro || '')}</textarea></label>
+          <label>${t('Public intro')}<textarea class="form-textarea" name="publicIntro">${escapeHtml(branding.publicIntro || '')}</textarea></label>
           <div class="brand-preview">
             <span class="brand-preview-dot"></span>
             <div>
-              <strong>Booking page preview</strong>
-              <small>Buttons, selected slots, badges, and Orbit marks use this accent.</small>
+              <strong>${t('Booking page preview')}</strong>
+              <small>${t('Buttons, selected slots, badges, and Orbit marks use this accent.')}</small>
             </div>
-            <button type="button" class="lime-btn mini-lime">Confirm booking</button>
+            <button type="button" class="lime-btn mini-lime">${t('Confirm booking')}</button>
           </div>
-          ${settingCheck('showPricesOnPublicPage', 'Show prices on public page', 'Display free or paid appointment pricing to guests.', prefs.showPricesOnPublicPage)}
+          ${settingCheck('showPricesOnPublicPage', t('Show prices on public page'), 'Display free or paid appointment pricing to guests.', prefs.showPricesOnPublicPage)}
         </section>
         <section id="settings-payments" class="card settings-card form-stack">
           <div class="card-head"><h3>${t('Payments')}</h3><span class="muted-tag">${t('Stripe-ready')}</span></div>
@@ -1429,11 +1485,11 @@ function settings() {
             <label>${t('Provider')}<select class="form-select" name="paymentProvider"><option>stripe</option><option>mock</option></select></label>
             <label>${t('Currency')}<select class="form-select" name="currency">${['USD','EUR','GBP'].map(x => `<option>${x}</option>`).join('')}</select></label>
           </div>
-          <label>Checkout mode<select class="form-select" name="paymentMode"><option value="auto">Use Stripe when configured</option><option value="mock">Mock payments only</option></select></label>
+          <label>${t('Checkout mode')}<select class="form-select" name="paymentMode"><option value="auto">${t('Use Stripe when configured')}</option><option value="mock">${t('Mock payments only')}</option></select></label>
           <p class="muted-p">Stripe checkout is ${billing.checkoutReady ? 'ready on this environment' : 'waiting for STRIPE_SECRET_KEY in Vercel'}. Mock mode keeps paid booking tests moving before launch.</p>
         </section>
         <section id="settings-security" class="card settings-card form-stack">
-          <div class="card-head"><h3>Account security</h3><span class="muted-tag">Access</span></div>
+          <div class="card-head"><h3>${t('Account security')}</h3><span class="muted-tag">${t('Access')}</span></div>
           <div class="account-row">${avatar(state.user.name, 42)}<div><strong>${escapeHtml(state.user.name)}</strong><small>${escapeHtml(state.user.email || 'No email connected')}</small></div></div>
           <div id="authMethods" class="auth-methods"><p class="muted-p">Loading connected sign-in methods...</p></div>
           <div class="security-actions">
@@ -1444,21 +1500,21 @@ function settings() {
           <button type="button" class="ghost-btn head-btn danger" data-logout>Sign out on this device</button>
         </section>
         <section id="settings-data" class="card settings-card form-stack account-data-card">
-          <div class="card-head"><h3>Your Orbit data</h3><span class="muted-tag">Privacy</span></div>
-          <p class="muted-p">Download a portable copy of your workspace data or permanently close this account.</p>
+          <div class="card-head"><h3>${t('Your Orbit data')}</h3><span class="muted-tag">${t('Privacy')}</span></div>
+          <p class="muted-p">${t('Download a portable copy of your workspace data or permanently close this account.')}</p>
           <div class="data-control-row">
-            <div><strong>Export workspace data</strong><small>Profile, event types, availability, bookings, team, preferences, and integration status.</small></div>
+            <div><strong>${t('Export workspace data')}</strong><small>${t('Profile, event types, availability, bookings, team, preferences, and integration status.')}</small></div>
             <button type="button" class="ghost-btn head-btn" data-export-account>Download JSON</button>
           </div>
           <div class="data-control-row danger-zone">
-            <div><strong>Delete Orbit account</strong><small>Permanently removes this workspace and its booking data. This cannot be undone.</small></div>
+            <div><strong>${t('Delete Orbit account')}</strong><small>${t('Permanently removes this workspace and its booking data. This cannot be undone.')}</small></div>
             <button type="button" class="ghost-btn head-btn danger" data-delete-account>Delete account</button>
           </div>
         </section>
         <section id="settings-readiness" class="card settings-card form-stack account-data-card">
-          <div class="card-head"><h3>Launch readiness</h3><span class="muted-tag">Production</span></div>
-          <p class="muted-p">Orbit checks the live environment without exposing credentials.</p>
-          <div id="readinessChecks" class="readiness-grid"><p class="muted-p">Checking production services...</p></div>
+          <div class="card-head"><h3>${t('Launch readiness')}</h3><span class="muted-tag">${t('Production')}</span></div>
+          <p class="muted-p">${t('Orbit checks the live environment without exposing credentials.')}</p>
+          <div id="readinessChecks" class="readiness-grid"><p class="muted-p">${t('Checking production services...')}</p></div>
           <div class="security-actions">
             <button type="button" class="ghost-btn head-btn" data-refresh-readiness>Refresh checks</button>
             <button type="button" class="ghost-btn head-btn" data-test-email>Send test email</button>
@@ -1481,7 +1537,7 @@ function settings() {
 }
 
 function settingCheck(name, title, sub, checked) {
-  return `<label class="setting-check"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span><strong>${title}</strong><small>${sub}</small></span></label>`;
+  return `<label class="setting-check"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span><strong>${title}</strong><small>${t(sub)}</small></span></label>`;
 }
 
 function marketingNav() {
@@ -1872,6 +1928,8 @@ function authCompleteMarketing() {
 }
 
 function marketing(route = 'landing') {
+  document.documentElement.lang = 'en';
+  document.documentElement.dir = 'ltr';
   const pages = {
     features: {
       title: 'Scheduling features that feel calm under pressure',
