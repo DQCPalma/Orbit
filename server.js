@@ -156,6 +156,7 @@ async function readDb(options = {}) {
   if (databaseProvider === 'supabase') return readSupabaseDb(options);
   await ensureDb();
   const db = JSON.parse(await readFile(dbPath, 'utf8'));
+  db.customers ||= [];
   db.integrationConnections ||= {};
   db.team = normalizeTeam(db);
   return db;
@@ -176,6 +177,74 @@ async function writeDb(db) {
   return db;
 }
 
+function normalizeContacts(db) {
+  const contacts = new Map();
+  const eventTypes = new Map((db.eventTypes || []).map(event => [event.id, event]));
+  const upsert = (email, details = {}) => {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!normalizedEmail) return null;
+    const current = contacts.get(normalizedEmail) || {
+      id: details.id || normalizedEmail,
+      name: details.name || normalizedEmail.split('@')[0],
+      email: normalizedEmail,
+      phone: '',
+      notes: '',
+      bookingCount: 0,
+      upcomingCount: 0,
+      canceledCount: 0,
+      totalRevenue: 0,
+      lastBookingAt: '',
+      nextBookingAt: '',
+      createdAt: '',
+      updatedAt: ''
+    };
+    contacts.set(normalizedEmail, {
+      ...current,
+      ...Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined && value !== null && value !== '')),
+      email: normalizedEmail
+    });
+    return contacts.get(normalizedEmail);
+  };
+
+  for (const customer of db.customers || []) {
+    upsert(customer.email, {
+      id: customer.id,
+      name: customer.name,
+      phone: customer.phone,
+      notes: customer.notes,
+      createdAt: customer.createdAt || customer.created_at,
+      updatedAt: customer.updatedAt || customer.updated_at
+    });
+  }
+
+  const now = new Date();
+  for (const booking of db.bookings || []) {
+    const contact = upsert(booking.inviteeEmail, {
+      name: booking.inviteeName,
+      phone: booking.answers?.phone
+    });
+    if (!contact) continue;
+    if (!contact.notes && booking.answers?.notes) contact.notes = booking.answers.notes;
+    const event = eventTypes.get(booking.eventTypeId) || {};
+    const when = `${booking.date || ''}T${booking.time || '00:00'}:00`;
+    const isUpcoming = booking.status === 'upcoming' && new Date(when) >= now;
+    contact.bookingCount += 1;
+    contact.upcomingCount += isUpcoming ? 1 : 0;
+    contact.canceledCount += booking.status === 'canceled' ? 1 : 0;
+    if (booking.status !== 'canceled') contact.totalRevenue += Number(event.price || 0);
+    if (!contact.lastBookingAt || when > contact.lastBookingAt) contact.lastBookingAt = when;
+    if (isUpcoming && (!contact.nextBookingAt || when < contact.nextBookingAt)) contact.nextBookingAt = when;
+    if (!contact.updatedAt || booking.createdAt > contact.updatedAt) contact.updatedAt = booking.createdAt;
+  }
+
+  return [...contacts.values()]
+    .map(contact => ({
+      ...contact,
+      totalRevenue: Number(contact.totalRevenue || 0)
+    }))
+    .sort((a, b) => String(b.updatedAt || b.lastBookingAt || '').localeCompare(String(a.updatedAt || a.lastBookingAt || '')));
+}
+
 function accountExport(db) {
   return {
     exportedAt: new Date().toISOString(),
@@ -192,6 +261,7 @@ function accountExport(db) {
     eventTypes: db.eventTypes,
     availability: db.availability,
     bookings: db.bookings,
+    contacts: normalizeContacts(db),
     team: db.team,
     settings: db.settings,
     integrations: db.integrations.map(item => ({
@@ -1390,11 +1460,12 @@ async function readSupabaseDb({ userId, slug } = {}) {
     error.statusCode = 404;
     throw error;
   }
-  const [eventTypes, availabilityRows, integrations, bookings, calendarConnections, connectionRows] = await Promise.all([
+  const [eventTypes, availabilityRows, integrations, bookings, customers, calendarConnections, connectionRows] = await Promise.all([
     supabaseRequest('event_types', { query: `?owner_user_id=eq.${userRow.id}&select=*&order=created_at.asc` }),
     supabaseRequest('availability_rules', { query: `?owner_user_id=eq.${userRow.id}&select=*&limit=1` }),
     supabaseRequest('integrations', { query: `?owner_user_id=eq.${userRow.id}&select=*&order=created_at.asc` }),
     supabaseRequest('bookings', { query: `?owner_user_id=eq.${userRow.id}&select=*&order=created_at.asc` }),
+    supabaseRequest('customers', { query: `?owner_user_id=eq.${userRow.id}&select=*&order=updated_at.desc` }),
     supabaseRequest('google_calendar_connections', { query: `?owner_user_id=eq.${userRow.id}&select=*&limit=1` }),
     optionalSupabaseRequest('integration_connections', { query: `?owner_user_id=eq.${userRow.id}&select=*` }).catch(() => [])
   ]);
@@ -1460,6 +1531,15 @@ async function readSupabaseDb({ userId, slug } = {}) {
       metadata: row.metadata || {},
       lastTestedAt: row.last_tested_at
     }])),
+    customers: customers.map(customer => ({
+      id: customer.id,
+      name: customer.name,
+      email: customer.email,
+      phone: customer.phone,
+      notes: customer.notes,
+      createdAt: customer.created_at,
+      updatedAt: customer.updated_at
+    })),
     bookings: bookings.map(b => ({
       id: b.id,
       eventTypeId: b.event_type_id,
@@ -1587,12 +1667,31 @@ async function writeSupabaseDb(db) {
   }
 
   for (const b of db.bookings) {
-    let customer = (await supabaseRequest('customers', { query: `?owner_user_id=eq.${db.user.id}&email=eq.${encodeURIComponent(b.inviteeEmail)}&select=id&limit=1` }))[0];
+    const customerBody = {
+      owner_user_id: db.user.id,
+      name: b.inviteeName,
+      email: String(b.inviteeEmail || '').trim().toLowerCase(),
+      phone: b.answers?.phone || null,
+      notes: b.answers?.notes || null,
+      updated_at: new Date().toISOString()
+    };
+    let customer = (await supabaseRequest('customers', { query: `?owner_user_id=eq.${db.user.id}&email=eq.${encodeURIComponent(customerBody.email)}&select=id,phone,notes&limit=1` }))[0];
     if (!customer) {
       [customer] = await supabaseRequest('customers', {
         method: 'POST',
         query: '?select=*',
-        body: { owner_user_id: db.user.id, name: b.inviteeName, email: b.inviteeEmail }
+        body: customerBody
+      });
+    } else if (customerBody.phone || customerBody.notes || b.inviteeName) {
+      await supabaseRequest('customers', {
+        method: 'PATCH',
+        query: `?id=eq.${customer.id}`,
+        body: {
+          name: b.inviteeName,
+          phone: customer.phone || customerBody.phone,
+          notes: customer.notes || customerBody.notes,
+          updated_at: customerBody.updated_at
+        }
       });
     }
     if (b.meetingUrl || b.externalMeetingId) {
@@ -2513,6 +2612,7 @@ function publicState(db) {
     team: normalizeTeam(db),
     settings: db.settings,
     bookings: db.bookings,
+    contacts: normalizeContacts(db),
     access: db.access || null,
     workspaces: db.workspaces || null
   };
@@ -2520,8 +2620,19 @@ function publicState(db) {
 
 function publicBookingState(db) {
   const team = normalizeTeam(db);
+  const state = publicState(db);
   return {
-    ...publicState(db),
+    ...state,
+    user: {
+      id: state.user.id,
+      name: state.user.name,
+      title: state.user.title,
+      slug: state.user.slug,
+      timezone: state.user.timezone,
+      picture: state.user.picture,
+      googleCalendarConnected: state.user.googleCalendarConnected
+    },
+    integrations: [],
     team: {
       name: team.name,
       members: team.members.filter(member => member.active).map(member => ({
@@ -2532,7 +2643,10 @@ function publicBookingState(db) {
       })),
       eventRouting: team.eventRouting
     },
-    bookings: []
+    bookings: [],
+    contacts: [],
+    access: null,
+    workspaces: null
   };
 }
 
@@ -3256,6 +3370,66 @@ async function api(req, res, url) {
   if (method === 'GET' && url.pathname === '/api/account/export') {
     await writeAuditLog(db.user.id, 'account.exported', 'account', db.user.id);
     return send(res, 200, accountExport(db));
+  }
+
+  const customerMatch = url.pathname.match(/^\/api\/customers\/([^/]+)$/);
+  if (method === 'PATCH' && customerMatch) {
+    try {
+      const key = decodeURIComponent(customerMatch[1]);
+      const input = await body(req);
+      const updates = {
+        name: String(input.name || '').trim(),
+        phone: String(input.phone || '').trim(),
+        notes: String(input.notes || '').trim()
+      };
+      let nextDb;
+      if (databaseProvider === 'supabase') {
+        const query = isUuid(key)
+          ? `?owner_user_id=eq.${db.user.id}&id=eq.${key}&select=*`
+          : `?owner_user_id=eq.${db.user.id}&email=eq.${encodeURIComponent(key.toLowerCase())}&select=*`;
+        const existing = (await supabaseRequest('customers', { query }))[0];
+        if (!existing && !key.includes('@')) return send(res, 404, { error: 'Contact not found.' });
+        if (existing) {
+          await supabaseRequest('customers', {
+            method: 'PATCH',
+            query: `?id=eq.${existing.id}&owner_user_id=eq.${db.user.id}`,
+            body: { ...updates, name: updates.name || existing.name, updated_at: new Date().toISOString() }
+          });
+        } else {
+          await supabaseRequest('customers', {
+            method: 'POST',
+            body: {
+              owner_user_id: db.user.id,
+              email: key.toLowerCase(),
+              name: updates.name || key.split('@')[0],
+              phone: updates.phone,
+              notes: updates.notes
+            }
+          });
+        }
+        nextDb = await readSupabaseDb({ userId: db.user.id });
+        nextDb.access = db.access;
+        nextDb.workspaces = db.workspaces;
+      } else {
+        db.customers ||= [];
+        const normalizedKey = key.toLowerCase();
+        let customer = db.customers.find(item => item.id === key || String(item.email || '').toLowerCase() === normalizedKey);
+        if (!customer) {
+          if (!normalizedKey.includes('@')) return send(res, 404, { error: 'Contact not found.' });
+          customer = { id: crypto.randomUUID(), email: normalizedKey, createdAt: new Date().toISOString() };
+          db.customers.push(customer);
+        }
+        Object.assign(customer, updates, {
+          name: updates.name || customer.name || customer.email.split('@')[0],
+          updatedAt: new Date().toISOString()
+        });
+        nextDb = await writeDb(db);
+      }
+      await writeAuditLog(nextDb.user.id, 'customer.updated', 'customer', key);
+      return send(res, 200, publicState(nextDb));
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
   }
 
   if (method === 'DELETE' && url.pathname === '/api/account') {

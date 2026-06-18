@@ -169,9 +169,9 @@ function canManageWorkspace() {
 }
 
 function allowedPages() {
-  if (workspaceRole() === 'Member') return ['home', 'bookings', 'team', 'guest'];
-  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'availability', 'team', 'integrations', 'guest', 'settings'];
-  return ['home', 'events', 'bookings', 'availability', 'team', 'integrations', 'guest', 'profile', 'settings'];
+  if (workspaceRole() === 'Member') return ['home', 'bookings', 'contacts', 'team', 'guest'];
+  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'contacts', 'availability', 'team', 'integrations', 'guest', 'settings'];
+  return ['home', 'events', 'bookings', 'contacts', 'availability', 'team', 'integrations', 'guest', 'profile', 'settings'];
 }
 
 function logo() {
@@ -212,6 +212,7 @@ function sidebar() {
     ['home', 'Dashboard', I.home],
     ['events', 'Event Types', I.events],
     ['bookings', 'Bookings', I.book],
+    ['contacts', 'Contacts', I.users],
     ['availability', 'Availability', I.avail],
     ['team', 'Team', I.users],
     ['integrations', 'Integrations', I.integ],
@@ -273,7 +274,7 @@ function mobileNav() {
         <button data-nav="${item[0]}" class="mobile-nav-item${page === item[0] ? ' active' : ''}">
           <span>${item[2]}</span><small>${item[1]}</small>
         </button>`).join('')}
-      <button data-mobile-more class="mobile-nav-item${['team', 'integrations', 'guest', 'profile', 'settings'].includes(page) ? ' active' : ''}">
+      <button data-mobile-more class="mobile-nav-item${['team', 'contacts', 'integrations', 'guest', 'profile', 'settings'].includes(page) ? ' active' : ''}">
         <span>${I.dots}</span><small>More</small>
       </button>
     </nav>`;
@@ -282,6 +283,7 @@ function mobileNav() {
 function mobileMoreModal() {
   const items = [
     ['team', 'Team', I.users],
+    ['contacts', 'Contacts', I.users],
     ['integrations', 'Integrations', I.integ],
     ['guest', 'Guest Page', I.ext],
     ['profile', 'Profile', I.edit],
@@ -492,6 +494,90 @@ function bookings() {
       ${pageHead('Bookings', 'Every scheduled meeting in one place.', `<div class="search-box">${I.search}<input id="bookingSearch" placeholder="Search bookings..." value="${escapeHtml(q)}"></div>`)}
       <div class="tabs">${tabs.map(t => `<button class="tab${active === t ? ' active' : ''}" data-tab="${t}">${cap(t)}<span class="tab-count">${state.bookings.filter(b => b.status === t).length}</span></button>`).join('')}</div>
       ${dates.length ? dates.map(d => `<div class="book-group"><div class="book-date">${fmtDateLong(d)}</div><div class="card book-list">${groups[d].map(bookingRow).join('')}</div></div>`).join('') : `<div class="empty card">No ${active} bookings${q ? ' match your search' : ''}.</div>`}
+    </div>`);
+}
+
+function contactBookings(contact) {
+  return state.bookings
+    .filter(booking => String(booking.inviteeEmail || '').toLowerCase() === String(contact.email || '').toLowerCase())
+    .sort((a, b) => `${b.date}T${b.time}`.localeCompare(`${a.date}T${a.time}`));
+}
+
+function contactRow(contact, selectedEmail) {
+  const selected = String(contact.email).toLowerCase() === String(selectedEmail).toLowerCase();
+  return `
+    <button class="contact-row${selected ? ' active' : ''}" data-contact-select="${escapeHtml(contact.email)}">
+      ${avatar(contact.name || contact.email, 38)}
+      <span class="contact-row-main">
+        <strong>${escapeHtml(contact.name || contact.email)}</strong>
+        <small>${escapeHtml(contact.email)}</small>
+      </span>
+      <span class="contact-count">${contact.bookingCount || 0}</span>
+    </button>`;
+}
+
+function contacts() {
+  const allContacts = state.contacts || [];
+  const q = sessionStorage.getItem('contactSearch') || '';
+  const list = allContacts.filter(contact => !q || `${contact.name} ${contact.email} ${contact.phone || ''}`.toLowerCase().includes(q.toLowerCase()));
+  const savedSelected = sessionStorage.getItem('selectedContactEmail') || '';
+  const selected = list.find(contact => contact.email === savedSelected) || list[0] || null;
+  const history = selected ? contactBookings(selected) : [];
+  const repeatContacts = allContacts.filter(contact => Number(contact.bookingCount || 0) > 1).length;
+  const totalRevenue = allContacts.reduce((sum, contact) => sum + Number(contact.totalRevenue || 0), 0);
+  const canEditContacts = canManageWorkspace();
+  shell(`
+    <div class="page">
+      ${pageHead('Contacts', 'People who book with your workspace, with history and internal notes.', `<div class="search-box">${I.search}<input id="contactSearch" placeholder="Search contacts..." value="${escapeHtml(q)}"></div>`)}
+      <div class="stat-row">
+        ${statCard('Total contacts', allContacts.length, 'Known invitees', I.users)}
+        ${statCard('Repeat contacts', repeatContacts, 'Booked more than once', I.trend)}
+        ${statCard('Contact revenue', `$${totalRevenue}`, 'Across active bookings', I.globe)}
+      </div>
+      <div class="contacts-layout">
+        <section class="card contacts-list-card">
+          <div class="card-head"><h3>Customer directory</h3><span class="muted-tag">${list.length} shown</span></div>
+          <div class="contacts-list">
+            ${list.length ? list.map(contact => contactRow(contact, selected?.email || '')).join('') : '<div class="empty inset-empty">No contacts match this search.</div>'}
+          </div>
+        </section>
+        <section class="card contact-detail-card">
+          ${selected ? `
+            <div class="contact-detail-head">
+              ${avatar(selected.name || selected.email, 56)}
+              <div>
+                <h3>${escapeHtml(selected.name || selected.email)}</h3>
+                <p>${escapeHtml(selected.email)}</p>
+              </div>
+              <span class="contact-status">${selected.upcomingCount ? `${selected.upcomingCount} upcoming` : 'No upcoming'}</span>
+            </div>
+            <div class="contact-metrics">
+              <div><strong>${selected.bookingCount || 0}</strong><span>Bookings</span></div>
+              <div><strong>$${selected.totalRevenue || 0}</strong><span>Revenue</span></div>
+              <div><strong>${selected.canceledCount || 0}</strong><span>Canceled</span></div>
+            </div>
+            <form class="contact-notes form-stack" data-contact-form="${escapeHtml(selected.email)}">
+              <div class="form-2">
+                <label>Name<input class="form-input" name="name" value="${escapeHtml(selected.name || '')}" ${canEditContacts ? '' : 'disabled'}></label>
+                <label>Phone<input class="form-input" name="phone" value="${escapeHtml(selected.phone || '')}" ${canEditContacts ? '' : 'disabled'}></label>
+              </div>
+              <label>Internal notes<textarea class="form-textarea" name="notes" ${canEditContacts ? '' : 'disabled'} placeholder="Preferences, context, follow-up notes...">${escapeHtml(selected.notes || '')}</textarea></label>
+              ${canEditContacts ? `<button class="lime-btn head-btn" type="submit">${I.check} Save contact</button>` : '<p class="muted-p">Members can view contact history. Owners and admins can edit notes.</p>'}
+            </form>
+            <div class="contact-history">
+              <div class="card-head"><h3>Booking history</h3><span class="muted-tag">${history.length} meetings</span></div>
+              ${history.length ? history.map(booking => {
+                const event = eventById(booking.eventTypeId);
+                return `<article class="contact-history-row">
+                  <span class="book-bar" style="background:${event.color || 'var(--lime)'}"></span>
+                  <div><strong>${escapeHtml(event.name || 'Meeting')}</strong><small>${fmtDate(booking.date)} at ${fmtTime(booking.time)} · ${escapeHtml(booking.meetingMethod || 'Meeting')}</small></div>
+                  <span class="book-status ${booking.status}">${booking.status === 'upcoming' ? 'Upcoming' : booking.status === 'past' ? 'Completed' : 'Canceled'}</span>
+                </article>`;
+              }).join('') : '<div class="empty inset-empty">No booking history yet.</div>'}
+            </div>` : `
+            <div class="empty inset-empty">Contacts appear here after guests book meetings.</div>`}
+        </section>
+      </div>
     </div>`);
 }
 
@@ -1619,6 +1705,23 @@ async function saveProfile(e) {
   }
 }
 
+async function saveContact(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const email = form.dataset.contactForm;
+  const payload = Object.fromEntries(new FormData(form).entries());
+  try {
+    state = await withBusy(form.querySelector('button[type="submit"]'), 'Saving...', () => api(`/api/customers/${encodeURIComponent(email)}`, {
+      method: 'PATCH',
+      body: payload
+    }));
+    toast('Contact saved');
+    render();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
 async function saveSettings(e) {
   e?.preventDefault();
   const form = $('#settingsForm');
@@ -2197,6 +2300,13 @@ function bind() {
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { sessionStorage.setItem('bookingTab', b.dataset.tab); render(); });
   const search = $('#bookingSearch');
   if (search) search.oninput = () => { sessionStorage.setItem('bookingSearch', search.value); bookings(); };
+  const contactSearch = $('#contactSearch');
+  if (contactSearch) contactSearch.oninput = () => { sessionStorage.setItem('contactSearch', contactSearch.value); contacts(); };
+  document.querySelectorAll('[data-contact-select]').forEach(button => button.onclick = () => {
+    sessionStorage.setItem('selectedContactEmail', button.dataset.contactSelect);
+    render();
+  });
+  document.querySelectorAll('[data-contact-form]').forEach(form => form.onsubmit = saveContact);
   document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { state = await api(`/api/bookings/${b.dataset.cancel}`, { method: 'PATCH', body: { action: 'cancel' } }); toast('Booking canceled'); render(); });
   document.querySelectorAll('[data-reschedule]').forEach(b => b.onclick = () => openRescheduleModal(b.dataset.reschedule));
   document.querySelectorAll('[data-av-toggle]').forEach(b => b.onclick = () => { const day = state.availability.weekly.find(w => w.day === Number(b.dataset.avToggle)); day.enabled = !day.enabled; if (day.enabled && !day.ranges.length) day.ranges = [['09:00','17:00']]; render(); });
@@ -2298,6 +2408,7 @@ function render() {
   if (page === 'home') return home();
   if (page === 'events') return events();
   if (page === 'bookings') return bookings();
+  if (page === 'contacts') return contacts();
   if (page === 'availability') return availability();
   if (page === 'team') return team();
   if (page === 'integrations') return integrations();

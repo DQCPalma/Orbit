@@ -321,6 +321,34 @@ body.is-offline::before {
 .account-row small { display: block; margin-top: 3px; color: var(--muted); }
 .book-answer { margin-top: 7px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 
+.contacts-layout { display: grid; grid-template-columns: minmax(280px, .82fr) minmax(0, 1.48fr); gap: 20px; align-items: start; }
+.contacts-list-card, .contact-detail-card { padding: 22px; }
+.contacts-list { display: grid; gap: 8px; max-height: 680px; overflow: auto; padding-right: 2px; }
+.contact-row { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 12px; border: 1px solid transparent; border-radius: 12px; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.contact-row:hover, .contact-row.active { background: var(--surface-2); border-color: var(--border); }
+.contact-row.active { box-shadow: inset 3px 0 0 var(--lime); }
+.contact-row-main { min-width: 0; }
+.contact-row-main strong, .contact-row-main small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.contact-row-main strong { font-size: 13.5px; }
+.contact-row-main small { margin-top: 3px; color: var(--muted); font-size: 12.5px; }
+.contact-count { min-width: 26px; height: 24px; padding: 0 7px; border-radius: 999px; background: var(--lime-soft); color: var(--lime); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; }
+.contact-detail-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; margin-bottom: 20px; }
+.contact-detail-head h3 { margin: 0; font-size: 22px; letter-spacing: 0; }
+.contact-detail-head p { margin: 4px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.contact-status { padding: 7px 10px; border-radius: 999px; background: var(--lime-soft); color: var(--lime); font-size: 12px; font-weight: 800; white-space: nowrap; }
+.contact-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 20px; }
+.contact-metrics div { padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--inset); }
+.contact-metrics strong, .contact-metrics span { display: block; }
+.contact-metrics strong { font-size: 24px; line-height: 1; }
+.contact-metrics span { margin-top: 6px; color: var(--muted); font-size: 12.5px; }
+.contact-notes { margin-bottom: 24px; padding-bottom: 22px; border-bottom: 1px solid var(--border); }
+.contact-history { display: grid; gap: 10px; }
+.contact-history-row { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; align-items: center; gap: 13px; padding: 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--inset); }
+.contact-history-row .book-bar { position: static; width: 4px; height: 42px; border-radius: 999px; }
+.contact-history-row strong, .contact-history-row small { display: block; }
+.contact-history-row small { margin-top: 5px; color: var(--muted); overflow-wrap: anywhere; }
+.inset-empty { padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--inset); color: var(--muted); }
+
 .marketing { min-height: 100vh; background: var(--bg); }
 .marketing-nav { min-height: 76px; max-width: 1240px; margin: 0 auto; padding: 16px 30px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
 .marketing-brand { color: var(--text); text-decoration: none; }
@@ -729,10 +757,14 @@ body.is-offline::before {
   .team-layout { grid-template-columns: 1fr; }
 }
 @media (max-width: 1040px) {
-  .grid-2, .av-grid { grid-template-columns: 1fr; }
+  .grid-2, .av-grid, .contacts-layout { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {
   .stat-row, .et-grid, .it-grid, .integ-row { grid-template-columns: 1fr; }
+  .contact-detail-head { grid-template-columns: auto minmax(0, 1fr); }
+  .contact-status { grid-column: 2; justify-self: start; }
+  .contact-metrics, .contact-history-row { grid-template-columns: 1fr; }
+  .contact-history-row .book-bar { width: 100%; height: 4px; }
   .team-member-row { grid-template-columns: auto minmax(0, 1fr) auto auto; padding: 12px 0; }
   .team-role, .team-status { grid-column: 2; }
   .sidebar { width: 210px; }
