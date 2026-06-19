@@ -255,7 +255,7 @@ try {
   await page.click('[data-nav="extensions"]');
   await assertVisible('text=Browser extensions');
   await assertVisible('text=Chrome extension');
-  assert.equal(await page.locator('.extension-card').count(), 3);
+  assert.equal(await page.locator('.extension-card').count(), 5);
 
   await page.click('[data-nav="guest"]');
   await assertVisible('text=Select a date & time');
@@ -370,6 +370,22 @@ try {
   await assertVisible('text=Connect Orbit, boost productivity');
   await assertVisible('text=Sales & CRM');
   await assertVisible('text=Salesforce');
+  await page.goto(`${base}/integrations/claude`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Claude integration');
+  await assertVisible('text=AI');
+  await page.goto(`${base}/integrations/sales-crm`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Sales & CRM');
+  await assertVisible('text=HubSpot');
+  await page.goto(`${base}/features/browser-extensions`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Browser extensions');
+  await assertVisible('text=Gmail, Outlook, LinkedIn and CRM workflows');
+  await page.goto(`${base}/downloads/chrome-extension`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Chrome extension');
+  await assertVisible('text=Launch package');
+  await page.goto(`${base}/resources/help-center`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Help center');
+  await page.goto(`${base}/company/about`, { waitUntil: 'networkidle' });
+  await assertVisible('text=About us');
   await page.goto(`${base}/signup`, { waitUntil: 'networkidle' });
   await assertVisible('text=Create your free account');
   await assertVisible('[data-action="google-login"]');

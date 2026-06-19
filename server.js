@@ -144,7 +144,33 @@ const seed = {
     { id: 'zoom', name: 'Zoom', category: 'Video', connected: false, description: 'Auto-generate Zoom links.' },
     { id: 'google-meet', name: 'Google Meet', category: 'Video', connected: false, description: 'Create Meet links through Google Calendar.' },
     { id: 'teams', name: 'Microsoft Teams', category: 'Video', connected: false, description: 'Create Teams meetings automatically.' },
-    { id: 'stripe', name: 'Stripe', category: 'Payments', connected: false, description: 'Collect deposits and paid appointments.' }
+    { id: 'stripe', name: 'Stripe', category: 'Payments', connected: false, description: 'Collect deposits and paid appointments.' },
+    { id: 'gmail', name: 'Gmail', category: 'Email', connected: false, description: 'Share booking links from email workflows.' },
+    { id: 'outlook', name: 'Outlook', category: 'Email', connected: false, description: 'Prepare Outlook add-in and Microsoft inbox workflows.' },
+    { id: 'slack', name: 'Slack', category: 'Messaging', connected: false, description: 'Send booking activity into team channels.' },
+    { id: 'salesforce', name: 'Salesforce', category: 'Sales & CRM', connected: false, description: 'Route prospects from CRM records into Orbit scheduling.' },
+    { id: 'hubspot', name: 'HubSpot', category: 'Sales & CRM', connected: false, description: 'Keep booking actions close to pipeline and service workflows.' },
+    { id: 'activecampaign', name: 'ActiveCampaign', category: 'Sales & CRM', connected: false, description: 'Trigger scheduling from marketing automation journeys.' },
+    { id: 'linkedin', name: 'LinkedIn', category: 'Sales & CRM', connected: false, description: 'Share scheduling links while prospecting or recruiting.' },
+    { id: 'greenhouse', name: 'Greenhouse', category: 'Recruiting', connected: false, description: 'Coordinate candidate screens and panel interviews.' },
+    { id: 'zapier', name: 'Zapier', category: 'Automation', connected: false, description: 'Connect Orbit to thousands of workflow destinations.' },
+    { id: 'intercom', name: 'Intercom', category: 'Support', connected: false, description: 'Offer meetings directly from customer conversations.' },
+    { id: 'notion', name: 'Notion', category: 'Productivity', connected: false, description: 'Keep scheduling playbooks and links near team knowledge.' },
+    { id: 'claude', name: 'Claude', category: 'AI', connected: false, description: 'Prepare AI-assisted meeting briefs and follow-up workflows.' },
+    { id: 'paypal', name: 'PayPal', category: 'Payments', connected: false, description: 'Add additional global payment options.' },
+    { id: 'webex', name: 'Webex', category: 'Video', connected: false, description: 'Support enterprise video conferencing workflows.' },
+    { id: 'analytics', name: 'Analytics', category: 'Analytics', connected: false, description: 'Measure booking conversion and operational performance.' },
+    { id: 'api', name: 'Orbit API', category: 'Developer', connected: false, description: 'Build custom scheduling flows with endpoints and webhooks.' },
+    { id: 'webhooks', name: 'Webhooks', category: 'Developer', connected: false, description: 'Send booking and cancellation events into custom systems.' },
+    { id: 'embed', name: 'Website embeds', category: 'Embed', connected: false, description: 'Place booking flows and event links inside websites and campaigns.' },
+    { id: 'sso', name: 'SSO', category: 'Security', connected: false, description: 'Prepare identity provider login and enterprise account controls.' },
+    { id: 'audit', name: 'Audit readiness', category: 'Security', connected: false, description: 'Track launch, compliance, and operational readiness checks.' },
+    { id: 'chrome', name: 'Chrome extension', category: 'Extensions', connected: false, description: 'Use Orbit from Gmail, LinkedIn, CRM pages, and web apps.' },
+    { id: 'edge', name: 'Edge extension', category: 'Extensions', connected: false, description: 'Bring Orbit into Microsoft Edge and M365 browser workflows.' },
+    { id: 'firefox', name: 'Firefox extension', category: 'Extensions', connected: false, description: 'Prepare Firefox quick scheduling actions.' },
+    { id: 'safari', name: 'Safari extension', category: 'Extensions', connected: false, description: 'Prepare Safari and Apple ecosystem scheduling actions.' },
+    { id: 'ios-app', name: 'iOS app', category: 'Extensions', connected: false, description: 'Prepare App Store packaging after PWA launch validation.' },
+    { id: 'android-app', name: 'Android app', category: 'Extensions', connected: false, description: 'Prepare Google Play packaging after PWA launch validation.' }
   ],
   integrationConnections: {},
   team: {
@@ -741,9 +767,17 @@ function integrationConfiguration(provider) {
   return configuration[provider] ?? false;
 }
 
+function mergedIntegrations(db) {
+  const items = new Map((seed.integrations || []).map(integration => [integration.id, { ...integration }]));
+  for (const integration of db.integrations || []) {
+    items.set(integration.id, { ...(items.get(integration.id) || {}), ...integration });
+  }
+  return [...items.values()];
+}
+
 function decorateIntegrations(db) {
   const connections = db.integrationConnections || {};
-  return db.integrations.map(integration => {
+  return mergedIntegrations(db).map(integration => {
     const provider = integration.id;
     const connection = connections[provider];
     const connected = provider === 'google-calendar' || provider === 'google-meet'
@@ -3940,7 +3974,7 @@ async function api(req, res, url) {
   const connectMatch = url.pathname.match(/^\/api\/integrations\/([^/]+)\/connect$/);
   if (method === 'GET' && connectMatch) {
     const provider = connectMatch[1];
-    if (!db.integrations.some(item => item.id === provider)) return send(res, 404, { error: 'Integration not found.' });
+    if (!mergedIntegrations(db).some(item => item.id === provider)) return send(res, 404, { error: 'Integration not found.' });
     if (provider === 'google-calendar' || provider === 'google-meet') {
       return redirect(res, '/api/integrations/google-calendar');
     }

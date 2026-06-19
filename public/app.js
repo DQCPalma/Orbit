@@ -1,8 +1,10 @@
 const $ = (q, el = document) => el.querySelector(q);
 const app = $('#app');
 let state;
-const pathSlug = location.pathname.split('/').filter(Boolean)[0] || '';
-const marketingRoutes = new Set(['', 'pricing', 'features', 'solutions', 'resources', 'integrations', 'contact', 'terms', 'privacy', 'login', 'signup', 'forgot-password', 'reset-password', 'auth']);
+const pathParts = location.pathname.split('/').filter(Boolean);
+const pathSlug = pathParts[0] || '';
+const detailSlug = pathParts[1] || '';
+const marketingRoutes = new Set(['', 'pricing', 'features', 'solutions', 'resources', 'integrations', 'company', 'downloads', 'contact', 'terms', 'privacy', 'login', 'signup', 'forgot-password', 'reset-password', 'auth']);
 const isMarketingPage = marketingRoutes.has(pathSlug) && (pathSlug || !location.hash);
 const publicSlug = marketingRoutes.has(pathSlug) ? '' : pathSlug;
 const isPublicBookingPage = Boolean(publicSlug);
@@ -117,7 +119,13 @@ const integrationAssets = {
   android: ['/integrations/android.svg', 'Google Play'],
   api: ['/integrations/api.svg', 'API'],
   analytics: ['/integrations/analytics.svg', 'Analytics'],
-  claude: ['/integrations/claude.svg', 'Claude']
+  claude: ['/integrations/claude.svg', 'Claude'],
+  webhooks: ['/integrations/api.svg', 'Webhooks'],
+  embed: ['/integrations/api.svg', 'Website embeds'],
+  sso: ['/integrations/microsoft.svg', 'SSO'],
+  audit: ['/integrations/analytics.svg', 'Audit readiness'],
+  'ios-app': ['/integrations/apple.svg', 'iOS app'],
+  'android-app': ['/integrations/android.svg', 'Android app']
 };
 
 const languageOptions = [
@@ -202,83 +210,169 @@ const marketingTools = [
 ];
 
 const browserExtensions = [
-  { id: 'chrome', name: 'Chrome extension', browser: 'Chrome', status: 'Available soon', href: '#extensions', copy: 'Share Orbit links from Gmail, LinkedIn, Salesforce, and any webpage.' },
-  { id: 'edge', name: 'Microsoft Edge add-on', browser: 'Edge', status: 'Available soon', href: '#extensions', copy: 'Use Orbit directly inside Microsoft 365, Outlook web, and your daily browser.' },
-  { id: 'firefox', name: 'Firefox extension', browser: 'Firefox', status: 'Planned', href: '#extensions', copy: 'Quick copy booking links and create meetings without opening the dashboard.' }
+  { id: 'chrome', name: 'Chrome extension', browser: 'Chrome', status: 'Package ready', href: '/downloads/chrome-extension', copy: 'Share Orbit links from Gmail, LinkedIn, Salesforce, and any webpage.' },
+  { id: 'edge', name: 'Microsoft Edge add-on', browser: 'Edge', status: 'Package ready', href: '/downloads/edge-extension', copy: 'Use Orbit directly inside Microsoft 365, Outlook web, and your daily browser.' },
+  { id: 'firefox', name: 'Firefox extension', browser: 'Firefox', status: 'Store prep', href: '/downloads/firefox-extension', copy: 'Quick copy booking links and create meetings without opening the dashboard.' },
+  { id: 'safari', name: 'Safari extension', browser: 'Safari', status: 'Planned', href: '/downloads/safari-extension', copy: 'Prepare Orbit links for Apple users across Safari and iOS workflows.' },
+  { id: 'outlook', name: 'Outlook add-in', browser: 'Outlook', status: 'Spec ready', href: '/downloads/outlook-add-in', copy: 'Insert booking links directly inside Outlook compose windows.' }
+];
+
+const featureCatalog = [
+  ['scheduling-automation', 'Scheduling automation', 'Let guests book while Orbit handles rules, conflicts, notifications, and follow-up actions.', ['Real-time availability windows', 'Buffers, notice periods, and booking limits', 'Self-service guest rescheduling']],
+  ['meeting-assistant', 'Meeting assistant', 'Prepare notes, meeting context, and next actions around every scheduled conversation.', ['Invitee questions before the meeting', 'Customer history in one place', 'AI-ready handoff fields for tools like Claude']],
+  ['contacts', 'Contacts', 'Turn every invitee into a useful customer record with booking history and internal notes.', ['Automatic customer directory', 'Revenue and booking history', 'Private internal notes']],
+  ['payments', 'Payments', 'Collect deposits, paid consultation fees, and appointment payments before a meeting is confirmed.', ['Stripe-ready checkout', 'Mock mode for safe testing', 'Paid and free event types']],
+  ['availability', 'Customizable availability', 'Model the real shape of your working week without forcing guests through calendar back-and-forth.', ['Weekly working hours', 'Date overrides', 'Time zone aware scheduling']],
+  ['mobile-apps', 'Mobile apps', 'Use responsive Orbit screens today and prepare native iOS and Android wrappers when marketplace launch begins.', ['Installable PWA', 'Tablet-friendly layouts', 'Native roadmap for App Store and Google Play']],
+  ['browser-extensions', 'Browser extensions', 'Share booking links from email, CRM, LinkedIn, support tools, and any page where work happens.', ['Chrome and Edge package checklist', 'Quick event shortcuts', 'Gmail, Outlook, LinkedIn and CRM workflows']],
+  ['routing', 'Meeting routing', 'Send guests to the right person or group with individual, collective, and round-robin event types.', ['Round robin host pools', 'Collective availability', 'Team assignment visibility']],
+  ['event-types', 'Event Types', 'Create precise booking options for discovery calls, paid sessions, interviews, classes, webinars, and custom flows.', ['Template library', 'Free-form custom events', 'Questions, prices, colors, locations, capacity']],
+  ['embeds', 'Email & website embeds', 'Bring scheduling into websites, signatures, landing pages, and email outreach.', ['Public booking links', 'Embed-ready event URLs', 'Share snippets for campaigns']],
+  ['reminders', 'Reminders & follow-ups', 'Keep guests and hosts aligned before and after every meeting.', ['Confirmation emails', 'Reminder timing controls', 'Reschedule and cancellation links']],
+  ['polls', 'Meeting polls', 'Plan multi-person meetings by collecting preferred times before publishing a final booking.', ['Poll roadmap', 'Availability voting model', 'Team scheduling foundation']],
+  ['analytics', 'Analytics', 'Understand booking volume, conversion, revenue, and operational health.', ['Dashboard metrics', 'Revenue signals', 'Launch readiness checks']],
+  ['admin', 'Admin management', 'Run Orbit as a workspace with roles, permissions, setup checks, and account controls.', ['Owner, admin, member roles', 'Workspace settings', 'Security and export controls']]
+];
+
+const solutionCatalog = [
+  ['individuals', 'For individuals', 'Launch a clean booking page, connect your calendar, and stop negotiating meeting times.'],
+  ['small-business', 'For small businesses', 'Coordinate clients, paid calls, team availability, and support handoffs from one workspace.'],
+  ['enterprise', 'For large companies', 'Prepare role-based scheduling, team routing, security settings, and integration governance.'],
+  ['sales', 'Sales', 'Route demos, discovery, follow-up calls, and paid advisory sessions from CRM and outreach workflows.'],
+  ['recruiting', 'Recruiting', 'Schedule candidate screens, panel interviews, and hiring team availability with less admin work.'],
+  ['customer-success', 'Customer success', 'Run onboarding, check-ins, escalations, and success reviews with structured guest intake.'],
+  ['education', 'Education', 'Offer office hours, group classes, webinars, tours, and admissions interviews.'],
+  ['consulting', 'Consulting', 'Sell discovery, strategy, implementation, and expert sessions with clear intake questions.']
+];
+
+const resourceCatalog = [
+  ['help-center', 'Help center', 'Step-by-step support content for account setup, calendar sync, bookings, billing, and troubleshooting.'],
+  ['resource-center', 'Resource center', 'Guides and playbooks for launching a scheduling operation around Orbit.'],
+  ['blog', 'Blog', 'Product thinking, launch notes, scheduling strategy, and workflow ideas.'],
+  ['customer-stories', 'Customer stories', 'Examples of how service businesses, teams, and solo operators use Orbit.'],
+  ['learning-hub', 'Learning hub', 'Practical lessons for availability design, event type strategy, and guest experience.'],
+  ['community', 'Orbit community', 'A future home for templates, workflows, and scheduling operators.'],
+  ['developer-tools', 'Developer tools', 'API, webhook, embed, and extension primitives for custom scheduling products.'],
+  ['release-notes', 'Release notes', 'Track product improvements, migrations, integrations, and launch readiness changes.'],
+  ['compare', 'Compare', 'Understand how Orbit compares to traditional scheduling tools and calendar-only workflows.']
+];
+
+const companyCatalog = [
+  ['about', 'About us', 'Orbit is building a calm scheduling operating system for modern service businesses and teams.'],
+  ['leadership', 'Leadership', 'A lean product-led company focused on speed, clarity, reliability, and customer trust.'],
+  ['careers', 'Careers', 'Join the team building scheduling infrastructure for people who run their work through meetings.'],
+  ['newsroom', 'Newsroom', 'Product announcements, launch updates, and company milestones.'],
+  ['partners', 'Become a partner', 'Work with Orbit on implementation, templates, integrations, and customer workflows.']
+];
+
+const integrationCatalog = [
+  ['google-calendar', 'Google Calendar', 'Google ecosystem', 'Calendar sync, conflict protection, and event creation.'],
+  ['google-meet', 'Google Meet', 'Google ecosystem', 'Meet links managed through Google Calendar events.'],
+  ['gmail', 'Gmail', 'Google ecosystem', 'Share booking links from email and customer conversations.'],
+  ['google', 'Google Analytics', 'Google ecosystem', 'Prepare analytics-ready scheduling and conversion flows.'],
+  ['teams', 'Microsoft Teams', 'Microsoft ecosystem', 'Create Teams meetings for Microsoft 365 workspaces.'],
+  ['outlook', 'Outlook', 'Microsoft ecosystem', 'Calendar and inbox workflows for Microsoft-heavy teams.'],
+  ['microsoft', 'Microsoft 365', 'Microsoft ecosystem', 'SSO, Teams, Outlook, and enterprise scheduling readiness.'],
+  ['zoom', 'Zoom', 'Video conferencing', 'Create Zoom meeting links for demos, consulting, coaching, and support.'],
+  ['webex', 'Webex', 'Video conferencing', 'Support enterprise video meeting workflows.'],
+  ['stripe', 'Stripe', 'Payment processors', 'Collect payment for paid appointments and deposits.'],
+  ['paypal', 'PayPal', 'Payment processors', 'Add global payment options for paid sessions.'],
+  ['salesforce', 'Salesforce', 'Sales & CRM', 'Route prospects from CRM records into the right event type.'],
+  ['hubspot', 'HubSpot', 'Sales & CRM', 'Keep booking workflows close to pipeline and customer records.'],
+  ['activecampaign', 'ActiveCampaign', 'Sales & CRM', 'Trigger scheduling from marketing automation journeys.'],
+  ['linkedin', 'LinkedIn', 'Sales & CRM', 'Share booking links during prospecting, recruiting, and networking.'],
+  ['greenhouse', 'Greenhouse', 'Recruiting & ATS', 'Coordinate candidate screens and panel interviews.'],
+  ['slack', 'Slack', 'Email messaging', 'Send booking activity and reminders into team channels.'],
+  ['intercom', 'Intercom', 'Email messaging', 'Offer meetings directly from support and customer conversations.'],
+  ['notion', 'Notion', 'Productivity', 'Document meeting playbooks and keep scheduling links near knowledge.'],
+  ['zapier', 'Zapier', 'API & connectors', 'Connect Orbit to thousands of workflow destinations.'],
+  ['claude', 'Claude', 'AI', 'Prepare AI-assisted scheduling workflows, meeting briefs, and follow-up notes.'],
+  ['api', 'Orbit API', 'API & connectors', 'Build custom scheduling flows with Orbit endpoints and webhooks.'],
+  ['webhooks', 'Webhooks', 'API & connectors', 'Send booking, cancellation, payment, and routing events into your own systems.'],
+  ['embed', 'Website embeds', 'Embed Orbit', 'Place booking flows, event links, and scheduling CTAs inside websites and campaigns.'],
+  ['sso', 'SSO', 'Security & compliance', 'Prepare enterprise login policies, identity provider controls, and team access governance.'],
+  ['audit', 'Audit readiness', 'Security & compliance', 'Track operational settings, integrations, and account controls before launch.'],
+  ['analytics', 'Analytics', 'Analytics', 'Measure booking conversion, source performance, and operations.'],
+  ['chrome', 'Chrome extension', 'Extensions & Apps', 'Use Orbit from Gmail, LinkedIn, CRM pages, and web apps.'],
+  ['edge', 'Edge extension', 'Extensions & Apps', 'Bring Orbit into Microsoft Edge and M365 browser workflows.'],
+  ['firefox', 'Firefox extension', 'Extensions & Apps', 'Prepare quick scheduling actions for Firefox users.'],
+  ['safari', 'Safari extension', 'Extensions & Apps', 'Prepare Safari and Apple ecosystem scheduling actions.'],
+  ['ios-app', 'iOS app', 'Extensions & Apps', 'Install Orbit as a mobile-first scheduling workspace and prepare App Store packaging.'],
+  ['android-app', 'Android app', 'Extensions & Apps', 'Install Orbit on Android and prepare Google Play packaging.']
 ];
 
 const footerGroups = [
   ['Product', [
-    ['Scheduling automation', '/features#scheduling-automation'],
-    ['Meeting assistant', '/features#meeting-assistant'],
-    ['Contacts', '/features#contacts'],
-    ['Payments', '/features#payments'],
-    ['Customizable availability', '/features#availability'],
-    ['Mobile apps', '/features#mobile-apps'],
-    ['Browser extensions', '/features#browser-extensions'],
-    ['Meeting routing', '/features#routing'],
-    ['Event Types', '/features#event-types'],
-    ['Email & website embeds', '/features#embeds'],
-    ['Reminders & follow-ups', '/features#reminders'],
-    ['Meeting polls', '/features#polls'],
-    ['Analytics', '/features#analytics'],
-    ['Admin management', '/features#admin']
+    ['Scheduling automation', '/features/scheduling-automation'],
+    ['Meeting assistant', '/features/meeting-assistant'],
+    ['Contacts', '/features/contacts'],
+    ['Payments', '/features/payments'],
+    ['Customizable availability', '/features/availability'],
+    ['Mobile apps', '/features/mobile-apps'],
+    ['Browser extensions', '/features/browser-extensions'],
+    ['Meeting routing', '/features/routing'],
+    ['Event Types', '/features/event-types'],
+    ['Email & website embeds', '/features/embeds'],
+    ['Reminders & follow-ups', '/features/reminders'],
+    ['Meeting polls', '/features/polls'],
+    ['Analytics', '/features/analytics'],
+    ['Admin management', '/features/admin']
   ]],
   ['Integrations', [
-    ['Google ecosystem', '/integrations#google'],
-    ['Microsoft ecosystem', '/integrations#microsoft'],
-    ['Calendars', '/integrations#calendars'],
-    ['Video conferencing', '/integrations#video'],
-    ['Payment processors', '/integrations#payments'],
-    ['Sales & CRM', '/integrations#sales-and-crm'],
-    ['Recruiting & ATS', '/integrations#recruiting'],
-    ['Email messaging', '/integrations#email'],
-    ['Embed Orbit', '/integrations#embed'],
-    ['Analytics', '/integrations#analytics'],
-    ['API & connectors', '/integrations#api'],
-    ['Security & compliance', '/integrations#security']
+    ['Google ecosystem', '/integrations/google-ecosystem'],
+    ['Microsoft ecosystem', '/integrations/microsoft-ecosystem'],
+    ['Calendars', '/integrations/calendars'],
+    ['Video conferencing', '/integrations/video-conferencing'],
+    ['Payment processors', '/integrations/payment-processors'],
+    ['Sales & CRM', '/integrations/sales-crm'],
+    ['Recruiting & ATS', '/integrations/recruiting-ats'],
+    ['Email messaging', '/integrations/email-messaging'],
+    ['Embed Orbit', '/integrations/embed-orbit'],
+    ['Analytics', '/integrations/analytics'],
+    ['API & connectors', '/integrations/api-connectors'],
+    ['Security & compliance', '/integrations/security-compliance']
   ]],
   ['Orbit', [
     ['Pricing', '/pricing'],
     ['Product overview', '/features'],
     ['Solutions', '/solutions'],
-    ['For individuals', '/solutions#individuals'],
-    ['For small businesses', '/solutions#small-business'],
-    ['For large companies', '/solutions#enterprise'],
-    ['Compare', '/resources#compare'],
+    ['For individuals', '/solutions/individuals'],
+    ['For small businesses', '/solutions/small-business'],
+    ['For large companies', '/solutions/enterprise'],
+    ['Compare', '/resources/compare'],
     ['Security', '/privacy#security'],
     ['Sign up for free', '/signup'],
     ['Talk to us', '/contact'],
     ['Get a demo', '/contact#demo']
   ]],
   ['Resources', [
-    ['Help center', '/resources#help'],
-    ['Resource center', '/resources'],
-    ['Blog', '/resources#blog'],
-    ['Customer stories', '/resources#stories'],
-    ['Learning hub', '/resources#learning'],
-    ['Orbit community', '/resources#community'],
-    ['Developer tools', '/resources#developers'],
-    ['Release notes', '/resources#release-notes']
+    ['Help center', '/resources/help-center'],
+    ['Resource center', '/resources/resource-center'],
+    ['Blog', '/resources/blog'],
+    ['Customer stories', '/resources/customer-stories'],
+    ['Learning hub', '/resources/learning-hub'],
+    ['Orbit community', '/resources/community'],
+    ['Developer tools', '/resources/developer-tools'],
+    ['Release notes', '/resources/release-notes']
   ]],
   ['Company', [
-    ['About us', '/resources#about'],
-    ['Leadership', '/resources#leadership'],
-    ['Careers', '/resources#careers'],
-    ['Newsroom', '/resources#newsroom'],
+    ['About us', '/company/about'],
+    ['Leadership', '/company/leadership'],
+    ['Careers', '/company/careers'],
+    ['Newsroom', '/company/newsroom'],
     ['Become a partner', '/contact#partners'],
     ['Contact us', '/contact']
   ]]
 ];
 
 const downloadLinks = [
-  ['apple', 'App Store', '/resources#ios'],
-  ['android', 'Google Play', '/resources#android'],
-  ['chrome', 'Chrome extension', '/features#browser-extensions'],
-  ['edge', 'Edge extension', '/features#browser-extensions'],
-  ['firefox', 'Firefox extension', '/features#browser-extensions'],
-  ['safari', 'Safari extension', '/features#browser-extensions'],
-  ['outlook', 'Outlook add-in', '/integrations#microsoft']
+  ['apple', 'App Store', '/downloads/ios-app'],
+  ['android', 'Google Play', '/downloads/android-app'],
+  ['chrome', 'Chrome extension', '/downloads/chrome-extension'],
+  ['edge', 'Edge extension', '/downloads/edge-extension'],
+  ['firefox', 'Firefox extension', '/downloads/firefox-extension'],
+  ['safari', 'Safari extension', '/downloads/safari-extension'],
+  ['outlook', 'Outlook add-in', '/downloads/outlook-add-in']
 ];
 
 const eventTemplates = [
@@ -2133,7 +2227,7 @@ function landingPage() {
           <p class="eyebrow">Fits your workflow</p>
           <h2>Connect Orbit to the tools you already use.</h2>
           <p>Bring calendars, video meetings, CRM, payments, messaging, automation, and browser workflows into one scheduling command center.</p>
-          <a class="marketing-inline-link" href="/features">View all integrations ${I.chevR}</a>
+          <a class="marketing-inline-link" href="/integrations">View all integrations ${I.chevR}</a>
         </div>
         <div class="tools-showcase">
           <div class="tools-grid">${marketingTools.map(([id, name]) => `<article class="tool-card">${toolLogo(id, name, 'marketing-logo')}<span>${escapeHtml(name)}</span></article>`).join('')}</div>
@@ -2204,6 +2298,199 @@ function landingPage() {
     </main>`;
 }
 
+function catalogDetailPage(kind, item, options = {}) {
+  const [slug, title, summary, bullets = []] = item;
+  const label = options.label || kind;
+  const related = options.related || [];
+  return `
+    <main class="detail-page">
+      <section class="detail-hero">
+        <div>
+          <p class="eyebrow">${escapeHtml(label)}</p>
+          <h1>${escapeHtml(title)}</h1>
+          <p>${escapeHtml(summary)}</p>
+          <div class="marketing-actions">
+            <a class="lime-btn marketing-primary" href="/signup">Start for free</a>
+            <a class="ghost-btn marketing-secondary" href="/contact">Talk to us</a>
+          </div>
+        </div>
+        <div class="detail-product-card">
+          <span class="detail-mark">${I.check}</span>
+          <h2>What Orbit gives you</h2>
+          <ul>${bullets.map(point => `<li>${I.check}<span>${escapeHtml(point)}</span></li>`).join('')}</ul>
+        </div>
+      </section>
+      <section class="detail-grid">
+        ${[
+          ['Setup path', 'Start with a clean workspace, connect your calendar, choose your rules, then publish the booking flow.'],
+          ['Operational control', 'Keep the public experience simple while the host workspace handles availability, routing, notifications, and records.'],
+          ['Launch readiness', 'Use Orbit checks, settings, and integrations to move from prototype to a customer-ready product.']
+        ].map(([heading, text]) => `<article class="detail-card"><h3>${heading}</h3><p>${text}</p></article>`).join('')}
+      </section>
+      ${related.length ? `<section class="related-links"><h2>Related Orbit pages</h2><div>${related.map(([text, href]) => `<a href="${href}">${escapeHtml(text)} ${I.chevR}</a>`).join('')}</div></section>` : ''}
+    </main>`;
+}
+
+function integrationCategorySlug(category = '') {
+  const map = {
+    'google ecosystem': 'google-ecosystem',
+    'microsoft ecosystem': 'microsoft-ecosystem',
+    calendars: 'calendars',
+    calendar: 'calendars',
+    'video conferencing': 'video-conferencing',
+    video: 'video-conferencing',
+    'payment processors': 'payment-processors',
+    payments: 'payment-processors',
+    'sales & crm': 'sales-crm',
+    'recruiting & ats': 'recruiting-ats',
+    recruiting: 'recruiting-ats',
+    'email messaging': 'email-messaging',
+    email: 'email-messaging',
+    'api & connectors': 'api-connectors',
+    automation: 'api-connectors',
+    developer: 'api-connectors',
+    analytics: 'analytics',
+    'security & compliance': 'security-compliance',
+    'extensions & apps': 'extensions-apps',
+    extensions: 'extensions-apps',
+    ai: 'ai'
+  };
+  return map[String(category).toLowerCase()] || slugifyClient(category);
+}
+
+function integrationCategoryName(slug = '') {
+  const found = {
+    'google-ecosystem': 'Google ecosystem',
+    'microsoft-ecosystem': 'Microsoft ecosystem',
+    calendars: 'Calendars',
+    'video-conferencing': 'Video conferencing',
+    'payment-processors': 'Payment processors',
+    'sales-crm': 'Sales & CRM',
+    'recruiting-ats': 'Recruiting & ATS',
+    'email-messaging': 'Email messaging',
+    'embed-orbit': 'Embed Orbit',
+    analytics: 'Analytics',
+    'api-connectors': 'API & connectors',
+    'security-compliance': 'Security & compliance',
+    'extensions-apps': 'Extensions & Apps',
+    ai: 'AI'
+  };
+  return found[slug] || slug.replace(/-/g, ' ').replace(/\b\w/g, char => char.toUpperCase());
+}
+
+function integrationDetailPage(slug) {
+  const byId = integrationCatalog.find(([id]) => id === slug);
+  const byName = integrationCatalog.find(([, title]) => slugifyClient(title) === slug);
+  const item = byId || byName || integrationCatalog.find(([id]) => id === 'api');
+  const [id, title, category, summary] = item;
+  const related = integrationCatalog
+    .filter(candidate => candidate[2] === category && candidate[0] !== id)
+    .slice(0, 4)
+    .map(([candidateId, candidateTitle]) => [candidateTitle, `/integrations/${candidateId}`]);
+  return `
+    <main class="detail-page integration-detail-page">
+      <section class="detail-hero">
+        <div>
+          <p class="eyebrow">${escapeHtml(category)}</p>
+          <h1>${escapeHtml(title)} integration</h1>
+          <p>${escapeHtml(summary)}</p>
+          <div class="marketing-actions">
+            <a class="lime-btn marketing-primary" href="/signup">Connect in Orbit</a>
+            <a class="ghost-btn marketing-secondary" href="/contact">Request setup help</a>
+          </div>
+        </div>
+        <div class="detail-integration-card">
+          ${toolLogo(id, title, 'detail-integration-logo')}
+          <h2>${escapeHtml(title)}</h2>
+          <p>${escapeHtml(summary)}</p>
+          <span class="it-badge info">${escapeHtml(category)}</span>
+        </div>
+      </section>
+      <section class="detail-grid">
+        ${[
+          ['Connect', 'Add credentials or OAuth setup in Vercel, then authorize the provider from Orbit integrations.'],
+          ['Use', 'Attach the integration to event types, booking pages, notifications, routing, or workflow handoffs.'],
+          ['Verify', 'Run Orbit connection tests, create a dummy booking, and confirm the expected data or meeting link appears.']
+        ].map(([heading, text]) => `<article class="detail-card"><h3>${heading}</h3><p>${text}</p></article>`).join('')}
+      </section>
+      <section class="related-links"><h2>Related integrations</h2><div>${related.map(([text, href]) => `<a href="${href}">${escapeHtml(text)} ${I.chevR}</a>`).join('')}<a href="/integrations/${integrationCategorySlug(category)}">View ${escapeHtml(category)} ${I.chevR}</a></div></section>
+    </main>`;
+}
+
+function integrationCategoryPage(slug) {
+  const title = integrationCategoryName(slug);
+  const categoryGroups = {
+    calendars: ['Google ecosystem', 'Microsoft ecosystem', 'Calendars'],
+    'video-conferencing': ['Video conferencing'],
+    'payment-processors': ['Payment processors'],
+    'sales-crm': ['Sales & CRM'],
+    'recruiting-ats': ['Recruiting & ATS'],
+    'email-messaging': ['Email messaging'],
+    analytics: ['Analytics'],
+    ai: ['AI'],
+    'api-connectors': ['API & connectors', 'Automation'],
+    'extensions-apps': ['Extensions & Apps'],
+    'security-compliance': ['Security & compliance']
+  };
+  const categories = categoryGroups[slug] || [title];
+  const items = integrationCatalog.filter(([, , category]) => categories.includes(category) || integrationCategorySlug(category) === slug || slugifyClient(category) === slug);
+  const shown = items.length ? items : integrationCatalog.slice(0, 12);
+  return `
+    <main class="integrations-page">
+      <section class="integrations-page-hero compact">
+        <div>
+          <p class="eyebrow">Apps & integrations</p>
+          <h1>${escapeHtml(title)}</h1>
+          <p>Connect Orbit with the tools in this category and keep scheduling close to the workflows your customers already use.</p>
+          <div class="marketing-actions"><a class="lime-btn marketing-primary" href="/signup">Start connecting</a><a class="ghost-btn marketing-secondary" href="/integrations">All integrations</a></div>
+        </div>
+        <div class="integration-orbit-visual small">${shown.slice(0, 6).map(([id, name]) => `<span>${toolLogo(id, name, 'orbit-node-logo')}</span>`).join('')}</div>
+      </section>
+      <section class="directory-grid standalone">
+        ${shown.map(([id, name, category, text]) => `
+          <article class="directory-card" id="${id}">
+            ${toolLogo(id, name, 'directory-logo')}
+            <small>${escapeHtml(category)}</small>
+            <h3>${escapeHtml(name)}</h3>
+            <p>${escapeHtml(text)}</p>
+            <a href="/integrations/${id}">Learn more ${I.chevR}</a>
+          </article>`).join('')}
+      </section>
+    </main>`;
+}
+
+function downloadDetailPage(slug) {
+  const normalized = slug.replace(/-/g, ' ');
+  const extension = browserExtensions.find(item => slug.includes(item.id)) || browserExtensions.find(item => slug.includes('outlook')) || browserExtensions[0];
+  const mobile = slug.includes('ios') || slug.includes('android');
+  const title = mobile ? (slug.includes('ios') ? 'Orbit for iOS' : 'Orbit for Android') : extension.name;
+  return `
+    <main class="detail-page">
+      <section class="detail-hero">
+        <div>
+          <p class="eyebrow">Downloads</p>
+          <h1>${escapeHtml(title)}</h1>
+          <p>${mobile ? 'Orbit is installable as a fast PWA today, with native store packaging prepared as the mobile product matures.' : escapeHtml(extension.copy)}</p>
+          <div class="marketing-actions"><a class="lime-btn marketing-primary" href="/signup">Create workspace</a><a class="ghost-btn marketing-secondary" href="/features/browser-extensions">Extension features</a></div>
+        </div>
+        <div class="detail-product-card">
+          ${toolLogo(mobile ? (slug.includes('ios') ? 'apple' : 'android') : extension.id, title, 'detail-integration-logo')}
+          <h2>Launch package</h2>
+          <ul>
+            <li>${I.check}<span>Quick booking link access</span></li>
+            <li>${I.check}<span>Event type shortcuts</span></li>
+            <li>${I.check}<span>Store listing checklist</span></li>
+          </ul>
+        </div>
+      </section>
+      <section class="detail-grid">
+        <article class="detail-card"><h3>Current status</h3><p>${mobile ? 'PWA install is available now. Native app wrappers should follow after core web workflows are stable.' : escapeHtml(extension.status)}</p></article>
+        <article class="detail-card"><h3>What it does</h3><p>Copies public booking links, event-specific links, and share snippets without navigating through the full dashboard.</p></article>
+        <article class="detail-card"><h3>Next production step</h3><p>Package store assets, privacy disclosures, screenshots, and final manifest settings before public submission.</p></article>
+      </section>
+    </main>`;
+}
+
 function integrationsMarketingPage() {
   const heroLogos = [
     ['zoom', 'Zoom'], ['teams', 'Microsoft Teams'], ['salesforce', 'Salesforce'],
@@ -2215,40 +2502,20 @@ function integrationsMarketingPage() {
     ['linkedin', 'LinkedIn', 'Share scheduling links from prospecting, recruiting, and relationship workflows.']
   ];
   const categories = [
-    ['All', '#all'],
+    ['All', '/integrations'],
     ['Popular', '#popular'],
-    ['Extensions & Apps', '#extensions'],
-    ['Sales & CRM', '#sales-and-crm'],
-    ['Calendars', '#calendars'],
-    ['Video conferencing', '#video'],
-    ['Payments', '#payments'],
-    ['Recruiting & ATS', '#recruiting'],
-    ['Email messaging', '#email'],
-    ['Analytics', '#analytics'],
-    ['API & connectors', '#api']
+    ['Extensions & Apps', '/integrations/extensions-apps'],
+    ['Sales & CRM', '/integrations/sales-crm'],
+    ['Calendars', '/integrations/calendars'],
+    ['Video conferencing', '/integrations/video-conferencing'],
+    ['Payments', '/integrations/payment-processors'],
+    ['Recruiting & ATS', '/integrations/recruiting-ats'],
+    ['Email messaging', '/integrations/email-messaging'],
+    ['Analytics', '/integrations/analytics'],
+    ['AI', '/integrations/ai'],
+    ['API & connectors', '/integrations/api-connectors']
   ];
-  const cards = [
-    ['salesforce', 'Salesforce', 'Sales & CRM', 'Route prospects from CRM work into the right booking flow.'],
-    ['hubspot', 'HubSpot', 'Sales & CRM', 'Keep scheduling close to pipeline, contact, and service workflows.'],
-    ['activecampaign', 'ActiveCampaign', 'Sales & CRM', 'Trigger scheduling from marketing automation and customer journeys.'],
-    ['linkedin', 'LinkedIn', 'Sales & CRM', 'Share availability while prospecting, recruiting, or networking.'],
-    ['google-calendar', 'Google Calendar', 'Calendars', 'Sync availability, protect busy time, and create calendar events.'],
-    ['outlook', 'Outlook Calendar', 'Calendars', 'Prepare Microsoft calendar workflows for Outlook-heavy teams.'],
-    ['google-meet', 'Google Meet', 'Video conferencing', 'Add Meet links automatically for Google-connected meetings.'],
-    ['zoom', 'Zoom', 'Video conferencing', 'Create Zoom meeting links for demos, coaching, and support calls.'],
-    ['teams', 'Microsoft Teams', 'Video conferencing', 'Prepare Teams meetings for Microsoft 365 workspaces.'],
-    ['stripe', 'Stripe', 'Payments', 'Charge for appointments, packages, and paid consultations.'],
-    ['paypal', 'PayPal', 'Payments', 'Support additional payment options for global customers.'],
-    ['gmail', 'Gmail', 'Email messaging', 'Share booking links and meeting updates from email workflows.'],
-    ['slack', 'Slack', 'Email messaging', 'Send booking activity into team channels and operational workflows.'],
-    ['greenhouse', 'Greenhouse', 'Recruiting & ATS', 'Coordinate candidate screens and panel interviews.'],
-    ['zapier', 'Zapier', 'API & connectors', 'Connect Orbit to thousands of automation destinations.'],
-    ['intercom', 'Intercom', 'Support', 'Let support teams offer meeting links from customer conversations.'],
-    ['notion', 'Notion', 'Productivity', 'Document meeting workflows and keep links close to team knowledge.'],
-    ['claude', 'Claude', 'AI', 'Prepare AI-assisted meeting workflows and follow-up notes.'],
-    ['analytics', 'Analytics', 'Analytics', 'Understand booking conversion, traffic, and operational performance.'],
-    ['api', 'API', 'API & connectors', 'Build custom scheduling flows with Orbit endpoints and webhooks.']
-  ];
+  const cards = integrationCatalog;
   return `
     <main class="integrations-page">
       <section class="integrations-page-hero">
@@ -2271,7 +2538,7 @@ function integrationsMarketingPage() {
             <p class="eyebrow">Featured</p>
             <h2>${title}</h2>
             <p>${text}</p>
-            <a class="marketing-inline-link" href="#${slugifyClient(title)}">Learn more ${I.chevR}</a>
+            <a class="marketing-inline-link" href="/integrations/${id}">Learn more ${I.chevR}</a>
           </article>`).join('')}
       </section>
 
@@ -2285,7 +2552,7 @@ function integrationsMarketingPage() {
             <label class="integration-search">${I.search}<input placeholder="Search for an integration" aria-label="Search integrations"></label>
             <span>Viewing: ${cards.length} integrations</span>
           </div>
-          <div class="directory-section-label" id="sales-and-crm">Sales & CRM</div>
+          <div class="directory-section-label" id="sales-and-crm">Integration directory</div>
           <div class="directory-grid">
             ${cards.map(([id, title, category, text]) => `
               <article class="directory-card" id="${slugifyClient(title)}">
@@ -2293,7 +2560,7 @@ function integrationsMarketingPage() {
                 <small>${category}</small>
                 <h3>${title}</h3>
                 <p>${text}</p>
-                <a href="/signup">Connect ${I.chevR}</a>
+                <a href="/integrations/${id}">Learn more ${I.chevR}</a>
               </article>`).join('')}
           </div>
         </div>
@@ -2468,8 +2735,53 @@ function marketing(route = 'landing') {
     startMarketingVideos();
     return;
   }
+  if (route === 'features' && detailSlug) {
+    const item = featureCatalog.find(([slug]) => slug === detailSlug) || featureCatalog[0];
+    app.innerHTML = `<div class="marketing">${marketingNav()}${catalogDetailPage('feature', item, {
+      eyebrow: 'Product feature',
+      related: featureCatalog.filter(([slug]) => slug !== item[0]).slice(0, 4).map(([slug, title]) => [title, `/features/${slug}`])
+    })}${marketingFooter()}</div>`;
+    startMarketingVideos();
+    return;
+  }
+  if (route === 'solutions' && detailSlug) {
+    const item = solutionCatalog.find(([slug]) => slug === detailSlug) || solutionCatalog[0];
+    app.innerHTML = `<div class="marketing">${marketingNav()}${catalogDetailPage('solution', item, {
+      eyebrow: 'Solution',
+      related: solutionCatalog.filter(([slug]) => slug !== item[0]).slice(0, 4).map(([slug, title]) => [title, `/solutions/${slug}`])
+    })}${marketingFooter()}</div>`;
+    startMarketingVideos();
+    return;
+  }
+  if (route === 'resources' && detailSlug) {
+    const item = resourceCatalog.find(([slug]) => slug === detailSlug) || resourceCatalog[0];
+    app.innerHTML = `<div class="marketing">${marketingNav()}${catalogDetailPage('resource', item, {
+      eyebrow: 'Resource',
+      related: resourceCatalog.filter(([slug]) => slug !== item[0]).slice(0, 4).map(([slug, title]) => [title, `/resources/${slug}`])
+    })}${marketingFooter()}</div>`;
+    startMarketingVideos();
+    return;
+  }
+  if (route === 'company') {
+    const item = companyCatalog.find(([slug]) => slug === detailSlug) || ['company', 'Company', 'Orbit is being built as a focused scheduling company for modern service teams.', ['Product-led scheduling', 'Reliable customer support', 'Privacy-first operations']];
+    app.innerHTML = `<div class="marketing">${marketingNav()}${catalogDetailPage('company', item, {
+      eyebrow: 'Company',
+      related: companyCatalog.filter(([slug]) => slug !== item[0]).slice(0, 4).map(([slug, title]) => [title, `/company/${slug}`])
+    })}${marketingFooter()}</div>`;
+    startMarketingVideos();
+    return;
+  }
+  if (route === 'downloads') {
+    app.innerHTML = `<div class="marketing">${marketingNav()}${downloadDetailPage(detailSlug || 'chrome-extension')}${marketingFooter()}</div>`;
+    startMarketingVideos();
+    return;
+  }
   if (route === 'integrations') {
-    app.innerHTML = `<div class="marketing">${marketingNav()}${integrationsMarketingPage()}${marketingFooter()}</div>`;
+    const categorySlugs = new Set(['google-ecosystem', 'microsoft-ecosystem', 'calendars', 'video-conferencing', 'payment-processors', 'sales-crm', 'recruiting-ats', 'email-messaging', 'embed-orbit', 'analytics', 'api-connectors', 'security-compliance', 'extensions-apps', 'ai']);
+    const content = detailSlug
+      ? (categorySlugs.has(detailSlug) ? integrationCategoryPage(detailSlug) : integrationDetailPage(detailSlug))
+      : integrationsMarketingPage();
+    app.innerHTML = `<div class="marketing">${marketingNav()}${content}${marketingFooter()}</div>`;
     startMarketingVideos();
     return;
   }
@@ -3609,8 +3921,17 @@ function bind() {
   document.querySelectorAll('[data-action="copy-link"]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`${location.origin}/${state.user.slug}`); toast('Booking link copied'); });
   document.querySelectorAll('[data-copy-event]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`${location.origin}/${state.user.slug}${b.dataset.copyEvent ? `?event=${b.dataset.copyEvent}` : ''}`); toast('Event link copied'); });
   document.querySelectorAll('[data-copy-extension-link]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(b.dataset.copyExtensionLink || `${location.origin}/${state.user.slug}`); toast('Extension link copied'); });
-  document.querySelectorAll('[data-copy-bookmarklet]').forEach(b => b.onclick = async () => { await navigator.clipboard?.writeText(`Orbit ${b.dataset.copyBookmarklet} quick action: ${location.origin}/${state.user.slug}`); toast('Quick action copied'); });
-  document.querySelectorAll('[data-open-extension-store]').forEach(b => b.onclick = () => toast(`${cap(b.dataset.openExtensionStore)} extension package is ready for store publishing`));
+  document.querySelectorAll('[data-copy-bookmarklet]').forEach(b => b.onclick = async () => {
+    const url = `${location.origin}/${state.user.slug}`;
+    const bookmarklet = `javascript:(()=>{navigator.clipboard.writeText('${url}').then(()=>alert('Orbit booking link copied'));})()`;
+    await navigator.clipboard?.writeText(bookmarklet);
+    toast('Quick action copied');
+  });
+  document.querySelectorAll('[data-open-extension-store]').forEach(b => b.onclick = () => {
+    const id = b.dataset.openExtensionStore || 'chrome';
+    const slug = id === 'outlook' ? 'outlook-add-in' : `${id}-extension`;
+    location.href = `/downloads/${slug}`;
+  });
   document.querySelectorAll('[data-new-event]').forEach(b => b.onclick = () => openEventModal());
   document.querySelectorAll('[data-edit-event]').forEach(b => b.onclick = () => openEventModal(b.dataset.editEvent));
   document.querySelectorAll('[data-event-template]').forEach(b => b.onclick = () => applyEventTemplate(b.dataset.eventTemplate));
@@ -3734,7 +4055,7 @@ function render() {
   if (page === 'guest') return guest();
   if (page === 'profile') return profile();
   if (page === 'settings') return settings();
-  if (['landing', 'pricing', 'features', 'solutions', 'resources', 'contact', 'terms', 'privacy', 'login', 'signup', 'forgot-password', 'reset-password', 'auth'].includes(page)) return marketing(page);
+  if (['landing', 'pricing', 'features', 'solutions', 'resources', 'integrations', 'company', 'downloads', 'contact', 'terms', 'privacy', 'login', 'signup', 'forgot-password', 'reset-password', 'auth'].includes(page)) return marketing(page);
   return home();
 }
 
