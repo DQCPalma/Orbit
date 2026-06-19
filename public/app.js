@@ -117,6 +117,8 @@ const integrationAssets = {
   google: ['/integrations/google.svg', 'Google'],
   apple: ['/integrations/apple.svg', 'Apple'],
   android: ['/integrations/android.svg', 'Google Play'],
+  windows: ['/integrations/windows.svg', 'Windows'],
+  macos: ['/integrations/apple.svg', 'macOS'],
   api: ['/integrations/api.svg', 'API'],
   analytics: ['/integrations/analytics.svg', 'Analytics'],
   claude: ['/integrations/claude.svg', 'Claude'],
@@ -125,7 +127,9 @@ const integrationAssets = {
   sso: ['/integrations/microsoft.svg', 'SSO'],
   audit: ['/integrations/analytics.svg', 'Audit readiness'],
   'ios-app': ['/integrations/apple.svg', 'iOS app'],
-  'android-app': ['/integrations/android.svg', 'Android app']
+  'android-app': ['/integrations/android.svg', 'Android app'],
+  'windows-app': ['/integrations/windows.svg', 'Windows app'],
+  'macos-app': ['/integrations/apple.svg', 'macOS app']
 };
 
 const languageOptions = [
@@ -366,6 +370,8 @@ const footerGroups = [
 ];
 
 const downloadLinks = [
+  ['windows', 'Windows app', '/downloads/windows'],
+  ['macos', 'macOS app', '/downloads/macos'],
   ['apple', 'App Store', '/downloads/ios-app'],
   ['android', 'Google Play', '/downloads/android-app'],
   ['chrome', 'Chrome extension', '/downloads/chrome-extension'],
@@ -1768,6 +1774,10 @@ function integrationsV2() {
 function extensions() {
   const publicLink = `${location.origin}/${state.user.slug}`;
   const activeEvents = state.eventTypes.filter(event => event.active);
+  const desktopApps = [
+    ['windows', 'Orbit for Windows', 'Install Orbit as a desktop PWA from Chrome or Edge for a fast app-like workspace.', 'Windows'],
+    ['macos', 'Orbit for macOS', 'Install Orbit from Chrome, Edge, or Safari and keep scheduling in your dock.', 'macOS']
+  ];
   shell(`
     <div class="page">
       ${pageHead('Browser extensions', 'Share booking links from your browser, inbox, CRM, LinkedIn, and support tools.', `<button class="lime-btn head-btn" data-copy-extension-link="${publicLink}">${I.copy} Copy booking link</button>`)}
@@ -1789,6 +1799,20 @@ function extensions() {
               <span class="routing-color" style="background:${event.color}"></span>
               <div><strong>${escapeHtml(displayEventName(event))}</strong><small>${event.duration} min · ${eventFormatLabel(event.eventFormat)}</small></div>
               <button data-copy-extension-link="${location.origin}/${state.user.slug}?event=${event.slug}" title="Copy event link">${I.copy}</button>
+            </article>`).join('')}
+        </div>
+      </section>
+      <section class="desktop-downloads card">
+        <div class="card-head">
+          <div><h3>Desktop apps</h3><p class="muted-p">Install Orbit on your computer today. Native installers can come later, but the PWA already behaves like a desktop app.</p></div>
+          <button class="ghost-btn it-btn" data-install-app hidden>${I.plus} Install Orbit</button>
+        </div>
+        <div class="desktop-download-grid">
+          ${desktopApps.map(([id, title, text, platform]) => `
+            <article>
+              ${toolLogo(id, platform, 'large')}
+              <div><strong>${escapeHtml(title)}</strong><small>${escapeHtml(text)}</small></div>
+              <a class="lime-btn it-btn" href="/downloads/${id}">Download for ${escapeHtml(platform)}</a>
             </article>`).join('')}
         </div>
       </section>
@@ -2460,33 +2484,44 @@ function integrationCategoryPage(slug) {
 }
 
 function downloadDetailPage(slug) {
-  const normalized = slug.replace(/-/g, ' ');
   const extension = browserExtensions.find(item => slug.includes(item.id)) || browserExtensions.find(item => slug.includes('outlook')) || browserExtensions[0];
   const mobile = slug.includes('ios') || slug.includes('android');
-  const title = mobile ? (slug.includes('ios') ? 'Orbit for iOS' : 'Orbit for Android') : extension.name;
+  const desktop = slug.includes('windows') || slug.includes('macos');
+  const title = desktop ? (slug.includes('windows') ? 'Orbit for Windows' : 'Orbit for macOS') : mobile ? (slug.includes('ios') ? 'Orbit for iOS' : 'Orbit for Android') : extension.name;
+  const iconId = slug.includes('windows') ? 'windows' : slug.includes('macos') ? 'macos' : mobile ? (slug.includes('ios') ? 'apple' : 'android') : extension.id;
+  const description = desktop
+    ? 'Install Orbit as a desktop app today using the existing PWA. It opens in its own window, keeps the workspace focused, and avoids waiting for native installers.'
+    : mobile
+      ? 'Orbit is installable as a fast PWA today, with native store packaging prepared as the mobile product matures.'
+      : escapeHtml(extension.copy);
+  const status = desktop
+    ? 'PWA desktop install is available now in supported browsers. Native .exe and .dmg packaging can be added after core launch workflows are stable.'
+    : mobile
+      ? 'PWA install is available now. Native app wrappers should follow after core web workflows are stable.'
+      : escapeHtml(extension.status);
   return `
     <main class="detail-page">
       <section class="detail-hero">
         <div>
           <p class="eyebrow">Downloads</p>
           <h1>${escapeHtml(title)}</h1>
-          <p>${mobile ? 'Orbit is installable as a fast PWA today, with native store packaging prepared as the mobile product matures.' : escapeHtml(extension.copy)}</p>
+          <p>${description}</p>
           <div class="marketing-actions"><a class="lime-btn marketing-primary" href="/signup">Create workspace</a><a class="ghost-btn marketing-secondary" href="/features/browser-extensions">Extension features</a></div>
         </div>
         <div class="detail-product-card">
-          ${toolLogo(mobile ? (slug.includes('ios') ? 'apple' : 'android') : extension.id, title, 'detail-integration-logo')}
+          ${toolLogo(iconId, title, 'detail-integration-logo')}
           <h2>Launch package</h2>
           <ul>
-            <li>${I.check}<span>Quick booking link access</span></li>
-            <li>${I.check}<span>Event type shortcuts</span></li>
-            <li>${I.check}<span>Store listing checklist</span></li>
+            <li>${I.check}<span>${desktop ? 'Standalone app window' : 'Quick booking link access'}</span></li>
+            <li>${I.check}<span>${desktop ? 'Works from the current web app' : 'Event type shortcuts'}</span></li>
+            <li>${I.check}<span>${desktop ? 'Native installer roadmap' : 'Store listing checklist'}</span></li>
           </ul>
         </div>
       </section>
       <section class="detail-grid">
-        <article class="detail-card"><h3>Current status</h3><p>${mobile ? 'PWA install is available now. Native app wrappers should follow after core web workflows are stable.' : escapeHtml(extension.status)}</p></article>
-        <article class="detail-card"><h3>What it does</h3><p>Copies public booking links, event-specific links, and share snippets without navigating through the full dashboard.</p></article>
-        <article class="detail-card"><h3>Next production step</h3><p>Package store assets, privacy disclosures, screenshots, and final manifest settings before public submission.</p></article>
+        <article class="detail-card"><h3>Current status</h3><p>${status}</p></article>
+        <article class="detail-card"><h3>How to install</h3><p>${desktop ? 'Open Orbit in Chrome or Edge, use the install icon in the address bar, or use the in-app Install Orbit button when available.' : 'Use the browser or store flow for your platform, then pin Orbit to your home screen, dock, or toolbar.'}</p></article>
+        <article class="detail-card"><h3>Next production step</h3><p>${desktop ? 'Package signed Windows and macOS installers after onboarding, payments, and email workflows are stable.' : 'Package store assets, privacy disclosures, screenshots, and final manifest settings before public submission.'}</p></article>
       </section>
     </main>`;
 }

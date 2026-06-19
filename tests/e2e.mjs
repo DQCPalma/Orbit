@@ -254,6 +254,9 @@ try {
 
   await page.click('[data-nav="extensions"]');
   await assertVisible('text=Browser extensions');
+  await assertVisible('text=Desktop apps');
+  await assertVisible('text=Download for Windows');
+  await assertVisible('text=Download for macOS');
   await assertVisible('text=Chrome extension');
   assert.equal(await page.locator('.extension-card').count(), 5);
 
@@ -382,6 +385,11 @@ try {
   await page.goto(`${base}/downloads/chrome-extension`, { waitUntil: 'networkidle' });
   await assertVisible('text=Chrome extension');
   await assertVisible('text=Launch package');
+  await page.goto(`${base}/downloads/windows`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Orbit for Windows');
+  await assertVisible('text=Standalone app window');
+  await page.goto(`${base}/downloads/macos`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Orbit for macOS');
   await page.goto(`${base}/resources/help-center`, { waitUntil: 'networkidle' });
   await assertVisible('text=Help center');
   await page.goto(`${base}/company/about`, { waitUntil: 'networkidle' });

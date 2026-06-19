@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-labelledby="windowsTitle">
+  <title id="windowsTitle">Windows</title>
+  <path fill="#00adef" d="M4 7.5 21.5 5v18H4V7.5z"/>
+  <path fill="#00adef" d="M24 4.7 44 2v21H24V4.7z"/>
+  <path fill="#00adef" d="M4 25h17.5v18L4 40.5V25z"/>
+  <path fill="#00adef" d="M24 25h20v21l-20-2.8V25z"/>
+</svg>
