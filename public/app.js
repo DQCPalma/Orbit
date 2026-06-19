@@ -308,7 +308,7 @@ function toolLogo(id, name, className = 'marketing-logo') {
 }
 
 function eventFormatLabel(format = 'one-on-one') {
-  return ({ 'one-on-one': 'One-on-one', group: 'Group', collective: 'Collective', 'round-robin': 'Round robin' }[format] || 'One-on-one');
+  return t(({ 'one-on-one': 'One-on-one', group: 'Group', collective: 'Collective', 'round-robin': 'Round robin' }[format] || 'One-on-one'));
 }
 
 function languageName() {
@@ -348,6 +348,22 @@ function localizeDom(root = document.body) {
       element.setAttribute(attribute, t(element.getAttribute(attribute)));
     });
   });
+}
+
+function displayCopy(value = '') {
+  return t(String(value || ''));
+}
+
+function displayEventName(event = {}) {
+  return displayCopy(event.name || 'Meeting');
+}
+
+function displayEventDescription(event = {}) {
+  return displayCopy(event.description || '');
+}
+
+function displayQuestion(question = '') {
+  return displayCopy(question);
 }
 
 Object.assign(i18n.Portuguese, {
@@ -649,7 +665,102 @@ Object.assign(i18n.Portuguese, {
   'Send test email': 'Enviar email de teste',
   'Save settings': 'Guardar definições',
   'Save profile': 'Guardar perfil',
-  'Save changes': 'Guardar alterações'
+  'Save changes': 'Guardar alterações',
+  'Discovery Call': 'Chamada de descoberta',
+  'Strategy Session': 'Sessão estratégica',
+  'Implementation Call': 'Chamada de implementação',
+  'Intro Call': 'Chamada introdutória',
+  'Quick Consultation': 'Consulta rápida',
+  'Coaching Session': 'Sessão de coaching',
+  'Interview': 'Entrevista',
+  'Paid Consultation': 'Consulta paga',
+  'Group Class': 'Aula de grupo',
+  'Webinar': 'Webinar',
+  'Product Discovery Call': 'Chamada de descoberta de produto',
+  'Sales Routing Call': 'Chamada de vendas com routing',
+  'Support Triage Call': 'Chamada de triagem de suporte',
+  'Client Onboarding Session': 'Sessão de onboarding de cliente',
+  'A quick intro to understand your needs and see if we are a good fit.': 'Uma conversa rápida para perceber as tuas necessidades e ver se somos uma boa opção.',
+  'A focused session to align on your goals and create a winning plan.': 'Uma sessão focada para alinhar objetivos e criar um plano vencedor.',
+  'Hands-on working session to get your project shipped.': 'Sessão prática de trabalho para levar o teu projeto até à entrega.',
+  'A simple one-on-one meeting for introductions, client calls, or coffee chats.': 'Uma reunião individual simples para apresentações, chamadas com clientes ou conversas rápidas.',
+  'Short focused session for advice, triage, or expert guidance.': 'Sessão curta e focada para aconselhamento, triagem ou orientação especializada.',
+  'Recurring or one-off coaching session with preparation questions.': 'Sessão de coaching recorrente ou pontual com perguntas de preparação.',
+  'Structured interview slot for recruiting, research, or admissions.': 'Horário estruturado de entrevista para recrutamento, pesquisa ou admissões.',
+  'Paid session for expert advice, audits, or working calls.': 'Sessão paga para consultoria, auditorias ou chamadas de trabalho.',
+  'Let several guests reserve seats for the same session.': 'Permite que vários convidados reservem lugares na mesma sessão.',
+  'A larger virtual event with limited seats and one shared meeting link.': 'Um evento virtual maior com lugares limitados e um link de reunião partilhado.',
+  'Bring several teammates into one discovery conversation with a prospect or client.': 'Junta vários colegas numa conversa de descoberta com um potencial cliente ou cliente.',
+  'Rotate one-on-one meetings across available teammates.': 'Distribui reuniões individuais pelos colegas disponíveis.',
+  'Assign customers to the next available support teammate.': 'Atribui clientes ao próximo colega de suporte disponível.',
+  'Rotate onboarding sessions across the client services team.': 'Distribui sessões de onboarding pela equipa de serviços ao cliente.',
+  'What should we cover?': 'O que devemos abordar?',
+  'What would you like to focus on?': 'Em que gostarias de nos focarmos?',
+  'Anything else we should know?': 'Há mais alguma coisa que devamos saber?',
+  'What are we implementing?': 'O que vamos implementar?',
+  'What would you like to discuss?': 'O que gostarias de discutir?',
+  'What outcome do you want from this session?': 'Que resultado queres obter desta sessão?',
+  'What should we prepare before the session?': 'O que devemos preparar antes da sessão?',
+  'Role or topic': 'Função ou tema',
+  'Anything the interviewer should know?': 'Há algo que o entrevistador deva saber?',
+  'What do you need help with?': 'Em que precisas de ajuda?',
+  'What do you want students to bring?': 'O que queres que os participantes tragam?',
+  'What topic are you most interested in?': 'Que tema te interessa mais?',
+  'What problem are you trying to solve?': 'Que problema estás a tentar resolver?',
+  'Company size': 'Dimensão da empresa',
+  'What are you evaluating?': 'O que estás a avaliar?',
+  'What issue should we investigate?': 'Que questão devemos investigar?',
+  'What product or service are you onboarding to?': 'Para que produto ou serviço estás a fazer onboarding?',
+  'Meeting': 'Reunião',
+  'One-on-one': 'Individual',
+  'Group': 'Grupo',
+  'Collective': 'Coletivo',
+  'Individual host': 'Anfitrião individual',
+  'Group event': 'Evento de grupo',
+  'Collective availability': 'Disponibilidade coletiva',
+  'Eligible hosts': 'Anfitriões elegíveis',
+  'Public slug': 'Slug público',
+  'Seats': 'Lugares',
+  'Host routing': 'Routing de anfitriões',
+  'Invitee questions': 'Perguntas para convidados',
+  'Active booking page': 'Página de reservas ativa',
+  'Guests can book this event type when active.': 'Os convidados podem marcar este tipo de evento quando estiver ativo.',
+  'Start from a template': 'Começar com um template',
+  'Choose a proven format or write your own from scratch.': 'Escolhe um formato testado ou escreve um novo de raiz.',
+  'New event type': 'Novo tipo de evento',
+  'Edit event type': 'Editar tipo de evento',
+  'One question per line': 'Uma pergunta por linha',
+  'host': 'anfitrião',
+  'seats': 'lugares',
+  'Custom event type': 'Tipo de evento personalizado',
+  'Candidate Screen': 'Triagem de candidato',
+  'Office Hours': 'Horário de atendimento',
+  'Campus or Product Tour': 'Tour de campus ou produto',
+  'Panel Interview': 'Entrevista em painel',
+  'A structured first conversation with a candidate.': 'Uma primeira conversa estruturada com um candidato.',
+  'Short focused time for students, clients, or internal teammates.': 'Tempo curto e focado para estudantes, clientes ou colegas internos.',
+  'A group event where multiple invitees can join the same time slot.': 'Um evento de grupo onde vários convidados podem entrar no mesmo horário.',
+  'A tour-style group session for admissions, onboarding, or product walkthroughs.': 'Uma sessão de grupo em formato de tour para admissões, onboarding ou demonstrações de produto.',
+  'A paid or free group class with limited seats per time slot.': 'Uma aula de grupo paga ou gratuita com lugares limitados por horário.',
+  'Multiple hosts meet one invitee when everyone is available.': 'Vários anfitriões reúnem com um convidado quando todos estão disponíveis.',
+  'Which role are you applying for?': 'A que função te estás a candidatar?',
+  'Share anything we should review before the call.': 'Partilha algo que devamos rever antes da chamada.',
+  'What topic should we focus on?': 'Em que tema nos devemos focar?',
+  'What are you hoping to learn?': 'O que esperas aprender?',
+  'How many people are joining you?': 'Quantas pessoas vão participar contigo?',
+  'What is your experience level?': 'Qual é o teu nível de experiência?',
+  'Which role is this interview for?': 'Para que função é esta entrevista?',
+  'No time selected': 'Nenhuma hora selecionada',
+  'with': 'com',
+  'is currently set for': 'está atualmente marcada para',
+  'at': 'às',
+  'Calendar invite with reschedule and cancellation options': 'Convite de calendário com opções de reagendamento e cancelamento',
+  'Automatic reminders and video meeting link': 'Lembretes automáticos e link de videoconferência',
+  'Secure mock payment for paid appointments': 'Pagamento simulado seguro para marcações pagas',
+  "We'll send a calendar invite with reschedule and cancellation options.": 'Vamos enviar um convite de calendário com opções de reagendamento e cancelamento.',
+  'Booking confirmed': 'Reserva confirmada',
+  'A calendar invite is on its way to': 'Um convite de calendário está a caminho de',
+  'with the meeting link and options to reschedule or cancel.': 'com o link da reunião e opções para reagendar ou cancelar.'
 });
 
 function slugifyClient(value = 'event') {
@@ -1097,7 +1208,7 @@ function eventTypesMini() {
         ${state.eventTypes.slice(0, 3).map(e => `
           <button class="ev-row" data-nav="events">
             ${eventIcon(e.color)}
-            <div class="ev-row-txt"><div class="ev-name">${e.name}</div><div class="ev-sub">${e.duration} min · <span class="free">${money(e.price)}</span></div></div>
+            <div class="ev-row-txt"><div class="ev-name">${escapeHtml(displayEventName(e))}</div><div class="ev-sub">${e.duration} min · <span class="free">${money(e.price)}</span></div></div>
             <span class="ev-dots">${I.dots}</span>
           </button>`).join('')}
       </div>
@@ -1111,7 +1222,7 @@ function upcomingMini() {
       <div class="mini-list">
         ${state.bookings.filter(b => b.status === 'upcoming').slice(0, 3).map(b => {
           const e = eventById(b.eventTypeId);
-          return `<div class="up-row"><div class="up-when">${fmtDate(b.date)} · ${fmtTime(b.time)}</div><div class="up-title">${e.name}</div><div class="up-foot">${avatar(b.inviteeName, 22)}<span class="up-name">${b.inviteeName}</span><span class="up-plat" style="color:${platformColor(b.meetingMethod)}">${I.video}${b.meetingMethod}</span></div></div>`;
+          return `<div class="up-row"><div class="up-when">${fmtDate(b.date)} · ${fmtTime(b.time)}</div><div class="up-title">${escapeHtml(displayEventName(e))}</div><div class="up-foot">${avatar(b.inviteeName, 22)}<span class="up-name">${b.inviteeName}</span><span class="up-plat" style="color:${platformColor(b.meetingMethod)}">${I.video}${b.meetingMethod}</span></div></div>`;
         }).join('')}
       </div>
     </div>`;
@@ -1146,9 +1257,9 @@ function eventTypeCard(e) {
       <div class="et-bar" style="background:${e.color}"></div>
       <div class="et-body">
         <div class="et-top">${eventIcon(e.color)}<button class="toggle${e.active ? ' on' : ''}" data-toggle-event="${e.id}"><span class="knob"></span></button></div>
-        <h3 class="et-name">${e.name}</h3>
+        <h3 class="et-name">${escapeHtml(displayEventName(e))}</h3>
         <div class="et-meta"><span>${I.clock} ${e.duration} min</span><span class="free">${money(e.price)}</span><span>${I.video} ${e.location}</span><span>${I.users} ${eventFormatLabel(e.eventFormat || routing?.mode)}</span></div>
-        <p class="et-desc">${e.description}</p>
+        <p class="et-desc">${escapeHtml(displayEventDescription(e))}</p>
         <div class="et-foot">
           <span class="et-count">${state.bookings.filter(b => b.eventTypeId === e.id).length} bookings</span>
           <div class="et-actions">
@@ -1252,7 +1363,7 @@ function contacts() {
                 const event = eventById(booking.eventTypeId);
                 return `<article class="contact-history-row">
                   <span class="book-bar" style="background:${event.color || 'var(--lime)'}"></span>
-                  <div><strong>${escapeHtml(event.name || 'Meeting')}</strong><small>${fmtDate(booking.date)} at ${fmtTime(booking.time)} · ${escapeHtml(booking.meetingMethod || 'Meeting')}</small></div>
+                  <div><strong>${escapeHtml(displayEventName(event))}</strong><small>${fmtDate(booking.date)} at ${fmtTime(booking.time)} · ${escapeHtml(booking.meetingMethod || t('Meeting'))}</small></div>
                   <span class="book-status ${booking.status}">${booking.status === 'upcoming' ? 'Upcoming' : booking.status === 'past' ? 'Completed' : 'Canceled'}</span>
                 </article>`;
               }).join('') : '<div class="empty inset-empty">No booking history yet.</div>'}
@@ -1284,7 +1395,7 @@ function bookingPaymentStatus(b) {
 
 function bookingAnswerSummary(b) {
   const response = (b.answers?.responses || []).find(r => r.answer);
-  if (response) return `<div class="book-answer">${escapeHtml(response.question)}: ${escapeHtml(response.answer)}</div>`;
+  if (response) return `<div class="book-answer">${escapeHtml(displayQuestion(response.question))}: ${escapeHtml(response.answer)}</div>`;
   if (b.answers?.focus) return `<div class="book-answer">Focus: ${escapeHtml(b.answers.focus)}</div>`;
   return '';
 }
@@ -1299,7 +1410,7 @@ function bookingRow(b) {
       <div class="book-time"><span class="bt-main">${fmtTime(b.time)}</span><span class="bt-dur">${e.duration} min</span></div>
       <span class="book-bar" style="background:${e.color}"></span>
       <div class="book-mid">
-        <div class="book-type">${e.name} with ${b.inviteeName}</div>
+        <div class="book-type">${escapeHtml(displayEventName(e))} ${t('with')} ${escapeHtml(b.inviteeName)}</div>
         <div class="book-who">${avatar(b.inviteeName, 22)}<span class="book-name">${b.inviteeName}</span><span class="book-email">${b.inviteeEmail}</span></div>
         ${b.assignedMemberName ? `<div class="book-assignee">${I.users} Assigned to ${escapeHtml(b.assignedMemberName)}</div>` : ''}
         ${bookingAnswerSummary(b)}
@@ -1329,7 +1440,7 @@ async function openRescheduleModal(id, selectedDate = '') {
     <div class="modal-backdrop">
       <div class="modal reschedule-modal">
         <h2>Reschedule booking</h2>
-        <p class="muted-p">${escapeHtml(ev.name || 'Meeting')} with ${escapeHtml(booking.inviteeName)} is currently set for ${fmtDate(booking.date)} at ${fmtTime(booking.time)}.</p>
+        <p class="muted-p">${escapeHtml(displayEventName(ev))} ${t('with')} ${escapeHtml(booking.inviteeName)} ${t('is currently set for')} ${fmtDate(booking.date)} ${t('at')} ${fmtTime(booking.time)}.</p>
         <div class="form-stack">
           <label>New date<input class="form-input" id="rescheduleDate" type="date" value="${date}"></label>
           <div class="slots-title">Available times</div>
@@ -1582,7 +1693,7 @@ function extensions() {
           ${activeEvents.slice(0, 3).map(event => `
             <article class="extension-event-shortcut">
               <span class="routing-color" style="background:${event.color}"></span>
-              <div><strong>${escapeHtml(event.name)}</strong><small>${event.duration} min · ${eventFormatLabel(event.eventFormat)}</small></div>
+              <div><strong>${escapeHtml(displayEventName(event))}</strong><small>${event.duration} min · ${eventFormatLabel(event.eventFormat)}</small></div>
               <button data-copy-extension-link="${location.origin}/${state.user.slug}?event=${event.slug}" title="Copy event link">${I.copy}</button>
             </article>`).join('')}
         </div>
@@ -1665,7 +1776,7 @@ function team() {
           ${state.eventTypes.map(event => {
             const routing = state.team?.eventRouting?.[event.id] || { mode: 'individual', memberIds: [state.user.id] };
             const hosts = members.filter(member => routing.memberIds?.includes(member.id)).map(member => member.name).join(', ');
-            return `<div class="routing-row"><span class="routing-color" style="background:${event.color}"></span><div><strong>${escapeHtml(event.name)}</strong><small>${routing.mode === 'round-robin' ? 'Round robin' : 'Individual'} · ${escapeHtml(hosts || state.user.name)}</small></div>${canManageWorkspace() ? `<button class="mini-btn" data-edit-event="${event.id}" title="Edit routing">${I.edit}</button>` : ''}</div>`;
+            return `<div class="routing-row"><span class="routing-color" style="background:${event.color}"></span><div><strong>${escapeHtml(displayEventName(event))}</strong><small>${routing.mode === 'round-robin' ? t('Round robin') : t('Individual')} · ${escapeHtml(hosts || state.user.name)}</small></div>${canManageWorkspace() ? `<button class="mini-btn" data-edit-event="${event.id}" title="Edit routing">${I.edit}</button>` : ''}</div>`;
           }).join('')}
         </div>
       </section>
@@ -2483,7 +2594,7 @@ function onboarding() {
                 ${state.eventTypes.slice(0, 3).map(e => `
                   <label class="ev-row" style="cursor:pointer">
                     ${eventIcon(e.color)}
-                    <div class="ev-row-txt"><div class="ev-name">${e.name}</div><div class="ev-sub">${e.duration} min · ${money(e.price)}</div></div>
+                    <div class="ev-row-txt"><div class="ev-name">${escapeHtml(displayEventName(e))}</div><div class="ev-sub">${e.duration} min · ${money(e.price)}</div></div>
                     <input type="checkbox" name="eventTypes" value="${e.slug}" ${e.active ? 'checked' : ''}>
                   </label>`).join('')}
               </div>
@@ -2512,7 +2623,7 @@ async function guestManage(selectedDate = '') {
           ${logo()}
           <div class="profile-row"><div class="profile-pic">${userAvatar(62)}</div><div><div class="profile-name">${escapeHtml(state.user.name)}</div><div class="profile-title">${escapeHtml(state.user.title || '')}</div></div></div>
           <h1 class="event-title">Manage booking</h1>
-          <p class="event-desc">${eventType?.name || 'Meeting'} with ${state.user.name}</p>
+          <p class="event-desc">${escapeHtml(displayEventName(eventType))} ${t('with')} ${escapeHtml(state.user.name)}</p>
           <div class="event-meta"><span>${I.clock} ${eventType?.duration || 30} min</span><span>${fmtDate(booking.date)} at ${fmtTime(booking.time)}</span><span>${booking.status}</span></div>
         </section>
         <section class="scheduler">
@@ -2555,7 +2666,7 @@ function eventQuestionFields(ev) {
   const questions = ev.questions?.length ? ev.questions : ['What would you like to focus on?', 'Anything else we should know?'];
   return questions.map((question, index) => `
     <label>
-      <span class="field-label">${escapeHtml(question)}</span>
+      <span class="field-label">${escapeHtml(displayQuestion(question))}</span>
       ${index === 0
         ? `<input class="form-input" name="question_${index}" data-question="${escapeHtml(question)}" value="${index === 0 ? 'Project planning' : ''}">`
         : `<textarea class="form-textarea" name="question_${index}" data-question="${escapeHtml(question)}">${index === 1 ? 'Looking forward to the call.' : ''}</textarea>`}
@@ -2606,10 +2717,10 @@ async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
           </div>
           <div class="profile-row"><div class="profile-pic">${userAvatar(62)}</div><div><div class="profile-name">${escapeHtml(state.user.name)}</div><div class="profile-title">${escapeHtml(state.user.title || '')}</div></div></div>
           <label class="field-label">Event type</label>
-          <select id="guestEvent" class="form-select">${state.eventTypes.filter(e => e.active).map(e => `<option value="${e.id}">${e.name} · ${money(e.price)}</option>`).join('')}</select>
-          <h1 class="event-title">${ev.name}</h1>
+          <select id="guestEvent" class="form-select">${state.eventTypes.filter(e => e.active).map(e => `<option value="${e.id}">${escapeHtml(displayEventName(e))} · ${money(e.price)}</option>`).join('')}</select>
+          <h1 class="event-title">${escapeHtml(displayEventName(ev))}</h1>
           <div class="event-meta"><span>${I.clock} ${ev.duration} min</span><span class="price">${money(ev.price)}</span><span>${I.video} ${ev.location}</span></div>
-          <p class="event-desc">${ev.description}</p>
+          <p class="event-desc">${escapeHtml(displayEventDescription(ev))}</p>
           ${state.user.welcomeMessage ? `<p class="event-desc">${escapeHtml(state.user.welcomeMessage)}</p>` : ''}
           ${branding.publicIntro ? `<p class="event-desc">${escapeHtml(branding.publicIntro)}</p>` : ''}
           <div class="included">
@@ -2644,7 +2755,7 @@ async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
               <label class="field-label">How would you like to meet?</label>
               <div class="meet-opts">${meetingMethods.map(m => `<button type="button" class="meet${m === selectedMethod ? ' selected' : ''}" data-meet="${m}"><span class="ico" style="background:${platformColor(m)}">${platformTag(m)}</span>${m}</button>`).join('')}</div>
             </div>
-            <div class="summary"><div class="summary-line"><span>${ev.name}</span><strong>${money(ev.price)}</strong></div><div class="summary-line"><span>${fmtDate(selectedDate)} · ${selectedTime ? fmtTime(selectedTime) : 'No time selected'}</span><span>${ev.duration} min</span></div></div>
+            <div class="summary"><div class="summary-line"><span>${escapeHtml(displayEventName(ev))}</span><strong>${money(ev.price)}</strong></div><div class="summary-line"><span>${fmtDate(selectedDate)} · ${selectedTime ? fmtTime(selectedTime) : t('No time selected')}</span><span>${ev.duration} min</span></div></div>
             <button class="lime lime-btn confirm-btn" ${selectedTime ? '' : 'disabled'}>Confirm booking</button>
             <div class="confirm-note">We'll send a calendar invite with reschedule and cancellation options.</div>
           </form>
@@ -2685,7 +2796,7 @@ async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
       return;
     }
     toast('Booking confirmed');
-    modal = `<div class="modal-backdrop"><div class="modal confirmation"><div class="conf-check">${I.check}</div><h2 class="conf-h">Booking confirmed</h2><p class="conf-sub">A calendar invite is on its way to <b>${fd.get('inviteeEmail')}</b> with the meeting link and options to reschedule or cancel.</p><button class="lime-btn head-btn" data-close-modal>Done</button></div></div>`;
+    modal = `<div class="modal-backdrop"><div class="modal confirmation"><div class="conf-check">${I.check}</div><h2 class="conf-h">${t('Booking confirmed')}</h2><p class="conf-sub">${t('A calendar invite is on its way to')} <b>${fd.get('inviteeEmail')}</b> ${t('with the meeting link and options to reschedule or cancel.')}</p><button class="lime-btn head-btn" data-close-modal>Done</button></div></div>`;
     guest(ev.id, selectedDate);
   };
 }
@@ -2707,7 +2818,7 @@ function openEventModal(id) {
                 ${eventTemplates.map(template => `
                   <button type="button" class="event-template-card${template.id === 'custom' ? ' selected' : ''}" data-event-template="${template.id}">
                     <span class="event-format-pill">${eventFormatLabel(template.format)}</span>
-                    <strong>${escapeHtml(template.name)}</strong>
+                    <strong>${escapeHtml(displayCopy(template.name))}</strong>
                     <small>${template.duration} min · ${template.capacity || 1} ${template.capacity > 1 ? 'seats' : 'host'}</small>
                   </button>`).join('')}
               </div>

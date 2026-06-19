@@ -190,6 +190,11 @@ try {
   await assertVisible('text=A tua página de reservas');
   await page.click('[data-nav="integrations"]');
   await assertVisible('text=Centro de comando de ligações');
+  await page.click('[data-nav="team"]');
+  await assertVisible('text=Routing de eventos');
+  await assertVisible('text=Chamada de descoberta');
+  await assertVisible('text=Sessão estratégica');
+  await assertVisible('text=Chamada de implementação');
   await page.click('[data-nav="settings"]');
   await page.selectOption('select[name="language"]', { label: 'English' });
   await assertVisible('text=Save settings');
