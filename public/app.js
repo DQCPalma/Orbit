@@ -2146,9 +2146,9 @@ function landingPage() {
       <section class="landing-hero">
         <div class="landing-hero-content">
           <div class="hero-copy">
-            <p class="eyebrow">Scheduling that runs itself</p>
-            <h1>Easy scheduling ahead.</h1>
-            <p>Share one booking page, let guests choose the right time, and keep calendars, payments, reminders, and rescheduling in sync.</p>
+            <p class="eyebrow">Your calendar, finally organized</p>
+            <h1>Bookings that feel effortless.</h1>
+            <p>Orbit turns availability, guest questions, payments, reminders, and calendar sync into one polished flow for every meeting you offer.</p>
             <div class="hero-signup-stack">
               <a class="lime-btn marketing-primary" href="/signup">${toolLogo('google', 'Google', 'auth-logo')} Sign up with Google</a>
               <a class="ghost-btn marketing-secondary" href="/signup">${toolLogo('microsoft', 'Microsoft', 'auth-logo')} Sign up with Microsoft</a>

@@ -359,7 +359,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
 
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
-  await assertVisible('text=Easy scheduling ahead.');
+  await assertVisible('text=Bookings that feel effortless.');
   await assertVisible('text=Sign up free');
   await assertVisible('text=Share your booking page');
   await assertVisible('.product-screenshot video.product-video');
@@ -399,7 +399,7 @@ try {
   await assertVisible('[data-recovery-form="request"]');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
-  await assertVisible('text=Easy scheduling ahead.');
+  await assertVisible('text=Bookings that feel effortless.');
   const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(mobileOverflow <= 1, `Landing page overflows the mobile viewport by ${mobileOverflow}px`);
   await page.goto(`${base}/signup`, { waitUntil: 'networkidle' });
