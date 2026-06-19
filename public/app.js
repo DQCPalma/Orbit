@@ -2204,8 +2204,8 @@ function landingPage() {
               </aside>
             </div>
             <div class="booking-shot-downloads">
-              <a class="lime-btn" href="/downloads/windows">${toolLogo('windows', 'Windows', 'auth-logo')} Install for Windows</a>
-              <a class="lime-btn" href="/downloads/macos">${toolLogo('macos', 'macOS', 'auth-logo')} Install for macOS</a>
+              <a class="lime-btn" href="/downloads/windows">${toolLogo('windows', 'Windows', 'auth-logo')} Windows</a>
+              <a class="lime-btn" href="/downloads/macos">${toolLogo('macos', 'macOS', 'auth-logo')} macOS</a>
             </div>
           </figure>
         </div>
