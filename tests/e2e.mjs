@@ -178,6 +178,19 @@ try {
   await page.selectOption('select[name="language"]', { label: 'Portuguese' });
   await assertVisible('text=Guardar definições');
   await assertVisible('text=Painel');
+  await assertVisible('text=Preferências do workspace');
+  await assertVisible('text=Política de reservas');
+  await assertVisible('text=Enviar confirmações por email');
+  await page.click('[data-nav="profile"]');
+  await assertVisible('text=Guardar perfil');
+  await assertVisible('text=Detalhes da conta');
+  await assertVisible('text=Mensagem de boas-vindas');
+  await page.click('[data-nav="home"]');
+  await assertVisible('text=Centro de comando da agenda');
+  await assertVisible('text=A tua página de reservas');
+  await page.click('[data-nav="integrations"]');
+  await assertVisible('text=Centro de comando de ligações');
+  await page.click('[data-nav="settings"]');
   await page.selectOption('select[name="language"]', { label: 'English' });
   await assertVisible('text=Save settings');
 

@@ -320,6 +320,36 @@ function t(text) {
   return i18n[languageName()]?.[text] || text;
 }
 
+function translateTextPreservingSpace(value = '') {
+  const leading = value.match(/^\s*/)?.[0] || '';
+  const trailing = value.match(/\s*$/)?.[0] || '';
+  const core = value.trim();
+  if (!core) return value;
+  const translated = t(core);
+  return translated === core ? value : `${leading}${translated}${trailing}`;
+}
+
+function localizeDom(root = document.body) {
+  if (!root || languageName() === 'English') return;
+  const blocked = new Set(['SCRIPT', 'STYLE', 'INPUT', 'TEXTAREA', 'OPTION', 'CODE']);
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent || blocked.has(parent.tagName) || parent.closest('[data-no-i18n]')) return NodeFilter.FILTER_REJECT;
+      return node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    }
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach(node => { node.nodeValue = translateTextPreservingSpace(node.nodeValue); });
+  root.querySelectorAll('[placeholder], [title], [aria-label]').forEach(element => {
+    ['placeholder', 'title', 'aria-label'].forEach(attribute => {
+      if (!element.hasAttribute(attribute)) return;
+      element.setAttribute(attribute, t(element.getAttribute(attribute)));
+    });
+  });
+}
+
 Object.assign(i18n.Portuguese, {
   Workspace: 'Workspace',
   'Log out': 'Terminar sessão',
@@ -374,6 +404,252 @@ Object.assign(i18n.Portuguese, {
   'Booking page preview': 'Pré-visualização da página de reservas',
   'Buttons, selected slots, badges, and Orbit marks use this accent.': 'Botões, horários selecionados, badges e marcas Orbit usam esta cor.',
   'Confirm booking': 'Confirmar reserva'
+});
+
+Object.assign(i18n.Portuguese, {
+  Home: 'Início',
+  More: 'Mais',
+  'Public booking link': 'Link público de reservas',
+  'View booking page': 'Ver página de reservas',
+  'Install Orbit': 'Instalar Orbit',
+  'Owner access': 'Acesso de proprietário',
+  'Admin access': 'Acesso de administrador',
+  'Member access': 'Acesso de membro',
+  'Open account menu': 'Abrir menu da conta',
+  'Open account': 'Abrir conta',
+  'Choose a sign-in method': 'Escolher método de início de sessão',
+  'New to Orbit?': 'Novo no Orbit?',
+  'Create a free account': 'Criar conta gratuita',
+  'Return to Orbit': 'Voltar ao Orbit',
+  'Sign in to manage your schedule': 'Inicia sessão para gerir a tua agenda',
+  'Your bookings, availability, integrations, payments, and settings stay private until you authenticate.': 'As tuas reservas, disponibilidade, integrações, pagamentos e definições ficam privados até iniciares sessão.',
+  'Google account': 'Conta Google',
+  'Login with Google': 'Entrar com Google',
+  'Connect Google Calendar': 'Ligar Google Calendar',
+  'Google Calendar connected': 'Google Calendar ligado',
+  'Notifications': 'Notificações',
+  'Workspace': 'Workspace',
+  'Workspace is ready for real users.': 'O workspace está pronto para utilizadores reais.',
+  'Turn Orbit into a launch-ready workspace.': 'Transforma o Orbit num workspace pronto para lançamento.',
+  'Core profile, event types, availability, calendar sync, payments, and guest rules are in place.': 'Perfil, tipos de evento, disponibilidade, sincronização de calendário, pagamentos e regras de convidados estão configurados.',
+  'Finish the core setup items that make bookings reliable, polished, and safe for guests.': 'Conclui os passos essenciais para tornar as reservas fiáveis, polidas e seguras para convidados.',
+  'core checks': 'verificações principais',
+  'integrations': 'integrações',
+  'total bookings': 'reservas totais',
+  'Public profile': 'Perfil público',
+  'Set your booking link and display name.': 'Define o link de reservas e o nome público.',
+  'active booking options': 'opções de reserva ativas',
+  'days open for booking': 'dias abertos para reservas',
+  'Add weekly hours before guests book.': 'Adiciona horários semanais antes de receber reservas.',
+  'Calendar sync': 'Sincronização de calendário',
+  'Google Calendar protects your time.': 'O Google Calendar protege o teu tempo.',
+  'Connect Google Calendar to avoid conflicts.': 'Liga o Google Calendar para evitar conflitos.',
+  'Paid bookings can collect payment.': 'Reservas pagas podem receber pagamentos.',
+  'Connect Stripe for paid event types.': 'Liga o Stripe para tipos de evento pagos.',
+  'No paid event type yet.': 'Ainda não há tipo de evento pago.',
+  'Guest rules': 'Regras para convidados',
+  'Team access': 'Acesso da equipa',
+  'Invite teammates when you need shared scheduling.': 'Convida colegas quando precisares de agendamento partilhado.',
+  'Availability': 'Disponibilidade',
+  'Weekly': 'Semanal',
+  'Available': 'Disponível',
+  'Unavailable': 'Indisponível',
+  'Your booking page': 'A tua página de reservas',
+  'Share this link to let people book time with you.': 'Partilha este link para que as pessoas possam marcar contigo.',
+  'Open booking page': 'Abrir página de reservas',
+  'Customize page': 'Personalizar página',
+  'Booking form': 'Formulário de reserva',
+  'Notifications & reminders': 'Notificações e lembretes',
+  'Event types': 'Tipos de evento',
+  'Upcoming meetings': 'Próximas reuniões',
+  'View all': 'Ver tudo',
+  'Manage': 'Gerir',
+  'Connected': 'Ligado',
+  'Not connected': 'Não ligado',
+  'Connect your meeting and payment tools to get started.': 'Liga as tuas ferramentas de reunião e pagamento para começar.',
+  'Set duration, price, location & availability': 'Define duração, preço, local e disponibilidade',
+  'Copy link': 'Copiar link',
+  'Edit': 'Editar',
+  'More': 'Mais',
+  'Search bookings...': 'Procurar reservas...',
+  Upcoming: 'Próximas',
+  Past: 'Passadas',
+  Canceled: 'Canceladas',
+  'No upcoming bookings.': 'Sem reservas futuras.',
+  'No past bookings.': 'Sem reservas passadas.',
+  'No canceled bookings.': 'Sem reservas canceladas.',
+  'match your search': 'correspondem à pesquisa',
+  'Payment pending': 'Pagamento pendente',
+  'Payment setup failed': 'Configuração de pagamento falhou',
+  'Mock paid': 'Pagamento simulado',
+  Paid: 'Pago',
+  'Email failed': 'Email falhou',
+  'Email sent': 'Email enviado',
+  'Email skipped': 'Email ignorado',
+  'Calendar synced': 'Calendário sincronizado',
+  'Calendar sync failed': 'Sincronização falhou',
+  'Assigned to': 'Atribuído a',
+  'Open Google Calendar event': 'Abrir evento no Google Calendar',
+  Reschedule: 'Reagendar',
+  Cancel: 'Cancelar',
+  Completed: 'Concluída',
+  'Reschedule booking': 'Reagendar reserva',
+  'New date': 'Nova data',
+  'Available times': 'Horas disponíveis',
+  'No available slots for this day.': 'Não há horários disponíveis neste dia.',
+  'Save new time': 'Guardar nova hora',
+  'Choose a time first': 'Escolhe uma hora primeiro',
+  'Booking rescheduled': 'Reserva reagendada',
+  'Booking canceled': 'Reserva cancelada',
+  'Booking not found': 'Reserva não encontrada',
+  'Total contacts': 'Contactos totais',
+  'Known invitees': 'Convidados conhecidos',
+  'Repeat contacts': 'Contactos recorrentes',
+  'Booked more than once': 'Reservaram mais de uma vez',
+  'Contact revenue': 'Receita de contactos',
+  'Across active bookings': 'Em reservas ativas',
+  'Customer directory': 'Diretório de clientes',
+  shown: 'mostrados',
+  'No contacts match this search.': 'Nenhum contacto corresponde à pesquisa.',
+  'No upcoming': 'Sem próximas',
+  Bookings: 'Reservas',
+  'Internal notes': 'Notas internas',
+  'Preferences, context, follow-up notes...': 'Preferências, contexto, notas de seguimento...',
+  'Save contact': 'Guardar contacto',
+  'Members can view contact history. Owners and admins can edit notes.': 'Membros podem ver histórico. Proprietários e administradores podem editar notas.',
+  'Booking history': 'Histórico de reservas',
+  meetings: 'reuniões',
+  'No booking history yet.': 'Ainda sem histórico de reservas.',
+  'Contacts appear here after guests book meetings.': 'Os contactos aparecem aqui depois de convidados marcarem reuniões.',
+  Phone: 'Telefone',
+  Name: 'Nome',
+  Revenue: 'Receita',
+  'Weekly hours': 'Horário semanal',
+  'days active': 'dias ativos',
+  'Time zone': 'Fuso horário',
+  'Availability and bookings are shown in this time zone.': 'A disponibilidade e reservas são mostradas neste fuso horário.',
+  'Scheduling rules': 'Regras de agendamento',
+  'Buffer before': 'Margem antes',
+  'Free time before a meeting': 'Tempo livre antes de uma reunião',
+  'Buffer after': 'Margem depois',
+  'Free time after a meeting': 'Tempo livre depois de uma reunião',
+  'Minimum notice': 'Aviso mínimo',
+  'Earliest someone can book': 'Antecedência mínima para reservar',
+  'Date override': 'Exceção de data',
+  saved: 'guardadas',
+  'Override availability for one specific day. More date override rows can be added later.': 'Altera a disponibilidade para um dia específico. Mais exceções poderão ser adicionadas depois.',
+  Date: 'Data',
+  Start: 'Início',
+  End: 'Fim',
+  'Available on this date': 'Disponível nesta data',
+  'Turn off to block this date completely.': 'Desativa para bloquear totalmente esta data.',
+  'Connect calendars, conferencing, payments, and automation providers without guessing what is missing.': 'Liga calendários, videoconferência, pagamentos e automações sem adivinhar o que falta.',
+  'Connection command center': 'Centro de comando de ligações',
+  'Keep every booking system in sync.': 'Mantém todos os sistemas de reservas sincronizados.',
+  'Orbit separates connected apps, configured credentials, and setup work so launch testing is much faster.': 'O Orbit separa apps ligadas, credenciais configuradas e tarefas de setup para acelerar testes de lançamento.',
+  configured: 'configuradas',
+  'needs setup': 'precisam de setup',
+  tested: 'testadas',
+  'Setup required': 'Setup necessário',
+  'Ready to connect': 'Pronto para ligar',
+  'Managed by Calendar': 'Gerido pelo Calendar',
+  'Connect Google Calendar': 'Ligar Google Calendar',
+  'Credentials not configured': 'Credenciais não configuradas',
+  'Uses Google Calendar connection': 'Usa a ligação do Google Calendar',
+  'No account connected yet': 'Ainda sem conta ligada',
+  'Best for:': 'Ideal para:',
+  Test: 'Testar',
+  'Manage calendar': 'Gerir calendário',
+  Disconnect: 'Desligar',
+  Reconnect: 'Voltar a ligar',
+  Connect: 'Ligar',
+  'Browser extensions': 'Extensões do browser',
+  'Share booking links from your browser, inbox, CRM, LinkedIn, and support tools.': 'Partilha links de reserva a partir do browser, email, CRM, LinkedIn e ferramentas de suporte.',
+  'Copy booking link': 'Copiar link de reservas',
+  'Orbit anywhere': 'Orbit em todo o lado',
+  'Bring scheduling into the tabs where work happens.': 'Leva o agendamento para os separadores onde o trabalho acontece.',
+  'Use extension-ready links, quick event shortcuts, and browser actions to book meetings without context switching.': 'Usa links prontos para extensões, atalhos de eventos e ações do browser para marcar sem mudar de contexto.',
+  'Copy public link': 'Copiar link público',
+  Create: 'Criar',
+  'Search event types...': 'Procurar tipos de evento...',
+  'Copy event link': 'Copiar link do evento',
+  'Copy quick action': 'Copiar ação rápida',
+  'Extension workflows': 'Fluxos das extensões',
+  'Calendly-style browser extension behavior, adapted for Orbit.': 'Comportamento de extensão estilo Calendly, adaptado ao Orbit.',
+  'Launch-ready UX': 'UX pronta para lançamento',
+  'Gmail and Outlook': 'Gmail e Outlook',
+  'Paste a booking link inside an email reply with one click.': 'Cola um link de reserva numa resposta de email com um clique.',
+  'LinkedIn and CRM pages': 'LinkedIn e páginas de CRM',
+  'Copy a specific event type link while viewing a prospect or customer.': 'Copia um link de tipo de evento enquanto vês um potencial cliente ou cliente.',
+  'Support inboxes': 'Caixas de suporte',
+  'Send guests to support triage, onboarding, or paid sessions.': 'Envia convidados para triagem de suporte, onboarding ou sessões pagas.',
+  'Team scheduling': 'Agendamento de equipa',
+  'Use round robin or collective event shortcuts when the workspace has multiple hosts.': 'Usa atalhos round-robin ou coletivos quando o workspace tem vários anfitriões.',
+  'Manage hosts, invitations, round-robin routing, and booking distribution.': 'Gere anfitriões, convites, round-robin e distribuição de reservas.',
+  'Active hosts': 'Anfitriões ativos',
+  'Available for routing': 'Disponíveis para routing',
+  'Round-robin events': 'Eventos round-robin',
+  'Shared event types': 'Tipos de evento partilhados',
+  'Assigned bookings': 'Reservas atribuídas',
+  'Across the team': 'Em toda a equipa',
+  'Team members': 'Membros da equipa',
+  seats: 'lugares',
+  Invited: 'Convidado',
+  Active: 'Ativo',
+  Inactive: 'Inativo',
+  Owner: 'Proprietário',
+  'Deactivate host': 'Desativar anfitrião',
+  'Activate host': 'Ativar anfitrião',
+  'Remove teammate': 'Remover colega',
+  'Booking distribution': 'Distribuição de reservas',
+  'All time': 'Desde sempre',
+  'Event routing': 'Routing de eventos',
+  'Choose routing while editing an event type.': 'Escolhe o routing ao editar um tipo de evento.',
+  'Manage event types': 'Gerir tipos de evento',
+  Individual: 'Individual',
+  'Round robin': 'Round robin',
+  'Manage your public identity, booking link, regional preferences, and profile photo.': 'Gere a tua identidade pública, link de reservas, preferências regionais e foto de perfil.',
+  'Upload picture': 'Carregar foto',
+  'JPG, GIF or PNG. Max size of 5MB.': 'JPG, GIF ou PNG. Tamanho máximo de 5MB.',
+  'Public preview': 'Pré-visualização pública',
+  'Add a public title': 'Adiciona um título público',
+  'Welcome to my scheduling page. Please follow the instructions to add an event to my calendar.': 'Bem-vindo à minha página de reservas. Segue as instruções para adicionar um evento ao meu calendário.',
+  'Account details': 'Detalhes da conta',
+  Title: 'Título',
+  'Welcome message': 'Mensagem de boas-vindas',
+  'Welcome guests before they book.': 'Dá as boas-vindas antes da reserva.',
+  Country: 'País',
+  'Time format': 'Formato de hora',
+  'Booking link': 'Link de reservas',
+  'Current time': 'Hora atual',
+  'Delete account': 'Eliminar conta',
+  'Public page': 'Página pública',
+  'Guests use this link to book your available event types.': 'Os convidados usam este link para marcar os teus tipos de evento disponíveis.',
+  'Connected identity': 'Identidade ligada',
+  'Workspace preferences': 'Preferências do workspace',
+  'Control workspace preferences, guest policies, reminders, branding, and payment behavior.': 'Controla preferências do workspace, políticas de convidados, lembretes, marca e pagamentos.',
+  'Default meeting method': 'Método de reunião padrão',
+  'General': 'Geral',
+  'Guests': 'Convidados',
+  'Email': 'Email',
+  'Design': 'Design',
+  'Payments': 'Pagamentos',
+  'Data': 'Dados',
+  'Readiness': 'Preparação',
+  'Account security': 'Segurança da conta',
+  'Access': 'Acesso',
+  'Loading connected sign-in methods...': 'A carregar métodos de acesso ligados...',
+  'Add a passkey': 'Adicionar passkey',
+  'Enable authenticator app': 'Ativar app autenticadora',
+  'Set password': 'Definir password',
+  'Your Orbit data': 'Os teus dados Orbit',
+  'Export workspace data': 'Exportar dados do workspace',
+  'Delete Orbit account': 'Eliminar conta Orbit',
+  'Refresh checks': 'Atualizar verificações',
+  'Send test email': 'Enviar email de teste',
+  'Save settings': 'Guardar definições',
+  'Save profile': 'Guardar perfil',
+  'Save changes': 'Guardar alterações'
 });
 
 function slugifyClient(value = 'event') {
@@ -619,6 +895,7 @@ function shell(content) {
   app.innerHTML = isPublicBookingPage
     ? `${content}${modal}`
     : `<div class="app">${sidebar()}${mobileHeader()}<main class="main">${content}</main>${mobileNav()}</div>${modal}`;
+  localizeDom(app);
   bind();
   updateInstallButtons();
 }
@@ -3172,6 +3449,16 @@ function bind() {
     button.onclick = () => document.getElementById(button.dataset.settingsJump)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   document.querySelectorAll('#settingsForm select[name="language"]').forEach(select => {
+    select.onchange = () => {
+      state.settings ||= {};
+      state.settings.preferences ||= {};
+      state.settings.preferences.language = select.value;
+      applyBranding();
+      toast(`${select.value} selected`);
+      render();
+    };
+  });
+  document.querySelectorAll('#profileForm select[name="language"]').forEach(select => {
     select.onchange = () => {
       state.settings ||= {};
       state.settings.preferences ||= {};
