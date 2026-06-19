@@ -234,6 +234,19 @@ try {
   await assertVisible('text=Paid Design Review');
   await assertVisible('text=Round robin');
 
+  await page.click('[data-nav="home"]');
+  await assertVisible('text=Your booking page');
+  assert.equal(await page.locator('.bp-row[data-open-public]').count(), 1);
+  await page.locator('.bp-row', { hasText: 'Customize page' }).click();
+  await assertVisible('text=Profile');
+  await page.click('[data-nav="home"]');
+  await page.locator('.bp-row', { hasText: 'Booking form' }).click();
+  await assertVisible('text=Event Types');
+  await page.click('[data-nav="home"]');
+  await page.locator('.bp-row', { hasText: 'Notifications & reminders' }).click();
+  await assertVisible('text=Settings');
+  await assertVisible('text=Notifications');
+
   await page.click('[data-nav="availability"]');
   await assertVisible('text=Availability');
   await page.fill('#bufferBefore', '15');
@@ -262,6 +275,8 @@ try {
 
   await page.click('[data-nav="guest"]');
   await assertVisible('text=Select a date & time');
+  const guestPreviewState = await authenticatedState();
+  assert.equal(await page.locator('#guestEvent option').count(), guestPreviewState.eventTypes.length);
   const teamEventId = await page.locator('#guestEvent option', { hasText: 'Paid Design Review' }).first().getAttribute('value');
   await page.selectOption('#guestEvent', teamEventId);
   await page.waitForLoadState('networkidle');

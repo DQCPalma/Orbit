@@ -1292,10 +1292,10 @@ function bookingPageCard() {
         <button class="copy-btn" data-action="copy-link">${I.copy}</button>
       </div>
       <div class="bp-rows">
-        <button class="bp-row" data-nav="guest"><span class="bp-ico">${I.ext}</span><span class="bp-label">Open booking page</span><span class="bp-chev">${I.chevR}</span></button>
-        <button class="bp-row"><span class="bp-ico">${I.edit}</span><span class="bp-label">Customize page</span><span class="bp-chev">${I.chevR}</span></button>
-        <button class="bp-row"><span class="bp-ico">${I.events}</span><span class="bp-label">Booking form</span><span class="bp-badge">3</span><span class="bp-chev">${I.chevR}</span></button>
-        <button class="bp-row"><span class="bp-ico">${I.bell}</span><span class="bp-label">Notifications & reminders</span><span class="bp-chev">${I.chevR}</span></button>
+        <button class="bp-row" data-open-public><span class="bp-ico">${I.ext}</span><span class="bp-label">Open booking page</span><span class="bp-chev">${I.chevR}</span></button>
+        <button class="bp-row" data-nav="profile"><span class="bp-ico">${I.edit}</span><span class="bp-label">Customize page</span><span class="bp-chev">${I.chevR}</span></button>
+        <button class="bp-row" data-nav="events"><span class="bp-ico">${I.events}</span><span class="bp-label">Booking form</span><span class="bp-badge">3</span><span class="bp-chev">${I.chevR}</span></button>
+        <button class="bp-row" data-nav="settings"><span class="bp-ico">${I.bell}</span><span class="bp-label">Notifications & reminders</span><span class="bp-chev">${I.chevR}</span></button>
       </div>
     </div>`;
 }
@@ -3041,7 +3041,13 @@ function collectBookingAnswers(fd, ev) {
 
 async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
   if (await guestManage()) return;
-  const ev = state.eventTypes.find(e => e.id === eventTypeId) || state.eventTypes.find(e => e.active) || state.eventTypes[0];
+  const guestEventTypes = state.eventTypes || [];
+  const ev = guestEventTypes.find(e => e.id === eventTypeId) || guestEventTypes.find(e => e.active) || guestEventTypes[0];
+  if (!ev) {
+    shell(`<div class="empty-state"><h2>No event types yet</h2><p class="muted-p">Create an event type before previewing your guest page.</p><button class="lime-btn" data-nav="events">${I.plus} New event type</button></div>`);
+    bind();
+    return;
+  }
   const bookingWindowDays = Number(state.settings?.preferences?.bookingWindowDays || 28);
   const prefs = state.settings?.preferences || {};
   const branding = state.settings?.branding || {};
@@ -3068,7 +3074,7 @@ async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
           </div>
           <div class="profile-row"><div class="profile-pic">${userAvatar(62)}</div><div><div class="profile-name">${escapeHtml(state.user.name)}</div><div class="profile-title">${escapeHtml(state.user.title || '')}</div></div></div>
           <label class="field-label">Event type</label>
-          <select id="guestEvent" class="form-select">${state.eventTypes.filter(e => e.active).map(e => `<option value="${e.id}">${escapeHtml(displayEventName(e))} · ${money(e.price)}</option>`).join('')}</select>
+          <select id="guestEvent" class="form-select">${guestEventTypes.map(e => `<option value="${e.id}">${escapeHtml(displayEventName(e))} · ${money(e.price)}</option>`).join('')}</select>
           <h1 class="event-title">${escapeHtml(displayEventName(ev))}</h1>
           <div class="event-meta"><span>${I.clock} ${ev.duration} min</span><span class="price">${money(ev.price)}</span><span>${I.video} ${ev.location}</span></div>
           <p class="event-desc">${escapeHtml(displayEventDescription(ev))}</p>
