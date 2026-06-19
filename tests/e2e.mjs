@@ -380,12 +380,15 @@ try {
   await assertVisible('text=Bookings that feel effortless.');
   await assertVisible('text=Sign up free');
   await assertVisible('text=Share your booking page');
-  await assertVisible('.booking-shot-downloads >> text=Windows');
-  await assertVisible('.booking-shot-downloads >> text=macOS');
+  assert.equal(await page.locator('.booking-shot-downloads').count(), 0);
   await assertVisible('.product-screenshot video.product-video');
   await assertVisible('text=Connect Orbit to the tools you already use.');
   assert.equal(await page.locator('.tool-card').count(), 18);
   await assertVisible('text=Browser extensions');
+  await page.goto(`${base}/downloads/windows`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Orbit for Windows');
+  await page.goto(`${base}/downloads/macos`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Orbit for macOS');
   await page.goto(`${base}/integrations#sales-and-crm`, { waitUntil: 'networkidle' });
   await assertVisible('text=Connect Orbit, boost productivity');
   await assertVisible('text=Sales & CRM');
