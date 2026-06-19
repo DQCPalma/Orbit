@@ -365,6 +365,8 @@ try {
   await assertVisible('text=Bookings that feel effortless.');
   await assertVisible('text=Sign up free');
   await assertVisible('text=Share your booking page');
+  await assertVisible('text=Install for Windows');
+  await assertVisible('text=Install for macOS');
   await assertVisible('.product-screenshot video.product-video');
   await assertVisible('text=Connect Orbit to the tools you already use.');
   assert.equal(await page.locator('.tool-card').count(), 18);

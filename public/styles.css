@@ -522,6 +522,9 @@ body.is-offline::before {
 .booking-shot-times button { min-height: 48px; border: 1px solid var(--border-lime); border-radius: 8px; background: transparent; color: var(--lime); font-weight: 850; display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 0 14px; }
 .booking-shot-times button.selected { background: var(--surface-2); color: var(--text); border-color: var(--border-2); }
 .booking-shot-times button span { margin-left: 8px; padding: 10px 12px; border-radius: 7px; background: var(--lime); color: #101315; }
+.booking-shot-downloads { padding: 18px 22px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface-2) 72%, transparent); }
+.booking-shot-downloads a { min-height: 48px; justify-content: center; text-decoration: none; color: var(--on-lime); }
+.booking-shot-downloads .auth-logo { background: rgba(255,255,255,.94); }
 
 .trust-band { padding: 30px; border-bottom: 1px solid var(--border); text-align: center; }
 .trust-band p { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
@@ -1482,6 +1485,7 @@ body.is-offline::before {
   .hero-signup-stack { max-width: none; }
   .booking-shot-title { padding: 22px; font-size: 24px; }
   .booking-shot-host, .booking-shot-calendar, .booking-shot-times { padding: 22px; }
+  .booking-shot-downloads { grid-template-columns: 1fr; }
   .booking-shot-days { gap: 5px; }
   .booking-shot-days span { height: 30px; font-size: 12px; }
   .marketing-actions { flex-direction: column; align-items: stretch; }

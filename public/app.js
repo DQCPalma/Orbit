@@ -2203,6 +2203,10 @@ function landingPage() {
                 ${['10:00am','11:00am','1:00pm','2:30pm','4:00pm'].map((time, index) => `<button class="${index === 1 ? 'selected' : ''}">${time}${index === 1 ? '<span>Confirm</span>' : ''}</button>`).join('')}
               </aside>
             </div>
+            <div class="booking-shot-downloads">
+              <a class="lime-btn" href="/downloads/windows">${toolLogo('windows', 'Windows', 'auth-logo')} Install for Windows</a>
+              <a class="lime-btn" href="/downloads/macos">${toolLogo('macos', 'macOS', 'auth-logo')} Install for macOS</a>
+            </div>
           </figure>
         </div>
       </section>
