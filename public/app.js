@@ -2595,9 +2595,9 @@ function authMarketing(mode) {
           <p>${signup ? 'No credit card required. Choose the method that suits you.' : 'Use any method already connected to your account.'}</p>
           ${errorMessage ? `<p class="auth-error">${errorMessage}</p>` : ''}
           <div class="social-auth-grid">
-            <button class="provider-auth-button" data-action="google-login" data-auth-intent="${mode}"><span class="provider-mark google-mark">G</span>Google</button>
-            <button class="provider-auth-button" data-action="oauth-login" data-provider="azure" data-auth-intent="${mode}"><span class="provider-mark microsoft-mark">M</span>Microsoft</button>
-            <button class="provider-auth-button" data-action="oauth-login" data-provider="apple" data-auth-intent="${mode}"><span class="provider-mark apple-mark">A</span>Apple</button>
+            <button class="provider-auth-button" data-action="google-login" data-auth-intent="${mode}">${toolLogo('google', 'Google', 'provider-mark')}Google</button>
+            <button class="provider-auth-button" data-action="oauth-login" data-provider="azure" data-auth-intent="${mode}">${toolLogo('microsoft', 'Microsoft', 'provider-mark')}Microsoft</button>
+            <button class="provider-auth-button" data-action="oauth-login" data-provider="apple" data-auth-intent="${mode}">${toolLogo('apple', 'Apple', 'provider-mark')}Apple</button>
             ${signup ? '' : `<button class="provider-auth-button" data-action="passkey-login"><span class="provider-mark passkey-mark">${I.check}</span>Passkey</button>`}
           </div>
           <div class="auth-divider" data-email-only><span>or continue with email</span></div>

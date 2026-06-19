@@ -729,10 +729,8 @@ body.is-offline::before {
 .provider-auth-button.auth-option-unavailable, .auth-text-button.auth-option-unavailable { opacity: .62; cursor: not-allowed; }
 .provider-auth-button.auth-option-unavailable:hover { border-color: var(--border-2); background: var(--inset); }
 .auth-setup-badge { margin-left: auto; color: var(--muted); font-size: 9px; font-weight: 600; white-space: nowrap; }
-.provider-mark { width: 25px; height: 25px; border-radius: 6px; display: grid; place-items: center; flex: none; color: white; font-size: 12px; font-weight: 900; }
-.google-mark { background: #4285f4; }
-.microsoft-mark { background: #2563eb; }
-.apple-mark { background: #f5f5f5; color: #080a08; }
+.provider-mark { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; flex: none; background: #fff; color: white; font-size: 12px; font-weight: 900; box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); }
+.provider-mark img { width: 20px; height: 20px; object-fit: contain; display: block; }
 .passkey-mark { background: var(--lime); color: var(--on-lime); }
 .passkey-mark svg { width: 14px; }
 .email-auth-form { display: grid; gap: 14px; }
