@@ -198,6 +198,12 @@ try {
   await page.click('[data-ai-run]');
   await assertVisible('text=Recommended actions');
   await assertVisible('text=Review before applying');
+  await page.click('[data-ai-apply]');
+  await assertVisible('text=Reviewed change');
+  await page.click('[data-ai-create-event]');
+  await assertVisible('#eventForm');
+  assert.equal(await page.locator('#eventForm input[name="name"]').inputValue(), 'Strategy Session');
+  await page.click('[data-close-modal]');
   await page.click('[data-nav="team"]');
   await assertVisible('text=Routing de eventos');
   await assertVisible('text=Chamada de descoberta');

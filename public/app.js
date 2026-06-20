@@ -14,6 +14,7 @@ let signedOut = false;
 let installPrompt = null;
 let pendingRequests = 0;
 let networkIndicatorTimer = null;
+let pendingAiEventDraft = null;
 
 const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
@@ -1900,6 +1901,118 @@ function runOrbitAiAssistant() {
     return;
   }
   result.innerHTML = buildOrbitAiPlan(input.value);
+  result.querySelectorAll('[data-ai-apply]').forEach(button => {
+    button.onclick = openAiReviewModal;
+  });
+}
+
+function aiPromptSignals(prompt) {
+  const text = String(prompt || '');
+  return {
+    wantsEvent: /(event|evento|meeting|reuni|call|sess|appointment|consulta|entrevista|webinar|class|aula)/i.test(text),
+    wantsAvailability: /(availability|disponibilidade|hours|horario|horÃ¡rio|calendar|calend|timezone|fuso|double booking)/i.test(text),
+    wantsReminder: /(email|reminder|lembrete|follow|confirm|confirmation|cancel|resched|reagend|instructions)/i.test(text),
+    wantsPayment: /(paid|payment|pagamento|stripe|price|preco|preÃ§o|deposit|fee|revenue)/i.test(text),
+    wantsRouting: /(team|equipa|round robin|collective|routing|host|anfitri)/i.test(text)
+  };
+}
+
+function aiEventDraftFromPrompt(prompt) {
+  const text = String(prompt || '');
+  const duration = Number(text.match(/(\d{2,3})\s*(?:min|minute|minutes|minuto|minutos)/i)?.[1] || 30);
+  const priceMatch = text.match(/(?:price|preco|preÃ§o|fee|paid|payment|pagamento|€|\$)\D{0,12}(\d{2,4})/i);
+  const paid = /(paid|payment|pagamento|stripe|fee|€|\$)/i.test(text);
+  const location = /zoom/i.test(text) ? 'Zoom' : /teams|microsoft/i.test(text) ? 'Microsoft Teams' : 'Google Meet';
+  const eventFormat = /round robin/i.test(text) ? 'round-robin' : /collective/i.test(text) ? 'collective' : /group|webinar|class|aula/i.test(text) ? 'group' : 'one-on-one';
+  const name = /onboarding/i.test(text) ? 'Client Onboarding Session'
+    : /strategy|estrat/i.test(text) ? 'Strategy Session'
+      : /discovery|descob/i.test(text) ? 'Discovery Call'
+        : /reminder|email/i.test(text) ? 'Reminder Follow-up Session'
+          : 'AI Draft Event';
+  return {
+    name,
+    slug: slugifyClient(name),
+    duration,
+    price: priceMatch ? Number(priceMatch[1]) : paid ? 150 : 0,
+    location,
+    color: '#c5f53c',
+    active: true,
+    eventFormat,
+    capacity: eventFormat === 'group' ? 8 : 1,
+    description: text || 'AI-prepared scheduling workflow.',
+    questions: [
+      'What would you like to focus on?',
+      'Is there anything we should prepare before the meeting?',
+      paid ? 'Do you need an invoice or receipt?' : 'What outcome would make this useful?'
+    ]
+  };
+}
+
+function aiReviewText(prompt, draft) {
+  return [
+    'Orbit AI reviewed change',
+    '',
+    `Prompt: ${prompt}`,
+    '',
+    `Event type: ${draft.name}`,
+    `Duration: ${draft.duration} minutes`,
+    `Price: ${draft.price ? `$${draft.price}` : 'Free'}`,
+    `Location: ${draft.location}`,
+    `Format: ${eventFormatLabel(draft.eventFormat)}`,
+    '',
+    'Questions:',
+    ...draft.questions.map(question => `- ${question}`),
+    '',
+    'Review before publishing: calendar conflicts, payment settings, guest copy, and reminder timing.'
+  ].join('\n');
+}
+
+function openAiReviewModal() {
+  const prompt = $('#aiPrompt')?.value?.trim() || '';
+  if (!prompt) {
+    toast('Generate a plan first');
+    return;
+  }
+  const signals = aiPromptSignals(prompt);
+  const draft = aiEventDraftFromPrompt(prompt);
+  pendingAiEventDraft = draft;
+  modal = `
+    <div class="modal-backdrop">
+      <section class="modal ai-review-modal">
+        <div class="modal-head">
+          <div><p class="eyebrow">Reviewed change</p><h2>Ready to turn this into an Orbit workflow</h2></div>
+          <button class="icon-btn" data-close-modal aria-label="Close">${I.x}</button>
+        </div>
+        <p class="muted-p">Orbit prepared a safe draft. Nothing is published until you save the next screen.</p>
+        <div class="ai-review-summary">
+          <div><span>Event type</span><strong>${escapeHtml(draft.name)}</strong></div>
+          <div><span>Duration</span><strong>${draft.duration} min</strong></div>
+          <div><span>Payment</span><strong>${draft.price ? `$${draft.price}` : 'Free'}</strong></div>
+          <div><span>Location</span><strong>${escapeHtml(draft.location)}</strong></div>
+        </div>
+        <div class="workflow-list compact ai-review-workflow">
+          ${[
+            ['Event draft', `${draft.name} with ${draft.questions.length} guest questions.`],
+            ['Reminder path', signals.wantsReminder ? 'Confirmation and reminder copy should be reviewed in Settings.' : 'Reminder settings can stay as currently configured.'],
+            ['Availability check', signals.wantsAvailability ? 'Review buffers, booking windows, and timezone rules before publishing.' : 'Uses your current availability rules.'],
+            ['Payment check', draft.price ? 'Stripe/payment readiness must be tested before guests can pay.' : 'No payment required for this draft.']
+          ].map(([title, text]) => `<article><span>${I.check}</span><div><strong>${escapeHtml(title)}</strong><small>${escapeHtml(text)}</small></div></article>`).join('')}
+        </div>
+        <div class="modal-actions split">
+          <button type="button" class="ghost-btn head-btn" data-ai-copy-review>${I.copy} Copy plan</button>
+          <button type="button" class="ghost-btn head-btn" data-ai-open-settings>${I.settings} Open settings</button>
+          <button type="button" class="lime-btn head-btn" data-ai-create-event>${I.plus} Create event draft</button>
+        </div>
+      </section>
+    </div>`;
+  render();
+}
+
+async function copyAiReviewPlan() {
+  const prompt = $('#aiPrompt')?.value?.trim() || '';
+  const draft = pendingAiEventDraft || aiEventDraftFromPrompt(prompt);
+  await navigator.clipboard?.writeText(aiReviewText(prompt, draft));
+  toast('AI plan copied');
 }
 
 function startOrbitVoiceInput() {
@@ -3309,8 +3422,8 @@ async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
   };
 }
 
-function openEventModal(id) {
-  const ev = state.eventTypes.find(e => e.id === id) || { name: '', slug: '', duration: 30, price: 0, location: state.settings?.preferences?.defaultMeetingMethod || 'Google Meet', color: '#c5f53c', active: true, description: '', questions: [], eventFormat: 'one-on-one', capacity: 1 };
+function openEventModal(id, draft = null) {
+  const ev = state.eventTypes.find(e => e.id === id) || draft || { name: '', slug: '', duration: 30, price: 0, location: state.settings?.preferences?.defaultMeetingMethod || 'Google Meet', color: '#c5f53c', active: true, description: '', questions: [], eventFormat: 'one-on-one', capacity: 1 };
   const routing = state.team?.eventRouting?.[ev.id] || { mode: 'individual', memberIds: [state.user.id] };
   const members = state.team?.members?.filter(member => member.active) || [];
   const format = ev.eventFormat || (routing.mode === 'round-robin' ? 'round-robin' : 'one-on-one');
@@ -4136,7 +4249,10 @@ function bind() {
     input.value = b.dataset.aiPrompt || '';
     runOrbitAiAssistant();
   });
-  document.querySelectorAll('[data-ai-apply]').forEach(b => b.onclick = () => toast('AI apply will be enabled after server-side approvals are connected'));
+  document.querySelectorAll('[data-ai-apply]').forEach(b => b.onclick = openAiReviewModal);
+  document.querySelectorAll('[data-ai-copy-review]').forEach(b => b.onclick = copyAiReviewPlan);
+  document.querySelectorAll('[data-ai-open-settings]').forEach(b => b.onclick = () => { modal = ''; go('settings'); });
+  document.querySelectorAll('[data-ai-create-event]').forEach(b => b.onclick = () => openEventModal(null, pendingAiEventDraft || aiEventDraftFromPrompt($('#aiPrompt')?.value || '')));
   document.querySelectorAll('[data-new-event]').forEach(b => b.onclick = () => openEventModal());
   document.querySelectorAll('[data-edit-event]').forEach(b => b.onclick = () => openEventModal(b.dataset.editEvent));
   document.querySelectorAll('[data-event-template]').forEach(b => b.onclick = () => applyEventTemplate(b.dataset.eventTemplate));
