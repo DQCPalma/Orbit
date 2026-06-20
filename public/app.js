@@ -38,6 +38,8 @@ const I = {
   link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg>',
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1A2 2 0 1 1 4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1A2 2 0 1 1 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1A2 2 0 1 1 19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.6 1Z"/></svg>',
+  spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="M19 15l.8 2.7 2.7.8-2.7.8L19 23l-.8-2.7-2.7-.8 2.7-.8L19 15Z"/></svg>',
+  mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>',
 };
 
@@ -122,6 +124,7 @@ const integrationAssets = {
   api: ['/integrations/api.svg', 'API'],
   analytics: ['/integrations/analytics.svg', 'Analytics'],
   claude: ['/integrations/claude.svg', 'Claude'],
+  'wispr-flow': ['/integrations/wispr-flow.svg', 'Wispr Flow'],
   webhooks: ['/integrations/api.svg', 'Webhooks'],
   embed: ['/integrations/api.svg', 'Website embeds'],
   sso: ['/integrations/microsoft.svg', 'SSO'],
@@ -210,7 +213,7 @@ const marketingTools = [
   ['teams', 'Microsoft Teams'], ['gmail', 'Gmail'], ['outlook', 'Outlook'], ['chrome', 'Chrome'],
   ['webex', 'Webex'], ['hubspot', 'HubSpot'], ['zapier', 'Zapier'], ['greenhouse', 'Greenhouse'],
   ['linkedin', 'LinkedIn'], ['stripe', 'Stripe'], ['notion', 'Notion'], ['intercom', 'Intercom'],
-  ['activecampaign', 'ActiveCampaign'], ['paypal', 'PayPal']
+  ['activecampaign', 'ActiveCampaign'], ['paypal', 'PayPal'], ['wispr-flow', 'Wispr Flow']
 ];
 
 const browserExtensions = [
@@ -291,6 +294,7 @@ const integrationCatalog = [
   ['notion', 'Notion', 'Productivity', 'Document meeting playbooks and keep scheduling links near knowledge.'],
   ['zapier', 'Zapier', 'API & connectors', 'Connect Orbit to thousands of workflow destinations.'],
   ['claude', 'Claude', 'AI', 'Prepare AI-assisted scheduling workflows, meeting briefs, and follow-up notes.'],
+  ['wispr-flow', 'Wispr Flow', 'AI', 'Dictate scheduling prompts, booking notes, and follow-ups into Orbit AI.'],
   ['api', 'Orbit API', 'API & connectors', 'Build custom scheduling flows with Orbit endpoints and webhooks.'],
   ['webhooks', 'Webhooks', 'API & connectors', 'Send booking, cancellation, payment, and routing events into your own systems.'],
   ['embed', 'Website embeds', 'Embed Orbit', 'Place booking flows, event links, and scheduling CTAs inside websites and campaigns.'],
@@ -939,8 +943,8 @@ function canManageWorkspace() {
 
 function allowedPages() {
   if (workspaceRole() === 'Member') return ['home', 'bookings', 'contacts', 'team', 'guest'];
-  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'contacts', 'availability', 'team', 'integrations', 'extensions', 'guest', 'settings'];
-  return ['home', 'events', 'bookings', 'contacts', 'availability', 'team', 'integrations', 'extensions', 'guest', 'profile', 'settings'];
+  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'settings'];
+  return ['home', 'events', 'bookings', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings'];
 }
 
 function logo() {
@@ -991,6 +995,7 @@ function sidebar() {
     ['contacts', 'Contacts', I.users],
     ['availability', 'Availability', I.avail],
     ['team', 'Team', I.users],
+    ['ai', 'AI Assistant', I.spark],
     ['integrations', 'Integrations', I.integ],
     ['extensions', 'Extensions', I.ext],
     ['guest', 'Guest Page', I.ext],
@@ -1052,7 +1057,7 @@ function mobileNav() {
         <button data-nav="${item[0]}" class="mobile-nav-item${page === item[0] ? ' active' : ''}">
           <span>${item[2]}</span><small>${t(item[1])}</small>
         </button>`).join('')}
-      <button data-mobile-more class="mobile-nav-item${['team', 'contacts', 'integrations', 'extensions', 'guest', 'profile', 'settings'].includes(page) ? ' active' : ''}">
+      <button data-mobile-more class="mobile-nav-item${['team', 'contacts', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings'].includes(page) ? ' active' : ''}">
         <span>${I.dots}</span><small>More</small>
       </button>
     </nav>`;
@@ -1062,6 +1067,7 @@ function mobileMoreModal() {
   const items = [
     ['team', 'Team', I.users],
     ['contacts', 'Contacts', I.users],
+    ['ai', 'AI Assistant', I.spark],
     ['integrations', 'Integrations', I.integ],
     ['extensions', 'Extensions', I.ext],
     ['guest', 'Guest Page', I.ext],
@@ -1672,6 +1678,12 @@ function integrationGuide(id) {
       value: 'Creates Stripe checkout for paid appointments and records payment status.',
       steps: ['Stripe secret key', 'Webhook endpoint', 'Paid booking test'],
       bestFor: 'Deposits, paid advisory calls, premium services'
+    },
+    'wispr-flow': {
+      verb: 'Speak scheduling commands',
+      value: 'Use Wispr Flow as an external voice layer while Orbit AI also supports native browser mic input.',
+      steps: ['Install Wispr Flow', 'Dictate into Orbit AI', 'Review before applying changes'],
+      bestFor: 'Multilingual voice input, fast prompts, accessibility'
     }
   };
   return guides[id] || { verb: 'Connect app', value: 'Extend Orbit with this provider.', steps: ['Configure credentials', 'Authorize provider', 'Run test'], bestFor: 'Workflow automation' };
@@ -1742,6 +1754,7 @@ function integrationsV2() {
       <div class="it-grid it-grid-polished">
         ${shown.map(i => {
           const managed = i.connectionMode === 'google-calendar' && i.id === 'google-meet';
+          const external = i.id === 'wispr-flow';
           const setupRequired = !i.configured;
           const guide = integrationGuide(i.id);
           const status = integrationState(i);
@@ -1763,12 +1776,154 @@ function integrationsV2() {
             <p class="it-best">Best for: ${escapeHtml(guide.bestFor)}</p>
             <div class="it-actions">
               ${i.connected ? `<button class="ghost-btn it-btn" data-test-integration="${i.id}">Test</button>` : ''}
-              ${managed ? `<button class="ghost-btn it-btn" data-connect-integration="google-calendar">Manage calendar</button>` : i.connected && !(i.id === 'stripe' && i.connectionMode === 'platform') ? `<button class="ghost-btn it-btn" data-disconnect-integration="${i.id}">Disconnect</button>` : `<button class="lime-btn it-btn" data-connect-integration="${i.id}" ${setupRequired ? 'disabled' : ''}>${setupRequired ? 'Setup required' : i.connected ? 'Reconnect' : 'Connect'}</button>`}
+              ${external ? `<a class="lime-btn it-btn" href="https://wisprflow.ai/" target="_blank" rel="noopener">Open Wispr Flow</a>` : managed ? `<button class="ghost-btn it-btn" data-connect-integration="google-calendar">Manage calendar</button>` : i.connected && !(i.id === 'stripe' && i.connectionMode === 'platform') ? `<button class="ghost-btn it-btn" data-disconnect-integration="${i.id}">Disconnect</button>` : `<button class="lime-btn it-btn" data-connect-integration="${i.id}" ${setupRequired ? 'disabled' : ''}>${setupRequired ? 'Setup required' : i.connected ? 'Reconnect' : 'Connect'}</button>`}
             </div>
           </div>`;
         }).join('')}
       </div>
     </div>`);
+}
+
+function aiAssistant() {
+  const speechReady = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const examples = [
+    'Create a paid 60 minute strategy session with Google Meet, 24 hour notice, and three guest questions.',
+    'Optimize my availability for consulting clients in Europe and the US without double bookings.',
+    'Write a friendly reminder email for a paid appointment and include rescheduling instructions.',
+    'Cria uma reuniao de onboarding de 45 minutos com perguntas para o cliente.'
+  ];
+  shell(`
+    <div class="page">
+      ${pageHead('AI Assistant', 'Ask Orbit to draft event types, availability rules, booking forms, reminders, and routing plans.', `<button class="lime-btn head-btn" data-ai-run>${I.spark} Generate plan</button>`)}
+      <section class="ai-shell">
+        <div class="card ai-console-card">
+          <div class="ai-kicker">${I.spark}<span>Orbit operator</span></div>
+          <h2>Tell Orbit what you want to build.</h2>
+          <p class="muted-p">Use any language. Orbit will interpret the scheduling intent, produce a practical plan, and keep changes reviewable before anything is applied.</p>
+          <div class="ai-badges">
+            <span>Any language</span>
+            <span>Text or microphone</span>
+            <span>Review first</span>
+          </div>
+          <label class="ai-prompt-label" for="aiPrompt">Command</label>
+          <textarea id="aiPrompt" class="ai-prompt-box" rows="8" placeholder="Example: create a paid onboarding session, ask guests for their goals, use Google Meet, and send reminders..."></textarea>
+          <div class="ai-actions">
+            <button class="lime-btn head-btn" data-ai-run>${I.spark} Generate plan</button>
+            <button class="ghost-btn head-btn ai-voice-button" data-ai-voice>${I.mic} ${speechReady ? 'Speak' : 'Mic unavailable'}</button>
+          </div>
+          <p class="ai-voice-note">${speechReady ? 'Voice input uses your browser microphone permission.' : 'This browser does not expose native speech input. Wispr Flow can still dictate into Orbit from your operating system.'}</p>
+          <div class="ai-suggestions">
+            <strong>Try a command</strong>
+            ${examples.map(example => `<button class="ghost-btn" data-ai-prompt="${escapeHtml(example)}">${escapeHtml(example)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="ai-right-stack">
+          <div class="card ai-result-card">
+            <div class="card-head">
+              <div><h3>AI plan</h3><p class="muted-p">Generated locally for now. Server-side model execution can be connected next.</p></div>
+              <span class="muted-tag">Draft mode</span>
+            </div>
+            <div id="aiResult" class="ai-result">
+              <div class="ai-empty">${I.spark}<strong>Ready when you are.</strong><span>Ask for an event type, calendar rule, booking form, reminder, routing workflow, or launch checklist.</span></div>
+            </div>
+          </div>
+          <div class="card ai-wispr-card">
+            <div class="ai-wispr-head">${integrationLogo('wispr-flow', 'large')}<div><h3>Wispr Flow + Orbit</h3><p>Use system-wide dictation for long prompts, meeting notes, and follow-up drafts.</p></div></div>
+            <div class="workflow-list compact">
+              <article><span>${I.check}</span><div><strong>Voice anywhere</strong><small>Dictate into Orbit AI, forms, notes, and browser fields.</small></div></article>
+              <article><span>${I.check}</span><div><strong>Multilingual workflow</strong><small>Pair Wispr Flow with Orbit AI commands for international teams.</small></div></article>
+              <article><span>${I.check}</span><div><strong>Human approval</strong><small>Orbit turns speech into a draft plan before applying workspace changes.</small></div></article>
+            </div>
+            <a class="lime-btn it-btn" href="https://wisprflow.ai/" target="_blank" rel="noopener">Open Wispr Flow</a>
+          </div>
+        </div>
+      </section>
+    </div>`);
+}
+
+function buildOrbitAiPlan(prompt) {
+  const text = String(prompt || '').trim();
+  const lower = text.toLowerCase();
+  const wantsEvent = /(event|evento|meeting|reuni|call|sess|appointment|consulta|entrevista|webinar|class|aula)/i.test(text);
+  const wantsAvailability = /(availability|disponibilidade|hours|horario|horário|calendar|calend|timezone|fuso|double booking)/i.test(text);
+  const wantsReminder = /(email|reminder|lembrete|follow|confirm|confirmation|cancel|resched|reagend)/i.test(text);
+  const wantsPayment = /(paid|payment|pagamento|stripe|price|preco|preço|deposit|fee|revenue)/i.test(text);
+  const wantsRouting = /(team|equipa|round robin|collective|routing|host|anfitri)/i.test(text);
+  const detected = /[ãáàâçéêíóôõú]/i.test(text) ? 'Portuguese or related Romance language' : 'Automatic language detection';
+  const actions = [
+    wantsEvent && 'Create or update an event type with duration, location, booking questions, and guest-facing copy.',
+    wantsAvailability && 'Check availability rules, buffers, booking windows, and time-zone display before publishing.',
+    wantsReminder && 'Draft confirmation, reminder, cancellation, and rescheduling messages for the guest journey.',
+    wantsPayment && 'Add paid booking behavior with Stripe readiness, price display, and payment confirmation logic.',
+    wantsRouting && 'Choose individual, collective, or round-robin routing and verify host eligibility.'
+  ].filter(Boolean);
+  if (!actions.length) {
+    actions.push('Convert the request into a scheduling workflow, then decide whether it belongs in event types, settings, integrations, or guest pages.');
+    actions.push('Ask for missing details only if the change could affect payments, calendar privacy, or team routing.');
+  }
+  const fields = [
+    ['Intent', wantsEvent ? 'Scheduling product or event workflow' : 'Workspace scheduling improvement'],
+    ['Language handling', detected],
+    ['Recommended owner', wantsRouting ? 'Workspace admin or owner' : 'Host'],
+    ['Risk level', wantsPayment || wantsRouting ? 'Needs review before applying' : 'Low-risk draft']
+  ];
+  return `
+    <div class="ai-plan-section">
+      <p class="eyebrow">Understanding</p>
+      <h3>${escapeHtml(text.slice(0, 150))}${text.length > 150 ? '...' : ''}</h3>
+      <div class="ai-plan-fields">${fields.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>
+    </div>
+    <div class="ai-plan-section">
+      <p class="eyebrow">Recommended actions</p>
+      <ol class="ai-plan-list">${actions.map(action => `<li>${escapeHtml(action)}</li>`).join('')}</ol>
+    </div>
+    <div class="ai-plan-section">
+      <p class="eyebrow">Draft output</p>
+      <div class="ai-draft-card">
+        <strong>${wantsEvent ? 'Event workflow draft' : 'Workspace workflow draft'}</strong>
+        <span>${wantsPayment ? 'Paid appointment ready' : 'Free or paid can be selected'} · ${wantsReminder ? 'Reminder copy included' : 'Reminder copy optional'} · ${wantsAvailability ? 'Availability checked' : 'Uses current availability'}</span>
+      </div>
+    </div>
+    <div class="ai-review-row">
+      <button class="lime-btn it-btn" data-ai-apply>${I.check} Prepare reviewed change</button>
+      <small>For launch safety, Orbit AI is currently drafting plans. Direct write access should be enabled after server-side model approval and audit logging are connected.</small>
+    </div>`;
+}
+
+function runOrbitAiAssistant() {
+  const input = $('#aiPrompt');
+  const result = $('#aiResult');
+  if (!input || !result) return;
+  if (!input.value.trim()) {
+    toast('Describe what Orbit should help with');
+    input.focus();
+    return;
+  }
+  result.innerHTML = buildOrbitAiPlan(input.value);
+}
+
+function startOrbitVoiceInput() {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const input = $('#aiPrompt');
+  if (!input) return;
+  if (!Recognition) {
+    toast('Voice input is not supported in this browser. Use Wispr Flow as a system-wide option.');
+    return;
+  }
+  const recognition = new Recognition();
+  const language = state.settings?.preferences?.language || state.user?.language || 'English';
+  recognition.lang = languageMeta[language]?.[0] || 'en';
+  recognition.continuous = false;
+  recognition.interimResults = true;
+  const button = $('[data-ai-voice]');
+  button?.classList.add('recording');
+  recognition.onresult = event => {
+    const transcript = Array.from(event.results).map(result => result[0]?.transcript || '').join(' ').trim();
+    if (transcript) input.value = transcript;
+  };
+  recognition.onerror = () => toast('Voice input stopped. Please try again or use Wispr Flow.');
+  recognition.onend = () => button?.classList.remove('recording');
+  recognition.start();
 }
 
 function extensions() {
@@ -3973,6 +4128,15 @@ function bind() {
     const slug = id === 'outlook' ? 'outlook-add-in' : `${id}-extension`;
     location.href = `/downloads/${slug}`;
   });
+  document.querySelectorAll('[data-ai-run]').forEach(b => b.onclick = runOrbitAiAssistant);
+  document.querySelectorAll('[data-ai-voice]').forEach(b => b.onclick = startOrbitVoiceInput);
+  document.querySelectorAll('[data-ai-prompt]').forEach(b => b.onclick = () => {
+    const input = $('#aiPrompt');
+    if (!input) return;
+    input.value = b.dataset.aiPrompt || '';
+    runOrbitAiAssistant();
+  });
+  document.querySelectorAll('[data-ai-apply]').forEach(b => b.onclick = () => toast('AI apply will be enabled after server-side approvals are connected'));
   document.querySelectorAll('[data-new-event]').forEach(b => b.onclick = () => openEventModal());
   document.querySelectorAll('[data-edit-event]').forEach(b => b.onclick = () => openEventModal(b.dataset.editEvent));
   document.querySelectorAll('[data-event-template]').forEach(b => b.onclick = () => applyEventTemplate(b.dataset.eventTemplate));
@@ -4091,6 +4255,7 @@ function render() {
   if (page === 'contacts') return contacts();
   if (page === 'availability') return availability();
   if (page === 'team') return team();
+  if (page === 'ai') return aiAssistant();
   if (page === 'integrations') return integrationsV2();
   if (page === 'extensions') return extensions();
   if (page === 'guest') return guest();

@@ -157,6 +157,7 @@ const seed = {
     { id: 'intercom', name: 'Intercom', category: 'Support', connected: false, description: 'Offer meetings directly from customer conversations.' },
     { id: 'notion', name: 'Notion', category: 'Productivity', connected: false, description: 'Keep scheduling playbooks and links near team knowledge.' },
     { id: 'claude', name: 'Claude', category: 'AI', connected: false, description: 'Prepare AI-assisted meeting briefs and follow-up workflows.' },
+    { id: 'wispr-flow', name: 'Wispr Flow', category: 'AI', connected: false, description: 'Use polished voice dictation with Orbit AI prompts and scheduling workflows.' },
     { id: 'paypal', name: 'PayPal', category: 'Payments', connected: false, description: 'Add additional global payment options.' },
     { id: 'webex', name: 'Webex', category: 'Video', connected: false, description: 'Support enterprise video conferencing workflows.' },
     { id: 'analytics', name: 'Analytics', category: 'Analytics', connected: false, description: 'Measure booking conversion and operational performance.' },
@@ -762,7 +763,8 @@ function integrationConfiguration(provider) {
     'google-meet': Boolean(googleClientId && googleClientSecret),
     zoom: Boolean(zoomClientId && zoomClientSecret),
     teams: Boolean(microsoftIntegrationClientId && microsoftIntegrationClientSecret),
-    stripe: Boolean(stripeSecretKey)
+    stripe: Boolean(stripeSecretKey),
+    'wispr-flow': true
   };
   return configuration[provider] ?? false;
 }

@@ -192,6 +192,14 @@ try {
   await assertVisible('text=Centro de comando de ligações');
   await page.click('[data-nav="team"]');
   await assertVisible('text=Routing de eventos');
+  await page.click('[data-nav="ai"]');
+  await assertVisible('text=AI Assistant');
+  await page.fill('#aiPrompt', 'Create a paid strategy session in Portuguese with Google Meet and reminders.');
+  await page.click('[data-ai-run]');
+  await assertVisible('text=Recommended actions');
+  await assertVisible('text=Review before applying');
+  await page.click('[data-nav="team"]');
+  await assertVisible('text=Routing de eventos');
   await assertVisible('text=Chamada de descoberta');
   await assertVisible('text=Sessão estratégica');
   await assertVisible('text=Chamada de implementação');
@@ -257,6 +265,7 @@ try {
   await page.click('[data-nav="integrations"]');
   await assertVisible('text=Integrations');
   await assertVisible('text=Connection command center');
+  await assertVisible('text=Wispr Flow');
   await Promise.all([
     page.waitForNavigation({ waitUntil: 'networkidle' }),
     page.locator('[data-connect-integration="zoom"]').click()
@@ -383,7 +392,7 @@ try {
   assert.equal(await page.locator('.booking-shot-downloads').count(), 0);
   await assertVisible('.product-screenshot video.product-video');
   await assertVisible('text=Connect Orbit to the tools you already use.');
-  assert.equal(await page.locator('.tool-card').count(), 18);
+  assert.equal(await page.locator('.tool-card').count(), 19);
   await assertVisible('text=Browser extensions');
   await page.goto(`${base}/downloads/windows`, { waitUntil: 'networkidle' });
   await assertVisible('text=Orbit for Windows');

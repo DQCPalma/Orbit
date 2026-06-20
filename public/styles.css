@@ -1369,9 +1369,51 @@ body.is-offline::before {
 .conf-check { width: 76px; height: 76px; border-radius: 50%; background: var(--lime-soft); color: var(--lime); display: flex; align-items: center; justify-content: center; margin: 0 auto 24px; }
 .conf-h { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 10px; }
 .conf-sub { color: var(--text-2); font-size: 15px; line-height: 1.55; max-width: 420px; margin: 0 auto 28px; }
+.ai-shell { display: grid; grid-template-columns: minmax(0, .95fr) minmax(360px, 1.05fr); gap: 20px; align-items: start; }
+.ai-console-card, .ai-result-card, .ai-wispr-card { padding: 24px; }
+.ai-kicker { display: inline-flex; align-items: center; gap: 9px; color: var(--lime); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.ai-kicker svg { width: 18px; height: 18px; }
+.ai-console-card h2 { max-width: 580px; margin: 20px 0 10px; font-size: clamp(30px, 4vw, 48px); line-height: .98; letter-spacing: -0.03em; }
+.ai-badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0; }
+.ai-badges span { padding: 8px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 700; }
+.ai-prompt-label { display: block; margin: 4px 0 9px; color: var(--text-2); font-size: 13px; font-weight: 700; }
+.ai-prompt-box { width: 100%; min-height: 190px; resize: vertical; border: 1px solid var(--border); border-radius: 16px; background: var(--inset); color: var(--text); padding: 17px; font: inherit; line-height: 1.55; outline: none; }
+.ai-prompt-box:focus { border-color: var(--border-lime); box-shadow: 0 0 0 4px var(--lime-soft); }
+.ai-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.ai-voice-button.recording { border-color: var(--border-lime); color: var(--lime); box-shadow: 0 0 0 4px var(--lime-soft); }
+.ai-voice-note { margin: 12px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.ai-suggestions { display: grid; gap: 9px; margin-top: 24px; }
+.ai-suggestions strong { font-size: 13px; color: var(--text-2); }
+.ai-suggestions button { justify-content: flex-start; min-height: 0; padding: 11px 13px; text-align: left; white-space: normal; line-height: 1.35; }
+.ai-right-stack { display: grid; gap: 20px; }
+.ai-result { min-height: 420px; padding-top: 4px; }
+.ai-empty { min-height: 340px; display: grid; place-items: center; align-content: center; gap: 10px; border: 1px dashed var(--border); border-radius: 16px; color: var(--muted); text-align: center; padding: 30px; }
+.ai-empty svg { width: 34px; height: 34px; color: var(--lime); }
+.ai-empty strong { color: var(--text); font-size: 18px; }
+.ai-empty span { max-width: 360px; line-height: 1.5; }
+.ai-plan-section { padding: 18px 0; border-bottom: 1px solid var(--border); }
+.ai-plan-section:first-child { padding-top: 6px; }
+.ai-plan-section h3 { margin: 7px 0 0; font-size: 20px; line-height: 1.35; }
+.ai-plan-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.ai-plan-fields div { min-width: 0; padding: 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.ai-plan-fields span { display: block; margin-bottom: 5px; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.ai-plan-fields strong { display: block; color: var(--text); font-size: 13.5px; line-height: 1.35; }
+.ai-plan-list { margin: 12px 0 0; padding-left: 22px; color: var(--text-2); line-height: 1.55; }
+.ai-plan-list li + li { margin-top: 8px; }
+.ai-draft-card { display: grid; gap: 6px; padding: 16px; border: 1px solid var(--border-lime); border-radius: 14px; background: var(--lime-soft); }
+.ai-draft-card span { color: var(--text-2); font-size: 13px; line-height: 1.45; }
+.ai-review-row { display: flex; align-items: center; gap: 14px; padding-top: 18px; }
+.ai-review-row small { color: var(--muted); line-height: 1.45; }
+.ai-wispr-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.ai-wispr-head h3 { margin: 0 0 4px; }
+.ai-wispr-head p { margin: 0; color: var(--text-2); line-height: 1.45; }
+.ai-wispr-card .workflow-list { margin-bottom: 18px; }
 @media (max-width: 900px) {
   .booking-shell { grid-template-columns: 1fr; }
   .identity { border-right: none; border-bottom: 1px solid var(--border); }
+  .ai-shell { grid-template-columns: 1fr; }
+  .ai-plan-fields { grid-template-columns: 1fr; }
+  .ai-review-row { align-items: stretch; flex-direction: column; }
   .settings-grid, .settings-shell, .marketing-hero, .marketing-section, .pricing-grid, .grid-2, .stat-row, .launch-readiness { grid-template-columns: 1fr; }
   .settings-nav { position: static; display: flex; overflow-x: auto; gap: 6px; padding: 10px; }
   .settings-nav span { display: none; }

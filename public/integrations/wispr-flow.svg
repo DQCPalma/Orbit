@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Wispr Flow">
+  <rect width="64" height="64" rx="16" fill="#0B0C0E"/>
+  <path d="M16 34c4.5-11.5 10.5-17.3 18-17.3 8.1 0 12.7 6.1 14 18.2" fill="none" stroke="#C5F53C" stroke-width="5.5" stroke-linecap="round"/>
+  <path d="M16 42c5.1-7.2 10.7-10.8 16.9-10.8 6.5 0 11.5 3.6 15.1 10.8" fill="none" stroke="#7DD3FC" stroke-width="5.5" stroke-linecap="round"/>
+  <circle cx="33" cy="17" r="4" fill="#F4F4F3"/>
+</svg>
