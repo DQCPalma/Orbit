@@ -907,11 +907,12 @@ function applyBranding() {
   document.documentElement.style.setProperty('--lime-dim', shadeHex(accent, -28));
 }
 
-function toast(message) {
+function toast(message, duration = 1600) {
   const t = $('#toast');
   t.textContent = message;
   t.hidden = false;
-  setTimeout(() => { t.hidden = true; }, 1600);
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => { t.hidden = true; }, duration);
 }
 
 async function withBusy(button, label, task) {
@@ -2216,13 +2217,37 @@ async function submitAiBookingDraft(e) {
   }
 }
 
-function startOrbitVoiceInput() {
+function voiceInputErrorMessage(error = '') {
+  const reason = String(error || '').toLowerCase();
+  if (!window.isSecureContext) return 'Microphone input needs HTTPS or localhost. Open Orbit from the Vercel HTTPS URL.';
+  if (reason === 'not-allowed' || reason === 'service-not-allowed' || reason === 'notallowederror') return 'Microphone permission is blocked. Allow microphone access in browser site settings and try again.';
+  if (reason === 'no-speech') return 'I did not hear anything. Try again and speak after Orbit starts listening.';
+  if (reason === 'audio-capture' || reason === 'notfounderror' || reason === 'devicesnotfounderror') return 'No microphone was detected. Check your input device and Windows microphone permissions.';
+  if (reason === 'network') return 'Browser speech recognition could not reach its speech service. Try Chrome or Edge again, or use Wispr Flow.';
+  if (reason === 'aborted') return 'Voice input was cancelled before Orbit received speech.';
+  return 'Voice input stopped. Check microphone permission, try Chrome or Edge, or use Wispr Flow.';
+}
+
+async function startOrbitVoiceInput() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const input = $('#aiChatInput') || $('#aiPrompt');
   if (!input) return;
   if (!Recognition) {
-    toast('Voice input is not supported in this browser. Use Wispr Flow as a system-wide option.');
+    toast('Voice input is not supported in this browser. Use Chrome, Edge, or Wispr Flow.', 5200);
     return;
+  }
+  if (!window.isSecureContext) {
+    toast(voiceInputErrorMessage(), 5200);
+    return;
+  }
+  if (navigator.mediaDevices?.getUserMedia) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach(track => track.stop());
+    } catch (error) {
+      toast(voiceInputErrorMessage(error?.name), 5200);
+      return;
+    }
   }
   const recognition = new Recognition();
   const language = state.settings?.preferences?.language || state.user?.language || 'English';
@@ -2230,14 +2255,24 @@ function startOrbitVoiceInput() {
   recognition.continuous = false;
   recognition.interimResults = true;
   const button = $('[data-ai-voice]');
-  button?.classList.add('recording');
+  recognition.onstart = () => {
+    button?.classList.add('recording');
+    toast('Listening...', 1200);
+  };
   recognition.onresult = event => {
     const transcript = Array.from(event.results).map(result => result[0]?.transcript || '').join(' ').trim();
-    if (transcript) input.value = transcript;
+    if (transcript) {
+      input.value = transcript;
+      input.focus();
+    }
   };
-  recognition.onerror = () => toast('Voice input stopped. Please try again or use Wispr Flow.');
+  recognition.onerror = event => toast(voiceInputErrorMessage(event?.error), 5200);
   recognition.onend = () => button?.classList.remove('recording');
-  recognition.start();
+  try {
+    recognition.start();
+  } catch (error) {
+    toast('Voice input is already starting. Try again in a moment.', 3200);
+  }
 }
 
 function extensions() {
