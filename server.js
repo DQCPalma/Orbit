@@ -2972,8 +2972,22 @@ function orbitLocalAiReply(db, messages, provider) {
   const wantsPayment = /(paid|payment|stripe|price|fee|deposit|pagamento|preço|preco|\$|€)/i.test(last);
   const wantsRouting = /(team|round robin|collective|routing|equipa|host|anfitri)/i.test(last);
   const wantsAvailability = /(availability|calendar|timezone|buffer|notice|disponibilidade|horario|horário|fuso)/i.test(last);
+  const wantsBooking = /(book|schedule|reserve|marcar|agenda|agendar|reserva|call with|meeting with|reuni[aã]o com)/i.test(last);
+  const hasEmail = /[^\s@]+@[^\s@]+\.[^\s@]+/.test(last);
   const languageHint = /[ãáàâçéêíóôõú]/i.test(last) ? 'Portuguese' : 'English';
   const parts = [];
+  if (wantsBooking) {
+    parts.push(languageHint === 'Portuguese'
+      ? 'Consigo preparar essa reserva para confirmação. Vou inferir nome, data e hora sempre que possível.'
+      : 'I can prepare that booking for confirmation. I will infer the invitee, date, and time where possible.');
+    parts.push(hasEmail
+      ? (languageHint === 'Portuguese' ? 'O email do convidado já está no pedido; revê os detalhes e confirma.' : 'The invitee email is already in the request; review the details and confirm.')
+      : (languageHint === 'Portuguese' ? 'Falta o email do convidado antes de criar a reserva real.' : 'I still need the invitee email before creating the real booking.'));
+    parts.push(languageHint === 'Portuguese'
+      ? 'Usa “Prepare booking draft” para abrir o formulário preenchido e criar a reserva.'
+      : 'Use “Prepare booking draft” to open the prefilled form and create the booking.');
+    return `${parts.map((part, index) => `${index + 1}. ${part}`).join('\n')}`;
+  }
   parts.push(languageHint === 'Portuguese'
     ? 'Entendi. Vou tratar isto como um pedido operacional do Orbit e transformar em passos revistos antes de qualquer alteração.'
     : 'Understood. I will treat this as an Orbit operations request and turn it into reviewed steps before anything is applied.');

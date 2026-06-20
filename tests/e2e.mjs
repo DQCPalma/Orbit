@@ -207,6 +207,14 @@ try {
   await assertVisible('#eventForm');
   assert.equal(await page.locator('#eventForm input[name="name"]').inputValue(), 'Strategy Session');
   await page.click('[data-close-modal]');
+  await page.fill('#aiChatInput', 'Book a call with Joao Pires tomorrow 1pm.');
+  await page.click('[data-ai-send]');
+  await assertVisible('text=Prepare booking draft');
+  await page.click('[data-ai-create-booking]');
+  await assertVisible('text=AI booking draft');
+  await assertVisible('#aiBookingForm');
+  assert.equal(await page.locator('#aiBookingForm input[name="inviteeName"]').inputValue(), 'Joao Pires');
+  await page.click('[data-close-modal]');
   await page.click('[data-nav="team"]');
   await assertVisible('text=Routing de eventos');
   await assertVisible('text=Chamada de descoberta');

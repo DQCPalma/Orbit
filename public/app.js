@@ -15,6 +15,7 @@ let installPrompt = null;
 let pendingRequests = 0;
 let networkIndicatorTimer = null;
 let pendingAiEventDraft = null;
+let pendingAiBookingDraft = null;
 
 const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
@@ -1849,6 +1850,8 @@ function aiAssistant() {
     ['openai', 'ChatGPT / OpenAI', state.integrations.find(i => i.id === 'openai')?.configured ? 'Configured' : 'API key needed', 'Add OPENAI_API_KEY in Vercel to use live OpenAI responses.'],
     ['claude', 'Claude', state.integrations.find(i => i.id === 'claude')?.configured ? 'Configured' : 'API key needed', 'Add ANTHROPIC_API_KEY in Vercel to use live Claude responses.']
   ];
+  const lastPrompt = lastAiUserMessage();
+  const bookingIntent = promptLooksLikeBooking(lastPrompt);
   const intro = messages.length ? '' : aiMessageHtml({
     role: 'assistant',
     providerLabel: 'Orbit AI',
@@ -1892,9 +1895,9 @@ function aiAssistant() {
           <div class="card ai-side-card">
             <div class="card-head"><div><h3>Workspace actions</h3><p class="muted-p">Keep AI helpful, but review changes before publishing.</p></div></div>
             <div class="ai-action-list">
-              <button class="lime-btn it-btn" data-ai-apply>${I.check} Prepare reviewed change</button>
+              ${bookingIntent ? `<button class="lime-btn it-btn" data-ai-create-booking>${I.check} Prepare booking draft</button>` : `<button class="lime-btn it-btn" data-ai-apply>${I.check} Prepare reviewed change</button>`}
               <button class="ghost-btn it-btn" data-ai-create-event>${I.plus} Create event draft</button>
-              <button class="ghost-btn it-btn" data-ai-open-settings>${I.settings} Open settings</button>
+              <button class="ghost-btn it-btn" data-ai-open-settings>${I.settings} Settings</button>
             </div>
           </div>
           <div class="card ai-side-card">
@@ -2038,6 +2041,55 @@ function aiEventDraftFromPrompt(prompt) {
   };
 }
 
+function parseAiDate(prompt) {
+  const text = String(prompt || '').toLowerCase();
+  const date = new Date();
+  if (/tomorrow|amanh[ãa]|mañana/i.test(text)) date.setDate(date.getDate() + 1);
+  const isoMatch = text.match(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/);
+  if (isoMatch) return `${isoMatch[1]}-${String(isoMatch[2]).padStart(2, '0')}-${String(isoMatch[3]).padStart(2, '0')}`;
+  const slashMatch = text.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](20\d{2}))?\b/);
+  if (slashMatch) {
+    const year = slashMatch[3] || String(new Date().getFullYear());
+    return `${year}-${String(slashMatch[2]).padStart(2, '0')}-${String(slashMatch[1]).padStart(2, '0')}`;
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+function parseAiTime(prompt) {
+  const text = String(prompt || '').toLowerCase();
+  const match = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/);
+  if (!match) return '09:00';
+  let hour = Number(match[1]);
+  const minute = Number(match[2] || 0);
+  const meridiem = match[3];
+  if (meridiem === 'pm' && hour < 12) hour += 12;
+  if (meridiem === 'am' && hour === 12) hour = 0;
+  if (!meridiem && hour < 7) hour += 12;
+  return `${String(Math.min(Math.max(hour, 0), 23)).padStart(2, '0')}:${String(Math.min(Math.max(minute, 0), 59)).padStart(2, '0')}`;
+}
+
+function aiBookingDraftFromPrompt(prompt) {
+  const text = String(prompt || '');
+  const email = text.match(/[^\s@]+@[^\s@]+\.[^\s@]+/)?.[0] || '';
+  const nameMatch = text.match(/(?:with|for|com)\s+([a-zA-ZÀ-ÿ' -]{2,60}?)(?:\s+(?:for|tomorrow|today|amanh|hoje|at|às|as|@|\d)|$)/i);
+  const rawName = (nameMatch?.[1] || '').replace(/\b(call|meeting|reuni[aã]o|appointment|reserva)\b/gi, '').trim();
+  const inviteeName = rawName ? rawName.split(/\s+/).map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()).join(' ') : '';
+  const eventType = state.eventTypes.find(event => /call|discovery|intro/i.test(`${event.name} ${text}`)) || state.eventTypes.find(event => event.active) || state.eventTypes[0];
+  return {
+    eventTypeId: eventType?.id || '',
+    date: parseAiDate(text),
+    time: parseAiTime(text),
+    inviteeName,
+    inviteeEmail: email,
+    meetingMethod: eventType?.location || state.settings?.preferences?.defaultMeetingMethod || 'Google Meet',
+    answers: { aiPrompt: text }
+  };
+}
+
+function promptLooksLikeBooking(prompt) {
+  return /(book|schedule|reserve|marcar|agenda|agendar|reserva|call with|meeting with|reuni[aã]o com)/i.test(String(prompt || ''));
+}
+
 function aiReviewText(prompt, draft) {
   return [
     'Orbit AI reviewed change',
@@ -2098,11 +2150,70 @@ function openAiReviewModal() {
   render();
 }
 
+function openAiBookingModal() {
+  const prompt = $('#aiPrompt')?.value?.trim() || $('#aiChatInput')?.value?.trim() || lastAiUserMessage();
+  if (!prompt) {
+    toast('Send a booking request first');
+    return;
+  }
+  const draft = pendingAiBookingDraft || aiBookingDraftFromPrompt(prompt);
+  pendingAiBookingDraft = draft;
+  modal = `
+    <div class="modal-backdrop">
+      <section class="modal ai-review-modal">
+        <div class="modal-head">
+          <div><p class="eyebrow">AI booking draft</p><h2>Review before Orbit creates this booking</h2></div>
+          <button class="icon-btn" data-close-modal aria-label="Close">${I.x}</button>
+        </div>
+        <p class="muted-p">Orbit inferred the details it could. Add anything missing, then confirm.</p>
+        <form id="aiBookingForm" class="form-stack">
+          <label><span>Event type</span><select name="eventTypeId" class="form-input">${state.eventTypes.filter(event => event.active).map(event => `<option value="${event.id}" ${event.id === draft.eventTypeId ? 'selected' : ''}>${escapeHtml(displayEventName(event))} · ${event.duration} min</option>`).join('')}</select></label>
+          <div class="row-2">
+            <label><span>Date</span><input class="form-input" name="date" type="date" value="${escapeHtml(draft.date)}" required></label>
+            <label><span>Time</span><input class="form-input" name="time" type="time" value="${escapeHtml(draft.time)}" required></label>
+          </div>
+          <div class="row-2">
+            <label><span>Invitee name</span><input class="form-input" name="inviteeName" value="${escapeHtml(draft.inviteeName)}" placeholder="Joao Pires" required></label>
+            <label><span>Invitee email</span><input class="form-input" name="inviteeEmail" type="email" value="${escapeHtml(draft.inviteeEmail)}" placeholder="joao@example.com" required></label>
+          </div>
+          <label><span>Meeting method</span><select name="meetingMethod" class="form-input">${['Google Meet', 'Zoom', 'Microsoft Teams'].map(method => `<option ${method === draft.meetingMethod ? 'selected' : ''}>${method}</option>`).join('')}</select></label>
+          <div class="modal-actions split">
+            <button type="button" class="ghost-btn head-btn" data-close-modal>Cancel</button>
+            <button type="submit" class="lime-btn head-btn">${I.check} Create booking</button>
+          </div>
+        </form>
+      </section>
+    </div>`;
+  render();
+}
+
 async function copyAiReviewPlan() {
   const prompt = $('#aiPrompt')?.value?.trim() || $('#aiChatInput')?.value?.trim() || lastAiUserMessage();
   const draft = pendingAiEventDraft || aiEventDraftFromPrompt(prompt);
   await navigator.clipboard?.writeText(aiReviewText(prompt, draft));
   toast('AI plan copied');
+}
+
+async function submitAiBookingDraft(e) {
+  e.preventDefault();
+  const fd = new FormData(e.currentTarget);
+  try {
+    state = await withBusy(e.submitter, 'Creating...', () => api('/api/bookings', { method: 'POST', body: {
+      eventTypeId: fd.get('eventTypeId'),
+      date: fd.get('date'),
+      time: fd.get('time'),
+      inviteeName: fd.get('inviteeName'),
+      inviteeEmail: fd.get('inviteeEmail'),
+      meetingMethod: fd.get('meetingMethod'),
+      answers: { aiCreated: true, prompt: lastAiUserMessage() }
+    }}));
+    modal = '';
+    pendingAiBookingDraft = null;
+    toast('Booking created');
+    go('bookings');
+  } catch (error) {
+    toast(error.message);
+  }
 }
 
 function startOrbitVoiceInput() {
@@ -4350,9 +4461,12 @@ function bind() {
     input.focus();
   });
   document.querySelectorAll('[data-ai-apply]').forEach(b => b.onclick = openAiReviewModal);
+  document.querySelectorAll('[data-ai-create-booking]').forEach(b => b.onclick = openAiBookingModal);
   document.querySelectorAll('[data-ai-copy-review]').forEach(b => b.onclick = copyAiReviewPlan);
   document.querySelectorAll('[data-ai-open-settings]').forEach(b => b.onclick = () => { modal = ''; go('settings'); });
   document.querySelectorAll('[data-ai-create-event]').forEach(b => b.onclick = () => openEventModal(null, pendingAiEventDraft || aiEventDraftFromPrompt($('#aiPrompt')?.value || $('#aiChatInput')?.value || lastAiUserMessage())));
+  const aiBookingForm = $('#aiBookingForm');
+  if (aiBookingForm) aiBookingForm.onsubmit = submitAiBookingDraft;
   document.querySelectorAll('[data-new-event]').forEach(b => b.onclick = () => openEventModal());
   document.querySelectorAll('[data-edit-event]').forEach(b => b.onclick = () => openEventModal(b.dataset.editEvent));
   document.querySelectorAll('[data-event-template]').forEach(b => b.onclick = () => applyEventTemplate(b.dataset.eventTemplate));
