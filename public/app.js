@@ -124,6 +124,7 @@ const integrationAssets = {
   macos: ['/integrations/apple.svg', 'macOS'],
   api: ['/integrations/api.svg', 'API'],
   analytics: ['/integrations/analytics.svg', 'Analytics'],
+  openai: ['/integrations/openai.svg', 'ChatGPT / OpenAI'],
   claude: ['/integrations/claude.svg', 'Claude'],
   'wispr-flow': ['/integrations/wispr-flow.svg', 'Wispr Flow'],
   webhooks: ['/integrations/api.svg', 'Webhooks'],
@@ -214,7 +215,7 @@ const marketingTools = [
   ['teams', 'Microsoft Teams'], ['gmail', 'Gmail'], ['outlook', 'Outlook'], ['chrome', 'Chrome'],
   ['webex', 'Webex'], ['hubspot', 'HubSpot'], ['zapier', 'Zapier'], ['greenhouse', 'Greenhouse'],
   ['linkedin', 'LinkedIn'], ['stripe', 'Stripe'], ['notion', 'Notion'], ['intercom', 'Intercom'],
-  ['activecampaign', 'ActiveCampaign'], ['paypal', 'PayPal'], ['wispr-flow', 'Wispr Flow']
+  ['activecampaign', 'ActiveCampaign'], ['paypal', 'PayPal'], ['openai', 'ChatGPT'], ['wispr-flow', 'Wispr Flow']
 ];
 
 const browserExtensions = [
@@ -294,6 +295,7 @@ const integrationCatalog = [
   ['intercom', 'Intercom', 'Email messaging', 'Offer meetings directly from support and customer conversations.'],
   ['notion', 'Notion', 'Productivity', 'Document meeting playbooks and keep scheduling links near knowledge.'],
   ['zapier', 'Zapier', 'API & connectors', 'Connect Orbit to thousands of workflow destinations.'],
+  ['openai', 'ChatGPT / OpenAI', 'AI', 'Chat live with OpenAI models while keeping Orbit context and review-first actions.'],
   ['claude', 'Claude', 'AI', 'Prepare AI-assisted scheduling workflows, meeting briefs, and follow-up notes.'],
   ['wispr-flow', 'Wispr Flow', 'AI', 'Dictate scheduling prompts, booking notes, and follow-ups into Orbit AI.'],
   ['api', 'Orbit API', 'API & connectors', 'Build custom scheduling flows with Orbit endpoints and webhooks.'],
@@ -1680,6 +1682,18 @@ function integrationGuide(id) {
       steps: ['Stripe secret key', 'Webhook endpoint', 'Paid booking test'],
       bestFor: 'Deposits, paid advisory calls, premium services'
     },
+    openai: {
+      verb: 'Chat with OpenAI models',
+      value: 'Powers Orbit AI conversations with ChatGPT/OpenAI models while keeping keys server-side.',
+      steps: ['OpenAI API key', 'Model selection', 'Orbit AI chat test'],
+      bestFor: 'Scheduling strategy, copy drafting, launch support, multilingual assistance'
+    },
+    claude: {
+      verb: 'Chat with Claude',
+      value: 'Powers Orbit AI conversations with Claude models while keeping workspace context reviewable.',
+      steps: ['Anthropic API key', 'Model selection', 'Orbit AI chat test'],
+      bestFor: 'Longer reasoning, workflow review, meeting briefs, follow-up drafting'
+    },
     'wispr-flow': {
       verb: 'Speak scheduling commands',
       value: 'Use Wispr Flow as an external voice layer while Orbit AI also supports native browser mic input.',
@@ -1785,59 +1799,115 @@ function integrationsV2() {
     </div>`);
 }
 
+function aiProvider() {
+  return sessionStorage.getItem('orbitAiProvider') || 'orbit';
+}
+
+function aiMessages() {
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem('orbitAiMessages') || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveAiMessages(messages) {
+  sessionStorage.setItem('orbitAiMessages', JSON.stringify(messages.slice(-30)));
+}
+
+function lastAiUserMessage() {
+  return [...aiMessages()].reverse().find(message => message.role === 'user')?.content || '';
+}
+
+function aiMessageHtml(message) {
+  const safe = escapeHtml(message.content || '').replace(/\n/g, '<br>');
+  const label = message.role === 'user' ? 'You' : message.providerLabel || 'Orbit AI';
+  return `<article class="ai-message ${message.role}">
+    <div class="ai-avatar">${message.role === 'user' ? initials(state.user.name || 'You') : I.spark}</div>
+    <div class="ai-bubble"><strong>${escapeHtml(label)}</strong><p>${safe}</p></div>
+  </article>`;
+}
+
 function aiAssistant() {
   const speechReady = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const messages = aiMessages();
+  const provider = aiProvider();
   const examples = [
     'Create a paid 60 minute strategy session with Google Meet, 24 hour notice, and three guest questions.',
     'Optimize my availability for consulting clients in Europe and the US without double bookings.',
     'Write a friendly reminder email for a paid appointment and include rescheduling instructions.',
     'Cria uma reuniao de onboarding de 45 minutos com perguntas para o cliente.'
   ];
+  const providers = [
+    ['orbit', 'Orbit AI', 'Built-in scheduling operator'],
+    ['openai', 'ChatGPT / OpenAI', 'Requires server API key'],
+    ['claude', 'Claude', 'Requires server API key']
+  ];
+  const providerCards = [
+    ['orbit', 'Orbit AI', 'Always available', 'Uses Orbit scheduling context and review-first actions.'],
+    ['openai', 'ChatGPT / OpenAI', state.integrations.find(i => i.id === 'openai')?.configured ? 'Configured' : 'API key needed', 'Add OPENAI_API_KEY in Vercel to use live OpenAI responses.'],
+    ['claude', 'Claude', state.integrations.find(i => i.id === 'claude')?.configured ? 'Configured' : 'API key needed', 'Add ANTHROPIC_API_KEY in Vercel to use live Claude responses.']
+  ];
+  const intro = messages.length ? '' : aiMessageHtml({
+    role: 'assistant',
+    providerLabel: 'Orbit AI',
+    content: 'Hi. I can help you build event types, booking pages, availability rules, reminders, integrations, and launch workflows. Choose Orbit AI, ChatGPT/OpenAI, or Claude, then tell me what you want in any language.'
+  });
   shell(`
     <div class="page">
-      ${pageHead('AI Assistant', 'Ask Orbit to draft event types, availability rules, booking forms, reminders, and routing plans.', `<button class="lime-btn head-btn" data-ai-run>${I.spark} Generate plan</button>`)}
-      <section class="ai-shell">
-        <div class="card ai-console-card">
-          <div class="ai-kicker">${I.spark}<span>Orbit operator</span></div>
-          <h2>Tell Orbit what you want to build.</h2>
-          <p class="muted-p">Use any language. Orbit will interpret the scheduling intent, produce a practical plan, and keep changes reviewable before anything is applied.</p>
-          <div class="ai-badges">
-            <span>Any language</span>
-            <span>Text or microphone</span>
-            <span>Review first</span>
+      ${pageHead('AI Assistant', 'Chat live with Orbit about scheduling, integrations, launch tasks, and workspace improvements.', `<button class="ghost-btn head-btn" data-ai-clear>${I.x} Clear chat</button>`)}
+      <section class="ai-chat-shell">
+        <div class="card ai-chat-card">
+          <div class="ai-chat-head">
+            <div>
+              <div class="ai-kicker">${I.spark}<span>Live Orbit AI</span></div>
+              <h2>Ask, refine, and turn ideas into reviewed Orbit changes.</h2>
+            </div>
+            <div class="ai-provider-tabs" role="tablist" aria-label="AI provider">
+              ${providers.map(([id, name, hint]) => `<button class="${provider === id ? 'active' : ''}" data-ai-provider="${id}" title="${escapeHtml(hint)}">${toolLogo(id === 'orbit' ? 'api' : id, name, 'provider-mark')}<span>${escapeHtml(name)}</span></button>`).join('')}
+            </div>
           </div>
-          <label class="ai-prompt-label" for="aiPrompt">Command</label>
-          <textarea id="aiPrompt" class="ai-prompt-box" rows="8" placeholder="Example: create a paid onboarding session, ask guests for their goals, use Google Meet, and send reminders..."></textarea>
-          <div class="ai-actions">
-            <button class="lime-btn head-btn" data-ai-run>${I.spark} Generate plan</button>
-            <button class="ghost-btn head-btn ai-voice-button" data-ai-voice>${I.mic} ${speechReady ? 'Speak' : 'Mic unavailable'}</button>
+          <div id="aiMessages" class="ai-messages" aria-live="polite">
+            ${intro}
+            ${messages.map(aiMessageHtml).join('')}
           </div>
-          <p class="ai-voice-note">${speechReady ? 'Voice input uses your browser microphone permission.' : 'This browser does not expose native speech input. Wispr Flow can still dictate into Orbit from your operating system.'}</p>
-          <div class="ai-suggestions">
-            <strong>Try a command</strong>
-            ${examples.map(example => `<button class="ghost-btn" data-ai-prompt="${escapeHtml(example)}">${escapeHtml(example)}</button>`).join('')}
-          </div>
+          <form id="aiChatForm" class="ai-composer">
+            <label class="sr-only" for="aiChatInput">Message Orbit AI</label>
+            <textarea id="aiChatInput" rows="3" placeholder="Ask Orbit to create, improve, explain, or prepare anything in your scheduling workspace..."></textarea>
+            <div class="ai-composer-actions">
+              <button type="button" class="ghost-btn head-btn ai-voice-button" data-ai-voice>${I.mic} ${speechReady ? 'Speak' : 'Mic unavailable'}</button>
+              <button type="submit" class="lime-btn head-btn" data-ai-send>${I.spark} Send</button>
+            </div>
+          </form>
+          <p class="ai-voice-note">${speechReady ? 'Voice input uses your browser microphone. Wispr Flow can also dictate into the chat box.' : 'Native browser speech input is unavailable here. Wispr Flow can still dictate into Orbit from your operating system.'}</p>
         </div>
-        <div class="ai-right-stack">
-          <div class="card ai-result-card">
-            <div class="card-head">
-              <div><h3>AI plan</h3><p class="muted-p">Generated locally for now. Server-side model execution can be connected next.</p></div>
-              <span class="muted-tag">Draft mode</span>
-            </div>
-            <div id="aiResult" class="ai-result">
-              <div class="ai-empty">${I.spark}<strong>Ready when you are.</strong><span>Ask for an event type, calendar rule, booking form, reminder, routing workflow, or launch checklist.</span></div>
+        <aside class="ai-side-stack">
+          <div class="card ai-side-card">
+            <div class="card-head"><div><h3>Provider status</h3><p class="muted-p">Keys stay on the Orbit server, never in the browser.</p></div><span class="muted-tag">${escapeHtml(provider)}</span></div>
+            <div class="ai-provider-status">
+              ${providerCards.map(([id, name, status, text]) => `<article class="${provider === id ? 'active' : ''}">${toolLogo(id === 'orbit' ? 'api' : id, name, 'large')}<div><strong>${escapeHtml(name)}</strong><span>${escapeHtml(status)}</span><small>${escapeHtml(text)}</small></div></article>`).join('')}
             </div>
           </div>
-          <div class="card ai-wispr-card">
-            <div class="ai-wispr-head">${integrationLogo('wispr-flow', 'large')}<div><h3>Wispr Flow + Orbit</h3><p>Use system-wide dictation for long prompts, meeting notes, and follow-up drafts.</p></div></div>
-            <div class="workflow-list compact">
-              <article><span>${I.check}</span><div><strong>Voice anywhere</strong><small>Dictate into Orbit AI, forms, notes, and browser fields.</small></div></article>
-              <article><span>${I.check}</span><div><strong>Multilingual workflow</strong><small>Pair Wispr Flow with Orbit AI commands for international teams.</small></div></article>
-              <article><span>${I.check}</span><div><strong>Human approval</strong><small>Orbit turns speech into a draft plan before applying workspace changes.</small></div></article>
+          <div class="card ai-side-card">
+            <div class="card-head"><div><h3>Workspace actions</h3><p class="muted-p">Keep AI helpful, but review changes before publishing.</p></div></div>
+            <div class="ai-action-list">
+              <button class="lime-btn it-btn" data-ai-apply>${I.check} Prepare reviewed change</button>
+              <button class="ghost-btn it-btn" data-ai-create-event>${I.plus} Create event draft</button>
+              <button class="ghost-btn it-btn" data-ai-open-settings>${I.settings} Open settings</button>
             </div>
-            <a class="lime-btn it-btn" href="https://wisprflow.ai/" target="_blank" rel="noopener">Open Wispr Flow</a>
           </div>
-        </div>
+          <div class="card ai-side-card">
+            <div class="ai-wispr-head">${integrationLogo('wispr-flow', 'large')}<div><h3>Voice layer</h3><p>Use Orbit microphone input or Wispr Flow for polished system-wide dictation.</p></div></div>
+            <a class="ghost-btn it-btn" href="https://wisprflow.ai/" target="_blank" rel="noopener">Open Wispr Flow</a>
+          </div>
+          <div class="card ai-side-card">
+            <div class="ai-suggestions">
+              <strong>Try a command</strong>
+              ${examples.map(example => `<button class="ghost-btn" data-ai-prompt="${escapeHtml(example)}">${escapeHtml(example)}</button>`).join('')}
+            </div>
+          </div>
+        </aside>
       </section>
     </div>`);
 }
@@ -1891,19 +1961,39 @@ function buildOrbitAiPlan(prompt) {
     </div>`;
 }
 
-function runOrbitAiAssistant() {
-  const input = $('#aiPrompt');
-  const result = $('#aiResult');
-  if (!input || !result) return;
-  if (!input.value.trim()) {
-    toast('Describe what Orbit should help with');
-    input.focus();
+async function sendOrbitAiChat(event) {
+  event?.preventDefault?.();
+  const input = $('#aiChatInput') || $('#aiPrompt');
+  const text = input?.value?.trim() || '';
+  if (!text) {
+    toast('Write a message for Orbit AI');
+    input?.focus();
     return;
   }
-  result.innerHTML = buildOrbitAiPlan(input.value);
-  result.querySelectorAll('[data-ai-apply]').forEach(button => {
-    button.onclick = openAiReviewModal;
-  });
+  const provider = aiProvider();
+  const messages = [...aiMessages(), { role: 'user', content: text }];
+  saveAiMessages(messages);
+  if (input) input.value = '';
+  render();
+  try {
+    const response = await api('/api/ai/chat', { method: 'POST', body: { provider, messages }, timeout: 60000 });
+    saveAiMessages([...messages, {
+      role: 'assistant',
+      content: response.message?.content || 'Orbit AI did not return a message.',
+      provider,
+      providerLabel: response.provider === 'openai' ? 'ChatGPT / OpenAI' : response.provider === 'claude' ? 'Claude' : 'Orbit AI',
+      mode: response.mode,
+      model: response.model
+    }]);
+    render();
+  } catch (error) {
+    saveAiMessages([...messages, { role: 'assistant', providerLabel: 'Orbit AI', content: `I could not complete that request: ${error.message}` }]);
+    render();
+  }
+}
+
+function runOrbitAiAssistant() {
+  sendOrbitAiChat();
 }
 
 function aiPromptSignals(prompt) {
@@ -1968,9 +2058,9 @@ function aiReviewText(prompt, draft) {
 }
 
 function openAiReviewModal() {
-  const prompt = $('#aiPrompt')?.value?.trim() || '';
+  const prompt = $('#aiPrompt')?.value?.trim() || $('#aiChatInput')?.value?.trim() || lastAiUserMessage();
   if (!prompt) {
-    toast('Generate a plan first');
+    toast('Send an AI message first');
     return;
   }
   const signals = aiPromptSignals(prompt);
@@ -2009,7 +2099,7 @@ function openAiReviewModal() {
 }
 
 async function copyAiReviewPlan() {
-  const prompt = $('#aiPrompt')?.value?.trim() || '';
+  const prompt = $('#aiPrompt')?.value?.trim() || $('#aiChatInput')?.value?.trim() || lastAiUserMessage();
   const draft = pendingAiEventDraft || aiEventDraftFromPrompt(prompt);
   await navigator.clipboard?.writeText(aiReviewText(prompt, draft));
   toast('AI plan copied');
@@ -2017,7 +2107,7 @@ async function copyAiReviewPlan() {
 
 function startOrbitVoiceInput() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const input = $('#aiPrompt');
+  const input = $('#aiChatInput') || $('#aiPrompt');
   if (!input) return;
   if (!Recognition) {
     toast('Voice input is not supported in this browser. Use Wispr Flow as a system-wide option.');
@@ -4241,18 +4331,28 @@ function bind() {
     const slug = id === 'outlook' ? 'outlook-add-in' : `${id}-extension`;
     location.href = `/downloads/${slug}`;
   });
+  const aiForm = $('#aiChatForm');
+  if (aiForm) aiForm.onsubmit = sendOrbitAiChat;
+  document.querySelectorAll('[data-ai-provider]').forEach(b => b.onclick = () => {
+    sessionStorage.setItem('orbitAiProvider', b.dataset.aiProvider || 'orbit');
+    render();
+  });
+  document.querySelectorAll('[data-ai-clear]').forEach(b => b.onclick = () => {
+    sessionStorage.removeItem('orbitAiMessages');
+    render();
+  });
   document.querySelectorAll('[data-ai-run]').forEach(b => b.onclick = runOrbitAiAssistant);
   document.querySelectorAll('[data-ai-voice]').forEach(b => b.onclick = startOrbitVoiceInput);
   document.querySelectorAll('[data-ai-prompt]').forEach(b => b.onclick = () => {
-    const input = $('#aiPrompt');
+    const input = $('#aiChatInput') || $('#aiPrompt');
     if (!input) return;
     input.value = b.dataset.aiPrompt || '';
-    runOrbitAiAssistant();
+    input.focus();
   });
   document.querySelectorAll('[data-ai-apply]').forEach(b => b.onclick = openAiReviewModal);
   document.querySelectorAll('[data-ai-copy-review]').forEach(b => b.onclick = copyAiReviewPlan);
   document.querySelectorAll('[data-ai-open-settings]').forEach(b => b.onclick = () => { modal = ''; go('settings'); });
-  document.querySelectorAll('[data-ai-create-event]').forEach(b => b.onclick = () => openEventModal(null, pendingAiEventDraft || aiEventDraftFromPrompt($('#aiPrompt')?.value || '')));
+  document.querySelectorAll('[data-ai-create-event]').forEach(b => b.onclick = () => openEventModal(null, pendingAiEventDraft || aiEventDraftFromPrompt($('#aiPrompt')?.value || $('#aiChatInput')?.value || lastAiUserMessage())));
   document.querySelectorAll('[data-new-event]').forEach(b => b.onclick = () => openEventModal());
   document.querySelectorAll('[data-edit-event]').forEach(b => b.onclick = () => openEventModal(b.dataset.editEvent));
   document.querySelectorAll('[data-event-template]').forEach(b => b.onclick = () => applyEventTemplate(b.dataset.eventTemplate));

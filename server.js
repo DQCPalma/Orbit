@@ -58,6 +58,10 @@ const microsoftIntegrationClientSecret = process.env.MICROSOFT_INTEGRATION_CLIEN
 const microsoftIntegrationTenant = process.env.MICROSOFT_INTEGRATION_TENANT || 'common';
 const microsoftIntegrationRedirectUri = process.env.MICROSOFT_INTEGRATION_REDIRECT_URI || `${appUrl}/api/integrations/teams/callback`;
 const integrationOAuthMode = process.env.INTEGRATION_OAUTH_MODE || 'real';
+const openAiApiKey = process.env.OPENAI_API_KEY || '';
+const openAiModel = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
+const anthropicApiKey = process.env.ANTHROPIC_API_KEY || '';
+const anthropicModel = process.env.ANTHROPIC_MODEL || 'claude-3-5-sonnet-latest';
 const requestWindows = new Map();
 const webauthnRpId = process.env.WEBAUTHN_RP_ID || new URL(appUrl).hostname;
 const webauthnOrigin = process.env.WEBAUTHN_ORIGIN || appUrl;
@@ -156,6 +160,7 @@ const seed = {
     { id: 'zapier', name: 'Zapier', category: 'Automation', connected: false, description: 'Connect Orbit to thousands of workflow destinations.' },
     { id: 'intercom', name: 'Intercom', category: 'Support', connected: false, description: 'Offer meetings directly from customer conversations.' },
     { id: 'notion', name: 'Notion', category: 'Productivity', connected: false, description: 'Keep scheduling playbooks and links near team knowledge.' },
+    { id: 'openai', name: 'ChatGPT / OpenAI', category: 'AI', connected: false, description: 'Use OpenAI models for live Orbit AI chat and scheduling drafts.' },
     { id: 'claude', name: 'Claude', category: 'AI', connected: false, description: 'Prepare AI-assisted meeting briefs and follow-up workflows.' },
     { id: 'wispr-flow', name: 'Wispr Flow', category: 'AI', connected: false, description: 'Use polished voice dictation with Orbit AI prompts and scheduling workflows.' },
     { id: 'paypal', name: 'PayPal', category: 'Payments', connected: false, description: 'Add additional global payment options.' },
@@ -764,6 +769,8 @@ function integrationConfiguration(provider) {
     zoom: Boolean(zoomClientId && zoomClientSecret),
     teams: Boolean(microsoftIntegrationClientId && microsoftIntegrationClientSecret),
     stripe: Boolean(stripeSecretKey),
+    openai: Boolean(openAiApiKey),
+    claude: Boolean(anthropicApiKey),
     'wispr-flow': true
   };
   return configuration[provider] ?? false;
@@ -2896,6 +2903,15 @@ async function integrationProfile(provider, accessToken, tokens = {}) {
 
 async function testIntegration(db, provider) {
   if (integrationOAuthMode === 'mock') return { ok: true, message: `${provider} mock connection is healthy.` };
+  if (provider === 'openai') {
+    if (!openAiApiKey) throw new Error('Add OPENAI_API_KEY before testing ChatGPT / OpenAI.');
+    return { ok: true, message: `OpenAI model ${openAiModel} is configured for Orbit AI.` };
+  }
+  if (provider === 'claude') {
+    if (!anthropicApiKey) throw new Error('Add ANTHROPIC_API_KEY before testing Claude.');
+    return { ok: true, message: `Claude model ${anthropicModel} is configured for Orbit AI.` };
+  }
+  if (provider === 'wispr-flow') return { ok: true, message: 'Wispr Flow is ready as a voice input companion for Orbit AI.' };
   if (provider === 'google-calendar' || provider === 'google-meet') {
     const calendar = await googleCalendarRequest(db, '/calendars/primary?fields=id,summary');
     return { ok: true, message: `${calendar.summary || 'Google Calendar'} is available.` };
@@ -2919,6 +2935,153 @@ async function testIntegration(db, provider) {
   connection.lastTestedAt = new Date().toISOString();
   await saveIntegrationConnection(db, provider, connection);
   return { ok: true, message: `${profile.accountEmail || profile.accountId} is ready.` };
+}
+
+function sanitizeAiMessages(messages) {
+  return (Array.isArray(messages) ? messages : [])
+    .slice(-14)
+    .map(message => ({
+      role: message?.role === 'assistant' ? 'assistant' : 'user',
+      content: String(message?.content || '').replace(/\s+/g, ' ').trim().slice(0, 4000)
+    }))
+    .filter(message => message.content);
+}
+
+function orbitAiSystemPrompt(db) {
+  const eventSummary = (db.eventTypes || [])
+    .slice(0, 12)
+    .map(event => `${event.name} (${event.duration} min, ${event.location}, ${event.price ? `$${event.price}` : 'free'})`)
+    .join('; ');
+  return [
+    'You are Orbit AI, a calm scheduling operations assistant inside Orbit.',
+    'Help users build event types, booking forms, availability rules, reminders, routing, integrations, and launch checklists.',
+    'Reply in the same language as the user unless they ask otherwise.',
+    'Be practical and concise. Prefer numbered next steps when helpful.',
+    'Never reveal secrets, access tokens, refresh tokens, service-role keys, or private integration data.',
+    'Do not claim you made a change unless the user explicitly uses an Orbit review/apply action.',
+    `Workspace host: ${db.user?.name || 'Orbit user'} (${db.user?.timezone || db.availability?.timezone || 'UTC'}).`,
+    `Current event types: ${eventSummary || 'none yet'}.`
+  ].join('\n');
+}
+
+function orbitLocalAiReply(db, messages, provider) {
+  const last = messages[messages.length - 1]?.content || '';
+  const lower = last.toLowerCase();
+  const wantsEvent = /(event|meeting|call|session|appointment|consulta|reuni|sess|webinar|class|aula)/i.test(last);
+  const wantsReminder = /(reminder|email|follow|confirm|cancel|resched|lembrete|reagend|instru)/i.test(last);
+  const wantsPayment = /(paid|payment|stripe|price|fee|deposit|pagamento|preço|preco|\$|€)/i.test(last);
+  const wantsRouting = /(team|round robin|collective|routing|equipa|host|anfitri)/i.test(last);
+  const wantsAvailability = /(availability|calendar|timezone|buffer|notice|disponibilidade|horario|horário|fuso)/i.test(last);
+  const languageHint = /[ãáàâçéêíóôõú]/i.test(last) ? 'Portuguese' : 'English';
+  const parts = [];
+  parts.push(languageHint === 'Portuguese'
+    ? 'Entendi. Vou tratar isto como um pedido operacional do Orbit e transformar em passos revistos antes de qualquer alteração.'
+    : 'Understood. I will treat this as an Orbit operations request and turn it into reviewed steps before anything is applied.');
+  if (wantsEvent) parts.push(languageHint === 'Portuguese'
+    ? 'Evento: cria ou actualiza um tipo de evento com duração, formato, localização, perguntas e texto público.'
+    : 'Event type: create or update the duration, format, location, guest questions, and public-facing copy.');
+  if (wantsAvailability) parts.push(languageHint === 'Portuguese'
+    ? 'Disponibilidade: valida horários, buffers, notice period, fuso horário e conflitos de calendário.'
+    : 'Availability: verify working hours, buffers, notice period, time zone, and calendar conflict protection.');
+  if (wantsReminder) parts.push(languageHint === 'Portuguese'
+    ? 'Mensagens: prepara confirmação, lembrete, cancelamento e reagendamento no tom da tua marca.'
+    : 'Messages: prepare confirmation, reminder, cancellation, and rescheduling copy in your brand voice.');
+  if (wantsPayment) parts.push(languageHint === 'Portuguese'
+    ? 'Pagamentos: mantém o fluxo Stripe em modo seguro até checkout e webhook estarem testados.'
+    : 'Payments: keep Stripe behavior review-first until checkout and webhook handling are tested.');
+  if (wantsRouting) parts.push(languageHint === 'Portuguese'
+    ? 'Equipa: escolhe individual, collective ou round-robin e confirma permissões dos anfitriões.'
+    : 'Team routing: choose individual, collective, or round-robin and confirm host permissions.');
+  if (parts.length === 1) parts.push(languageHint === 'Portuguese'
+    ? 'O próximo passo recomendado é converter isto numa alteração pequena e testável: evento, definição, integração ou fluxo público.'
+    : 'The recommended next step is to convert this into one small testable change: event, setting, integration, or public flow.');
+  const engineNote = provider === 'orbit'
+    ? ''
+    : `\n\n${provider === 'openai' ? 'ChatGPT / OpenAI' : 'Claude'} is not configured on the server yet, so Orbit AI used its built-in launch planner for this response.`;
+  return `${parts.map((part, index) => `${index + 1}. ${part}`).join('\n')}${engineNote}`;
+}
+
+function extractOpenAiText(data) {
+  if (data?.output_text) return data.output_text;
+  const chunks = [];
+  for (const item of data?.output || []) {
+    for (const content of item.content || []) {
+      if (content.type === 'output_text' && content.text) chunks.push(content.text);
+      if (content.type === 'text' && content.text) chunks.push(content.text);
+    }
+  }
+  return chunks.join('\n').trim();
+}
+
+async function callOpenAiChat(db, messages) {
+  const response = await fetch('https://api.openai.com/v1/responses', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${openAiApiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      model: openAiModel,
+      instructions: orbitAiSystemPrompt(db),
+      input: messages.map(message => ({ role: message.role, content: message.content }))
+    })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.error?.message || `OpenAI request failed (${response.status}).`);
+  return extractOpenAiText(data) || 'OpenAI returned an empty response.';
+}
+
+async function callAnthropicChat(db, messages) {
+  const response = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'x-api-key': anthropicApiKey,
+      'anthropic-version': '2023-06-01',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      model: anthropicModel,
+      max_tokens: 900,
+      system: orbitAiSystemPrompt(db),
+      messages: messages.map(message => ({ role: message.role === 'assistant' ? 'assistant' : 'user', content: message.content }))
+    })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.error?.message || `Claude request failed (${response.status}).`);
+  return (data.content || []).filter(item => item.type === 'text').map(item => item.text).join('\n').trim() || 'Claude returned an empty response.';
+}
+
+async function orbitAiChat(db, payload = {}) {
+  const provider = ['orbit', 'openai', 'claude'].includes(payload.provider) ? payload.provider : 'orbit';
+  const messages = sanitizeAiMessages(payload.messages);
+  if (!messages.length) {
+    const error = new Error('Send a message for Orbit AI to answer.');
+    error.statusCode = 400;
+    throw error;
+  }
+  let content;
+  let mode = 'local';
+  if (provider === 'openai' && openAiApiKey) {
+    content = await callOpenAiChat(db, messages);
+    mode = 'openai';
+  } else if (provider === 'claude' && anthropicApiKey) {
+    content = await callAnthropicChat(db, messages);
+    mode = 'anthropic';
+  } else {
+    content = orbitLocalAiReply(db, messages, provider);
+  }
+  return {
+    provider,
+    mode,
+    configured: provider === 'orbit' || integrationConfiguration(provider),
+    model: provider === 'openai' ? openAiModel : provider === 'claude' ? anthropicModel : 'orbit-launch-planner',
+    message: { role: 'assistant', content },
+    actions: [
+      { id: 'review-change', label: 'Prepare reviewed change' },
+      { id: 'event-draft', label: 'Create event draft' },
+      { id: 'settings', label: 'Open settings' }
+    ]
+  };
 }
 
 function workspaceMutationAllowed(db, method, pathname) {
@@ -3432,6 +3595,14 @@ async function api(req, res, url) {
   }
 
   if (method === 'GET' && url.pathname === '/api/state') return send(res, 200, publicState(db));
+
+  if (method === 'POST' && url.pathname === '/api/ai/chat') {
+    try {
+      return send(res, 200, await orbitAiChat(db, await body(req)));
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
+  }
 
   if (method === 'GET' && url.pathname === '/api/workspaces') {
     return send(res, 200, {
@@ -3979,6 +4150,12 @@ async function api(req, res, url) {
     if (!mergedIntegrations(db).some(item => item.id === provider)) return send(res, 404, { error: 'Integration not found.' });
     if (provider === 'google-calendar' || provider === 'google-meet') {
       return redirect(res, '/api/integrations/google-calendar');
+    }
+    if (provider === 'openai' || provider === 'claude') {
+      return redirect(res, '/?integration_connected=model-provider#ai');
+    }
+    if (provider === 'wispr-flow') {
+      return redirect(res, 'https://wisprflow.ai/');
     }
     if (!integrationConfiguration(provider)) {
       return redirect(res, '/?integration_error=setup-required#integrations');
