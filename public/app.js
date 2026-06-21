@@ -1835,6 +1835,9 @@ function aiAssistant() {
   const speechReady = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
   const messages = aiMessages();
   const provider = aiProvider();
+  const usage = state.aiUsage || {};
+  const dailyPct = usage.dailyLimit ? Math.min(100, Math.round((Number(usage.usedToday || 0) / Number(usage.dailyLimit || 1)) * 100)) : 0;
+  const monthlyPct = usage.monthlyLimit ? Math.min(100, Math.round((Number(usage.usedThisMonth || 0) / Number(usage.monthlyLimit || 1)) * 100)) : 0;
   const examples = [
     'Create a paid 60 minute strategy session with Google Meet, 24 hour notice, and three guest questions.',
     'Optimize my availability for consulting clients in Europe and the US without double bookings.',
@@ -1892,6 +1895,18 @@ function aiAssistant() {
             <div class="ai-provider-status">
               ${providerCards.map(([id, name, status, text]) => `<article class="${provider === id ? 'active' : ''}">${toolLogo(id === 'orbit' ? 'api' : id, name, 'large')}<div><strong>${escapeHtml(name)}</strong><span>${escapeHtml(status)}</span><small>${escapeHtml(text)}</small></div></article>`).join('')}
             </div>
+          </div>
+          <div class="card ai-side-card ai-usage-card">
+            <div class="card-head"><div><h3>Orbit-managed AI</h3><p class="muted-p">Usage limits keep AI costs predictable for each workspace.</p></div><span class="muted-tag">${escapeHtml(usage.plan || 'Launch')}</span></div>
+            <div class="ai-usage-meter">
+              <div><span>Today</span><strong>${Number(usage.usedToday || 0)} / ${Number(usage.dailyLimit || 0)}</strong></div>
+              <i><b style="width:${dailyPct}%"></b></i>
+            </div>
+            <div class="ai-usage-meter">
+              <div><span>This month</span><strong>${Number(usage.usedThisMonth || 0)} / ${Number(usage.monthlyLimit || 0)}</strong></div>
+              <i><b style="width:${monthlyPct}%"></b></i>
+            </div>
+            <p class="muted-p">Current launch mode uses Orbit's server keys. A customer BYOK option can be added later.</p>
           </div>
           <div class="card ai-side-card">
             <div class="card-head"><div><h3>Workspace actions</h3><p class="muted-p">Keep AI helpful, but review changes before publishing.</p></div></div>
@@ -1981,6 +1996,7 @@ async function sendOrbitAiChat(event) {
   render();
   try {
     const response = await api('/api/ai/chat', { method: 'POST', body: { provider, messages }, timeout: 60000 });
+    if (response.aiUsage) state.aiUsage = response.aiUsage;
     saveAiMessages([...messages, {
       role: 'assistant',
       content: response.message?.content || 'Orbit AI did not return a message.',

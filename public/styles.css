@@ -1447,6 +1447,12 @@ body.is-offline::before {
 .ai-provider-status strong { color: var(--text); font-size: 13px; }
 .ai-provider-status span { color: var(--lime); font-size: 12px; font-weight: 800; margin-top: 2px; }
 .ai-provider-status small { color: var(--muted); line-height: 1.35; margin-top: 4px; }
+.ai-usage-card { display: grid; gap: 14px; }
+.ai-usage-meter { display: grid; gap: 8px; }
+.ai-usage-meter div { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-2); font-size: 13px; }
+.ai-usage-meter strong { color: var(--text); font-size: 13px; }
+.ai-usage-meter i { height: 8px; overflow: hidden; border-radius: 999px; background: var(--inset); border: 1px solid var(--border); }
+.ai-usage-meter b { display: block; height: 100%; border-radius: inherit; background: var(--lime); box-shadow: 0 0 18px var(--lime-soft); transition: width .2s ease; }
 .ai-action-list { display: grid; gap: 9px; }
 .ai-action-list .it-btn { width: 100%; min-height: 42px; padding: 9px 12px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 10px; font-size: 13px; font-weight: 750; }
 .ai-action-list .it-btn svg { width: 16px; height: 16px; flex: none; }

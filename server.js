@@ -104,6 +104,16 @@ const defaultSettings = {
     mode: 'auto',
     currency: 'USD',
     checkoutReady: false
+  },
+  ai: {
+    plan: 'Launch',
+    dailyLimit: 25,
+    monthlyLimit: 250,
+    day: '',
+    month: '',
+    usedToday: 0,
+    usedThisMonth: 0,
+    providerUsage: {}
   }
 };
 
@@ -845,6 +855,70 @@ function deepMerge(base, override = {}) {
 
 function normalizeSettings(settings = {}) {
   return deepMerge(defaultSettings, settings);
+}
+
+function aiPeriodKeys(now = new Date()) {
+  return {
+    day: now.toISOString().slice(0, 10),
+    month: now.toISOString().slice(0, 7)
+  };
+}
+
+function normalizeAiUsage(db, now = new Date()) {
+  db.settings = normalizeSettings(db.settings);
+  const { day, month } = aiPeriodKeys(now);
+  const ai = db.settings.ai || {};
+  const output = {
+    plan: ai.plan || defaultSettings.ai.plan,
+    dailyLimit: Math.max(1, Number(ai.dailyLimit || defaultSettings.ai.dailyLimit)),
+    monthlyLimit: Math.max(1, Number(ai.monthlyLimit || defaultSettings.ai.monthlyLimit)),
+    day,
+    month,
+    usedToday: ai.day === day ? Math.max(0, Number(ai.usedToday || 0)) : 0,
+    usedThisMonth: ai.month === month ? Math.max(0, Number(ai.usedThisMonth || 0)) : 0,
+    providerUsage: ai.month === month && ai.providerUsage && typeof ai.providerUsage === 'object' ? ai.providerUsage : {}
+  };
+  db.settings.ai = output;
+  return output;
+}
+
+function aiUsagePublic(db) {
+  const usage = normalizeAiUsage(db);
+  return {
+    plan: usage.plan,
+    dailyLimit: usage.dailyLimit,
+    monthlyLimit: usage.monthlyLimit,
+    usedToday: usage.usedToday,
+    usedThisMonth: usage.usedThisMonth,
+    remainingToday: Math.max(0, usage.dailyLimit - usage.usedToday),
+    remainingThisMonth: Math.max(0, usage.monthlyLimit - usage.usedThisMonth),
+    providerUsage: usage.providerUsage
+  };
+}
+
+function assertAiUsageAvailable(db) {
+  const usage = normalizeAiUsage(db);
+  if (usage.usedToday >= usage.dailyLimit) {
+    const error = new Error(`Orbit AI daily limit reached for the ${usage.plan} plan. Try again tomorrow or upgrade the AI allowance.`);
+    error.statusCode = 429;
+    throw error;
+  }
+  if (usage.usedThisMonth >= usage.monthlyLimit) {
+    const error = new Error(`Orbit AI monthly limit reached for the ${usage.plan} plan. Upgrade the AI allowance to continue this month.`);
+    error.statusCode = 429;
+    throw error;
+  }
+  return usage;
+}
+
+async function recordAiUsage(db, provider) {
+  const usage = normalizeAiUsage(db);
+  usage.usedToday += 1;
+  usage.usedThisMonth += 1;
+  usage.providerUsage[provider] = Math.max(0, Number(usage.providerUsage[provider] || 0)) + 1;
+  usage.lastUsedAt = new Date().toISOString();
+  await writeDb(db);
+  return aiUsagePublic(db);
 }
 
 function normalizeTeam(db) {
@@ -2723,6 +2797,7 @@ function publicState(db) {
     integrations: decorateIntegrations(db),
     team: normalizeTeam(db),
     settings: db.settings,
+    aiUsage: aiUsagePublic(db),
     bookings: db.bookings,
     contacts: normalizeContacts(db),
     access: db.access || null,
@@ -3073,6 +3148,7 @@ async function orbitAiChat(db, payload = {}) {
     error.statusCode = 400;
     throw error;
   }
+  assertAiUsageAvailable(db);
   let content;
   let mode = 'local';
   if (provider === 'openai' && openAiApiKey) {
@@ -3084,11 +3160,13 @@ async function orbitAiChat(db, payload = {}) {
   } else {
     content = orbitLocalAiReply(db, messages, provider);
   }
+  const aiUsage = await recordAiUsage(db, provider);
   return {
     provider,
     mode,
     configured: provider === 'orbit' || integrationConfiguration(provider),
     model: provider === 'openai' ? openAiModel : provider === 'claude' ? anthropicModel : 'orbit-launch-planner',
+    aiUsage,
     message: { role: 'assistant', content },
     actions: [
       { id: 'review-change', label: 'Prepare reviewed change' },

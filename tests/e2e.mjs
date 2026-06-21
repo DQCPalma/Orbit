@@ -197,10 +197,13 @@ try {
   await assertVisible('text=Live Orbit AI');
   await assertVisible('text=ChatGPT / OpenAI');
   await assertVisible('text=Claude');
+  await assertVisible('text=Orbit-managed AI');
+  await assertVisible('text=0 / 25');
   await page.fill('#aiChatInput', 'Create a paid strategy session in Portuguese with Google Meet and reminders.');
   await page.click('[data-ai-send]');
   await assertVisible('text=Event type: create or update');
   await assertVisible('text=Messages: prepare confirmation');
+  await assertVisible('text=1 / 25');
   await page.click('[data-ai-apply]');
   await assertVisible('text=Reviewed change');
   await page.click('.modal [data-ai-create-event]');
