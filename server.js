@@ -4391,7 +4391,8 @@ async function api(req, res, url) {
         accessToken: `mock-${provider}-access`,
         refreshToken: `mock-${provider}-refresh`,
         expiresAt: Date.now() + 3600_000,
-        scope: 'mock'
+        scope: 'mock',
+        metadata: provider === 'linkedin' ? { displayName: 'LinkedIn Test User' } : {}
       });
       return redirect(res, '/?integration_connected=1#integrations');
     }

@@ -2447,6 +2447,9 @@ function profile() {
   const prefs = state.settings?.preferences || {};
   const linkedin = state.integrations?.find(integration => integration.id === 'linkedin' && integration.connected);
   const linkedinProfile = linkedin?.profile || null;
+  const linkedinSynced = Boolean(linkedinProfile &&
+    (!linkedinProfile.name || linkedinProfile.name.trim() === String(state.user.name || '').trim()) &&
+    (!linkedinProfile.picture || linkedinProfile.picture === state.user.picture));
   const welcomeMessage = state.user.welcomeMessage || 'Welcome to my scheduling page. Please follow the instructions to add an event to my calendar.';
   shell(`
     <div class="page">
@@ -2504,7 +2507,7 @@ function profile() {
             <div class="integ-row">
               <div class="integ-pill">${integrationLogo('google', 'compact')}<div><div class="integ-name">Google account</div><div class="integ-status"><span class="dot"></span> ${state.user.googleLoggedIn ? 'Connected' : 'Not connected'}</div></div></div>
               <div class="integ-pill">${integrationLogo('google-calendar', 'compact')}<div><div class="integ-name">Google Calendar</div><div class="integ-status"><span class="dot"></span> ${state.user.googleCalendarConnected ? 'Connected' : 'Not connected'}</div></div></div>
-              ${linkedinProfile ? `<div class="integ-pill linkedin-identity">${linkedinProfile.picture ? `<img class="linkedin-profile-picture" src="${escapeHtml(linkedinProfile.picture)}" alt="LinkedIn profile">` : integrationLogo('linkedin', 'compact')}<div><div class="integ-name">${escapeHtml(linkedinProfile.name || 'LinkedIn')}</div><div class="integ-status"><span class="dot"></span> ${escapeHtml(linkedinProfile.email || 'Connected')}</div></div><button type="button" class="mini-btn" data-use-linkedin-profile>Use profile</button></div>` : ''}
+              ${linkedinProfile ? `<div class="linkedin-identity"><div class="linkedin-identity-avatar">${linkedinProfile.picture ? `<img class="linkedin-profile-picture" src="${escapeHtml(linkedinProfile.picture)}" alt="LinkedIn profile">` : integrationLogo('linkedin', 'compact')}</div><div class="linkedin-identity-copy"><div class="linkedin-provider">${integrationLogo('linkedin', 'compact')}<span>LinkedIn</span></div><strong>${escapeHtml(linkedinProfile.name || 'Connected profile')}</strong><small>${escapeHtml(linkedinProfile.email || 'Identity connected')}</small></div><button type="button" class="linkedin-sync-btn${linkedinSynced ? ' synced' : ''}" data-use-linkedin-profile ${linkedinSynced ? 'disabled' : ''}>${linkedinSynced ? `${I.check} Synced` : 'Sync profile'}</button></div>` : ''}
             </div>
           </div>
         </aside>
@@ -4409,6 +4412,24 @@ async function switchWorkspace(event) {
   }
 }
 
+async function syncLinkedInProfile(button) {
+  const profile = state.integrations?.find(integration => integration.id === 'linkedin')?.profile;
+  const form = $('#profileForm');
+  if (!profile || !form) return;
+  if (profile.name) form.elements.name.value = profile.name;
+  if (profile.picture) form.elements.picture.value = profile.picture;
+  try {
+    state = await withBusy(button, 'Syncing...', () => api('/api/profile', {
+      method: 'PATCH',
+      body: Object.fromEntries(new FormData(form).entries())
+    }));
+    toast('LinkedIn profile synced');
+    render();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
 function parseContactCsv(text) {
   const source = String(text || '').replace(/^\uFEFF/, '');
   const firstLine = source.split(/\r?\n/, 1)[0] || '';
@@ -4537,18 +4558,7 @@ function bind() {
     input.onchange = () => handleProfilePhoto(input);
   });
   document.querySelectorAll('[data-use-linkedin-profile]').forEach(button => {
-    button.onclick = () => {
-      const profile = state.integrations?.find(integration => integration.id === 'linkedin')?.profile;
-      const form = $('#profileForm');
-      if (!profile || !form) return;
-      if (profile.name) form.elements.name.value = profile.name;
-      if (profile.picture) {
-        form.elements.picture.value = profile.picture;
-        const preview = $('[data-profile-photo-preview]');
-        if (preview) preview.innerHTML = `<img src="${escapeHtml(profile.picture)}" alt="LinkedIn profile">`;
-      }
-      toast('LinkedIn profile ready to save');
-    };
+    button.onclick = () => syncLinkedInProfile(button);
   });
   document.querySelectorAll('#profileForm select[name="timezone"]').forEach(select => {
     select.onchange = () => {

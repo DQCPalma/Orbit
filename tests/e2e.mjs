@@ -301,7 +301,11 @@ try {
   await assertVisible('text=linkedin mock connection is healthy.');
   await page.click('[data-nav="profile"]');
   await assertVisible('text=linkedin@orbit.test');
-  await assertVisible('text=Use profile');
+  await assertVisible('text=LinkedIn Test User');
+  await page.click('[data-use-linkedin-profile]');
+  await assertVisible('text=LinkedIn profile synced');
+  await assertVisible('text=Synced');
+  assert.equal(await page.locator('#profileForm input[name="name"]').inputValue(), 'LinkedIn Test User');
   await page.click('[data-nav="integrations"]');
 
   await page.click('[data-nav="extensions"]');
