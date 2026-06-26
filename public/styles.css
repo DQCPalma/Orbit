@@ -1638,3 +1638,4 @@ body.is-offline::before {
   font-size: 12px;
   text-transform: none;
 }
+.contact-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

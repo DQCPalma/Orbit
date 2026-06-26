@@ -293,6 +293,12 @@ try {
   await assertVisible('text=Connected');
   await page.locator('[data-test-integration="zoom"]').click();
   await assertVisible('text=zoom mock connection is healthy.');
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle' }),
+    page.locator('[data-connect-integration="linkedin"]').click()
+  ]);
+  await page.locator('[data-test-integration="linkedin"]').click();
+  await assertVisible('text=linkedin mock connection is healthy.');
 
   await page.click('[data-nav="extensions"]');
   await assertVisible('text=Browser extensions');
@@ -371,13 +377,14 @@ try {
   await assertVisible('text=public.guest@example.com');
   await page.locator('[data-contact-select="public.guest@example.com"]').click();
   await assertVisible('text=Public Guest');
+  await page.fill('input[name="linkedinUrl"]', 'https://www.linkedin.com/in/public-guest');
   await page.fill('textarea[name="notes"]', 'Prefers a concise agenda before the call.');
   await page.click('text=Save contact');
   await assertVisible('text=Contact saved');
   const contactExport = await page.request.get(`${base}/api/account/export`);
   assert.equal(contactExport.status(), 200);
   const contactExportData = await contactExport.json();
-  assert.ok(contactExportData.contacts.some(contact => contact.email === 'public.guest@example.com' && contact.notes.includes('concise agenda')));
+  assert.ok(contactExportData.contacts.some(contact => contact.email === 'public.guest@example.com' && contact.notes.includes('concise agenda') && contact.linkedinUrl.includes('linkedin.com/in/public-guest')));
   const manageToken = bookingManageToken(publicBooking);
   await page.goto(`${base}/daniel-carter?booking=${publicBooking.id}&token=${manageToken}`, { waitUntil: 'networkidle' });
   await assertVisible('text=Manage booking');

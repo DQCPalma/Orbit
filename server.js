@@ -57,6 +57,9 @@ const microsoftIntegrationClientId = process.env.MICROSOFT_INTEGRATION_CLIENT_ID
 const microsoftIntegrationClientSecret = process.env.MICROSOFT_INTEGRATION_CLIENT_SECRET || '';
 const microsoftIntegrationTenant = process.env.MICROSOFT_INTEGRATION_TENANT || 'common';
 const microsoftIntegrationRedirectUri = process.env.MICROSOFT_INTEGRATION_REDIRECT_URI || `${appUrl}/api/integrations/teams/callback`;
+const linkedinClientId = process.env.LINKEDIN_CLIENT_ID || '';
+const linkedinClientSecret = process.env.LINKEDIN_CLIENT_SECRET || '';
+const linkedinRedirectUri = process.env.LINKEDIN_REDIRECT_URI || `${appUrl}/api/integrations/linkedin/callback`;
 const integrationOAuthMode = process.env.INTEGRATION_OAUTH_MODE || 'real';
 const openAiApiKey = process.env.OPENAI_API_KEY || '';
 const openAiModel = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
@@ -244,6 +247,7 @@ function normalizeContacts(db) {
       email: normalizedEmail,
       phone: '',
       notes: '',
+      linkedinUrl: '',
       bookingCount: 0,
       upcomingCount: 0,
       canceledCount: 0,
@@ -267,6 +271,7 @@ function normalizeContacts(db) {
       name: customer.name,
       phone: customer.phone,
       notes: customer.notes,
+      linkedinUrl: customer.linkedinUrl || customer.linkedin_url,
       createdAt: customer.createdAt || customer.created_at,
       updatedAt: customer.updatedAt || customer.updated_at
     });
@@ -276,7 +281,8 @@ function normalizeContacts(db) {
   for (const booking of db.bookings || []) {
     const contact = upsert(booking.inviteeEmail, {
       name: booking.inviteeName,
-      phone: booking.answers?.phone
+      phone: booking.answers?.phone,
+      linkedinUrl: booking.answers?.linkedinUrl
     });
     if (!contact) continue;
     if (!contact.notes && booking.answers?.notes) contact.notes = booking.answers.notes;
@@ -778,6 +784,7 @@ function integrationConfiguration(provider) {
     'google-meet': Boolean(googleClientId && googleClientSecret),
     zoom: Boolean(zoomClientId && zoomClientSecret),
     teams: Boolean(microsoftIntegrationClientId && microsoftIntegrationClientSecret),
+    linkedin: Boolean(linkedinClientId && linkedinClientSecret),
     stripe: Boolean(stripeSecretKey),
     openai: Boolean(openAiApiKey),
     claude: Boolean(anthropicApiKey),
@@ -917,7 +924,11 @@ async function recordAiUsage(db, provider) {
   usage.usedThisMonth += 1;
   usage.providerUsage[provider] = Math.max(0, Number(usage.providerUsage[provider] || 0)) + 1;
   usage.lastUsedAt = new Date().toISOString();
-  await writeDb(db);
+  if (databaseProvider === 'supabase') {
+    await writeLegacySettingsMirror(db.user.id, db.settings);
+  } else {
+    await writeDb(db);
+  }
   return aiUsagePublic(db);
 }
 
@@ -979,6 +990,7 @@ async function readWorkspaceSettings(userId, legacyMetadata = {}) {
     preferences: row.preferences || legacyMetadata.preferences || {},
     branding: row.branding || legacyMetadata.branding || {},
     billing: row.billing || legacyMetadata.billing || {},
+    ai: legacyMetadata.ai || {},
     dateOverrides: overrideRows.map(override => ({
       date: override.override_date,
       enabled: override.available,
@@ -1343,6 +1355,17 @@ function cleanProfilePicture(value) {
     throw error;
   }
   return picture;
+}
+
+function cleanLinkedInUrl(value) {
+  const url = String(value || '').trim();
+  if (!url) return '';
+  if (!/^https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/(?:in|company)\/[a-z0-9_%./-]+\/?(?:\?.*)?$/i.test(url)) {
+    const error = new Error('Enter a valid LinkedIn profile or company URL.');
+    error.statusCode = 400;
+    throw error;
+  }
+  return url.slice(0, 500);
 }
 
 function applyProfilePreferences(db, input) {
@@ -1717,6 +1740,7 @@ async function readSupabaseDb({ userId, slug } = {}) {
       email: customer.email,
       phone: customer.phone,
       notes: customer.notes,
+      linkedinUrl: customer.linkedin_url || '',
       createdAt: customer.created_at,
       updatedAt: customer.updated_at
     })),
@@ -1855,6 +1879,7 @@ async function writeSupabaseDb(db) {
       email: String(b.inviteeEmail || '').trim().toLowerCase(),
       phone: b.answers?.phone || null,
       notes: b.answers?.notes || null,
+      ...(b.answers?.linkedinUrl ? { linkedin_url: cleanLinkedInUrl(b.answers.linkedinUrl) } : {}),
       updated_at: new Date().toISOString()
     };
     let customer = (await supabaseRequest('customers', { query: `?owner_user_id=eq.${db.user.id}&email=eq.${encodeURIComponent(customerBody.email)}&select=id,phone,notes&limit=1` }))[0];
@@ -1872,6 +1897,7 @@ async function writeSupabaseDb(db) {
           name: b.inviteeName,
           phone: customer.phone || customerBody.phone,
           notes: customer.notes || customerBody.notes,
+          ...(customerBody.linkedin_url ? { linkedin_url: customerBody.linkedin_url } : {}),
           updated_at: customerBody.updated_at
         }
       });
@@ -2914,6 +2940,16 @@ function integrationConnectUrl(provider, stateId) {
     });
     return `https://connect.stripe.com/oauth/authorize?${params}`;
   }
+  if (provider === 'linkedin') {
+    const params = new URLSearchParams({
+      response_type: 'code',
+      client_id: linkedinClientId,
+      redirect_uri: linkedinRedirectUri,
+      state: stateId,
+      scope: 'openid profile email'
+    });
+    return `https://www.linkedin.com/oauth/v2/authorization?${params}`;
+  }
   return '';
 }
 
@@ -2941,6 +2977,18 @@ async function exchangeIntegrationCode(provider, code) {
         scope: 'offline_access User.Read OnlineMeetings.ReadWrite'
       })
     });
+  } else if (provider === 'linkedin') {
+    response = await fetch('https://www.linkedin.com/oauth/v2/accessToken', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        client_id: linkedinClientId,
+        client_secret: linkedinClientSecret,
+        redirect_uri: linkedinRedirectUri
+      })
+    });
   } else {
     response = await fetch('https://connect.stripe.com/oauth/token', {
       method: 'POST',
@@ -2963,6 +3011,22 @@ async function integrationProfile(provider, accessToken, tokens = {}) {
       accountId: tokens.stripe_user_id || '',
       accountEmail: '',
       metadata: { livemode: tokens.livemode }
+    };
+  }
+  if (provider === 'linkedin') {
+    const response = await fetch('https://api.linkedin.com/v2/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` }
+    });
+    const profile = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(profile.message || profile.error_description || 'LinkedIn profile check failed.');
+    return {
+      accountId: profile.sub || '',
+      accountEmail: profile.email || '',
+      metadata: {
+        displayName: profile.name || `${profile.given_name || ''} ${profile.family_name || ''}`.trim(),
+        picture: profile.picture || '',
+        emailVerified: Boolean(profile.email_verified)
+      }
     };
   }
   const endpoint = provider === 'zoom'
@@ -3747,10 +3811,12 @@ async function api(req, res, url) {
     try {
       const key = decodeURIComponent(customerMatch[1]);
       const input = await body(req);
+      const linkedinUrl = cleanLinkedInUrl(input.linkedinUrl);
       const updates = {
         name: String(input.name || '').trim(),
         phone: String(input.phone || '').trim(),
-        notes: String(input.notes || '').trim()
+        notes: String(input.notes || '').trim(),
+        ...(linkedinUrl ? { linkedin_url: linkedinUrl } : {})
       };
       let nextDb;
       if (databaseProvider === 'supabase') {
@@ -3790,6 +3856,7 @@ async function api(req, res, url) {
           db.customers.push(customer);
         }
         Object.assign(customer, updates, {
+          linkedinUrl: linkedinUrl,
           name: updates.name || customer.name || customer.email.split('@')[0],
           updatedAt: new Date().toISOString()
         });
@@ -4272,7 +4339,7 @@ async function api(req, res, url) {
     return redirect(res, integrationConnectUrl(provider, stateId));
   }
 
-  const callbackMatch = url.pathname.match(/^\/api\/integrations\/(zoom|teams|stripe)\/callback$/);
+  const callbackMatch = url.pathname.match(/^\/api\/integrations\/(zoom|teams|stripe|linkedin)\/callback$/);
   if (method === 'GET' && callbackMatch) {
     const provider = callbackMatch[1];
     try {

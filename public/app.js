@@ -1430,6 +1430,8 @@ function contacts() {
   const repeatContacts = allContacts.filter(contact => Number(contact.bookingCount || 0) > 1).length;
   const totalRevenue = allContacts.reduce((sum, contact) => sum + Number(contact.totalRevenue || 0), 0);
   const canEditContacts = canManageWorkspace();
+  const bookingLink = `${location.origin}/${encodeURIComponent(state.user.slug)}`;
+  const linkedInShareUrl = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(bookingLink)}`;
   shell(`
     <div class="page">
       ${pageHead('Contacts', 'People who book with your workspace, with history and internal notes.', `<div class="search-box">${I.search}<input id="contactSearch" placeholder="Search contacts..." value="${escapeHtml(q)}"></div>`)}
@@ -1465,8 +1467,13 @@ function contacts() {
                 <label>Name<input class="form-input" name="name" value="${escapeHtml(selected.name || '')}" ${canEditContacts ? '' : 'disabled'}></label>
                 <label>Phone<input class="form-input" name="phone" value="${escapeHtml(selected.phone || '')}" ${canEditContacts ? '' : 'disabled'}></label>
               </div>
+              <label>LinkedIn profile<input class="form-input" name="linkedinUrl" type="url" placeholder="https://www.linkedin.com/in/name" value="${escapeHtml(selected.linkedinUrl || '')}" ${canEditContacts ? '' : 'disabled'}></label>
               <label>Internal notes<textarea class="form-textarea" name="notes" ${canEditContacts ? '' : 'disabled'} placeholder="Preferences, context, follow-up notes...">${escapeHtml(selected.notes || '')}</textarea></label>
-              ${canEditContacts ? `<button class="lime-btn head-btn" type="submit">${I.check} Save contact</button>` : '<p class="muted-p">Members can view contact history. Owners and admins can edit notes.</p>'}
+              <div class="contact-actions">
+                ${canEditContacts ? `<button class="lime-btn head-btn" type="submit">${I.check} Save contact</button>` : '<p class="muted-p">Members can view contact history. Owners and admins can edit notes.</p>'}
+                ${selected.linkedinUrl ? `<a class="ghost-btn head-btn" href="${escapeHtml(selected.linkedinUrl)}" target="_blank" rel="noopener noreferrer">Open LinkedIn</a>` : ''}
+                <a class="ghost-btn head-btn" href="${linkedInShareUrl}" target="_blank" rel="noopener noreferrer">Share booking link</a>
+              </div>
             </form>
             <div class="contact-history">
               <div class="card-head"><h3>Booking history</h3><span class="muted-tag">${history.length} meetings</span></div>
@@ -1683,6 +1690,12 @@ function integrationGuide(id) {
       value: 'Creates Stripe checkout for paid appointments and records payment status.',
       steps: ['Stripe secret key', 'Webhook endpoint', 'Paid booking test'],
       bestFor: 'Deposits, paid advisory calls, premium services'
+    },
+    linkedin: {
+      verb: 'Connect professional identity',
+      value: 'Connects the workspace owner through LinkedIn OpenID Connect and keeps booking links close to prospecting and recruiting workflows.',
+      steps: ['LinkedIn developer app', 'OpenID Connect consent', 'Profile and booking-link test'],
+      bestFor: 'Professional identity, contact profile links, recruiting, and sharing booking pages'
     },
     openai: {
       verb: 'Chat with OpenAI models',

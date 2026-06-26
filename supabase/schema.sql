@@ -26,6 +26,7 @@ create table if not exists public.customers (
   email text not null,
   phone text,
   notes text,
+  linkedin_url text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique(owner_user_id, email)
@@ -91,7 +92,7 @@ create table if not exists public.google_calendar_connections (
 create table if not exists public.integration_connections (
   id uuid primary key default gen_random_uuid(),
   owner_user_id uuid not null references public.orbit_users(id) on delete cascade,
-  provider text not null check (provider in ('zoom', 'teams', 'stripe')),
+  provider text not null check (provider in ('zoom', 'teams', 'stripe', 'linkedin')),
   account_id text,
   account_email text,
   access_token text,
