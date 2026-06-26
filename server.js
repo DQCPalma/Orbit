@@ -816,6 +816,11 @@ function decorateIntegrations(db) {
       connected,
       configured: integrationConfiguration(provider),
       accountLabel: connection?.accountEmail || connection?.accountId || (provider === 'stripe' && stripeSecretKey ? 'Platform account' : ''),
+      profile: provider === 'linkedin' && connection ? {
+        name: String(connection.metadata?.displayName || ''),
+        email: String(connection.accountEmail || ''),
+        picture: String(connection.metadata?.picture || '')
+      } : null,
       lastTestedAt: connection?.lastTestedAt || null,
       connectionMode: provider === 'google-meet' ? 'google-calendar' : provider === 'stripe' && !stripeConnectClientId ? 'platform' : 'oauth'
     };
@@ -2699,6 +2704,8 @@ async function createBooking(db, input) {
     error.statusCode = 409;
     throw error;
   }
+  const answers = { ...(input.answers || {}) };
+  if (answers.linkedinUrl) answers.linkedinUrl = cleanLinkedInUrl(answers.linkedinUrl);
   const booking = {
     id: crypto.randomUUID(),
     eventTypeId: input.eventTypeId,
@@ -2709,7 +2716,7 @@ async function createBooking(db, input) {
     meetingMethod: input.meetingMethod || ev.location,
     status: 'upcoming',
     paymentStatus: ev.price > 0 ? (stripeCheckoutEnabled(db) ? 'pending_payment' : 'paid') : 'free',
-    answers: input.answers || {},
+    answers,
     createdAt: new Date().toISOString()
   };
   const assignedMember = assignTeamMember(db, ev, booking.date, booking.time);
@@ -3804,6 +3811,64 @@ async function api(req, res, url) {
   if (method === 'GET' && url.pathname === '/api/account/export') {
     await writeAuditLog(db.user.id, 'account.exported', 'account', db.user.id);
     return send(res, 200, accountExport(db));
+  }
+
+  if (method === 'POST' && url.pathname === '/api/customers/import') {
+    try {
+      const input = await body(req);
+      const rows = Array.isArray(input.contacts) ? input.contacts.slice(0, 1000) : [];
+      if (!rows.length) return send(res, 400, { error: 'Add at least one contact to import.' });
+      const contacts = rows.map((row, index) => {
+        const email = String(row.email || '').trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          const error = new Error(`Row ${index + 2} has an invalid email address.`);
+          error.statusCode = 400;
+          throw error;
+        }
+        return {
+          name: String(row.name || '').trim() || email.split('@')[0],
+          email,
+          phone: String(row.phone || '').trim(),
+          notes: String(row.notes || '').trim(),
+          linkedinUrl: cleanLinkedInUrl(row.linkedinUrl)
+        };
+      });
+      const uniqueContacts = [...new Map(contacts.map(contact => [contact.email, contact])).values()];
+      if (databaseProvider === 'supabase') {
+        for (const contact of uniqueContacts) {
+          const existing = (await supabaseRequest('customers', {
+            query: `?owner_user_id=eq.${db.user.id}&email=eq.${encodeURIComponent(contact.email)}&select=id&limit=1`
+          }))[0];
+          const row = {
+            owner_user_id: db.user.id,
+            name: contact.name,
+            email: contact.email,
+            phone: contact.phone || null,
+            notes: contact.notes || null,
+            ...(contact.linkedinUrl ? { linkedin_url: contact.linkedinUrl } : {}),
+            updated_at: new Date().toISOString()
+          };
+          if (existing) await supabaseRequest('customers', { method: 'PATCH', query: `?id=eq.${existing.id}`, body: row });
+          else await supabaseRequest('customers', { method: 'POST', body: row });
+        }
+        const nextDb = await readSupabaseDb({ userId: db.user.id });
+        nextDb.access = db.access;
+        nextDb.workspaces = db.workspaces;
+        await writeAuditLog(db.user.id, 'customers.imported', 'customer', 'csv', { count: uniqueContacts.length });
+        return send(res, 200, { imported: uniqueContacts.length, state: publicState(nextDb) });
+      }
+      db.customers ||= [];
+      for (const contact of uniqueContacts) {
+        const existing = db.customers.find(item => String(item.email || '').toLowerCase() === contact.email);
+        if (existing) Object.assign(existing, contact, { updatedAt: new Date().toISOString() });
+        else db.customers.push({ id: crypto.randomUUID(), ...contact, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+      }
+      const nextDb = await writeDb(db);
+      await writeAuditLog(db.user.id, 'customers.imported', 'customer', 'csv', { count: uniqueContacts.length });
+      return send(res, 200, { imported: uniqueContacts.length, state: publicState(nextDb) });
+    } catch (error) {
+      return send(res, error.statusCode || 400, { error: error.message });
+    }
   }
 
   const customerMatch = url.pathname.match(/^\/api\/customers\/([^/]+)$/);

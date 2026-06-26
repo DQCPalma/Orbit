@@ -1434,7 +1434,7 @@ function contacts() {
   const linkedInShareUrl = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(bookingLink)}`;
   shell(`
     <div class="page">
-      ${pageHead('Contacts', 'People who book with your workspace, with history and internal notes.', `<div class="search-box">${I.search}<input id="contactSearch" placeholder="Search contacts..." value="${escapeHtml(q)}"></div>`)}
+      ${pageHead('Contacts', 'People who book with your workspace, with history and internal notes.', `<div class="contact-head-actions"><div class="search-box">${I.search}<input id="contactSearch" placeholder="Search contacts..." value="${escapeHtml(q)}"></div>${canEditContacts ? `<button class="ghost-btn head-btn" data-import-contacts>${I.plus} Import CSV</button><input type="file" accept=".csv,text/csv" data-contact-csv hidden>` : ''}</div>`)}
       <div class="stat-row">
         ${statCard('Total contacts', allContacts.length, 'Known invitees', I.users)}
         ${statCard('Repeat contacts', repeatContacts, 'Booked more than once', I.trend)}
@@ -2445,6 +2445,8 @@ function currentTimeForZone(timezone) {
 function profile() {
   const timezones = ['Europe/Lisbon','Europe/London','Europe/Paris','Europe/Berlin','America/Los_Angeles','America/New_York','America/Chicago','America/Sao_Paulo','Asia/Dubai','Asia/Singapore','Asia/Tokyo','Australia/Sydney','UTC'];
   const prefs = state.settings?.preferences || {};
+  const linkedin = state.integrations?.find(integration => integration.id === 'linkedin' && integration.connected);
+  const linkedinProfile = linkedin?.profile || null;
   const welcomeMessage = state.user.welcomeMessage || 'Welcome to my scheduling page. Please follow the instructions to add an event to my calendar.';
   shell(`
     <div class="page">
@@ -2502,6 +2504,7 @@ function profile() {
             <div class="integ-row">
               <div class="integ-pill">${integrationLogo('google', 'compact')}<div><div class="integ-name">Google account</div><div class="integ-status"><span class="dot"></span> ${state.user.googleLoggedIn ? 'Connected' : 'Not connected'}</div></div></div>
               <div class="integ-pill">${integrationLogo('google-calendar', 'compact')}<div><div class="integ-name">Google Calendar</div><div class="integ-status"><span class="dot"></span> ${state.user.googleCalendarConnected ? 'Connected' : 'Not connected'}</div></div></div>
+              ${linkedinProfile ? `<div class="integ-pill linkedin-identity">${linkedinProfile.picture ? `<img class="linkedin-profile-picture" src="${escapeHtml(linkedinProfile.picture)}" alt="LinkedIn profile">` : integrationLogo('linkedin', 'compact')}<div><div class="integ-name">${escapeHtml(linkedinProfile.name || 'LinkedIn')}</div><div class="integ-status"><span class="dot"></span> ${escapeHtml(linkedinProfile.email || 'Connected')}</div></div><button type="button" class="mini-btn" data-use-linkedin-profile>Use profile</button></div>` : ''}
             </div>
           </div>
         </aside>
@@ -3564,7 +3567,8 @@ function collectBookingAnswers(fd, ev) {
     responses,
     focus: responses[0]?.answer || '',
     notes: responses[1]?.answer || '',
-    phone: fd.get('phone') || ''
+    phone: fd.get('phone') || '',
+    linkedinUrl: fd.get('linkedinUrl') || ''
   };
 }
 
@@ -3636,6 +3640,7 @@ async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
             <div class="form-head"><span class="badge">${I.home}</span><h3>Your information</h3></div>
             <div class="row-2"><label><span class="field-label">Full name</span><input class="form-input" name="inviteeName" required value="Alex Morgan"></label><label><span class="field-label">Email</span><input class="form-input" name="inviteeEmail" type="email" required value="alex@example.com"></label></div>
             ${prefs.collectPhoneNumber ? `<label><span class="field-label">Phone number</span><input class="form-input" name="phone" placeholder="+1 555 000 0000"></label>` : ''}
+            <label><span class="field-label">LinkedIn profile <small>(optional)</small></span><input class="form-input" name="linkedinUrl" type="url" placeholder="https://www.linkedin.com/in/your-profile"></label>
             ${eventQuestionFields(ev)}
             <div>
               <label class="field-label">How would you like to meet?</label>
@@ -4404,6 +4409,66 @@ async function switchWorkspace(event) {
   }
 }
 
+function parseContactCsv(text) {
+  const source = String(text || '').replace(/^\uFEFF/, '');
+  const firstLine = source.split(/\r?\n/, 1)[0] || '';
+  const delimiter = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ';' : ',';
+  const rows = [];
+  let row = [];
+  let value = '';
+  let quoted = false;
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index];
+    if (char === '"') {
+      if (quoted && source[index + 1] === '"') {
+        value += '"';
+        index += 1;
+      } else quoted = !quoted;
+    } else if (char === delimiter && !quoted) {
+      row.push(value.trim());
+      value = '';
+    } else if ((char === '\n' || char === '\r') && !quoted) {
+      if (char === '\r' && source[index + 1] === '\n') index += 1;
+      row.push(value.trim());
+      if (row.some(Boolean)) rows.push(row);
+      row = [];
+      value = '';
+    } else value += char;
+  }
+  row.push(value.trim());
+  if (row.some(Boolean)) rows.push(row);
+  if (rows.length < 2) throw new Error('CSV must contain a header and at least one contact.');
+  const normalizeHeader = header => String(header || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const aliases = {
+    name: ['name', 'fullname', 'contactname'],
+    email: ['email', 'emailaddress', 'mail'],
+    phone: ['phone', 'phonenumber', 'mobile', 'telephone'],
+    linkedinUrl: ['linkedin', 'linkedinurl', 'linkedinprofile', 'profileurl'],
+    notes: ['notes', 'note', 'comments']
+  };
+  const headers = rows[0].map(normalizeHeader);
+  const indexFor = key => headers.findIndex(header => aliases[key].includes(header));
+  const indexes = Object.fromEntries(Object.keys(aliases).map(key => [key, indexFor(key)]));
+  if (indexes.email < 0) throw new Error('CSV needs an email column.');
+  return rows.slice(1).map(values => Object.fromEntries(Object.keys(aliases).map(key => [key, indexes[key] >= 0 ? values[indexes[key]] || '' : ''])));
+}
+
+async function importContactsCsv(input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    const contacts = parseContactCsv(await file.text());
+    const result = await api('/api/customers/import', { method: 'POST', body: { contacts } });
+    state = result.state;
+    toast(`${result.imported} contacts imported`);
+    render();
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    input.value = '';
+  }
+}
+
 function handleProfilePhoto(input) {
   const file = input.files?.[0];
   if (!file) return;
@@ -4470,6 +4535,20 @@ function bind() {
   });
   document.querySelectorAll('[data-profile-photo-input]').forEach(input => {
     input.onchange = () => handleProfilePhoto(input);
+  });
+  document.querySelectorAll('[data-use-linkedin-profile]').forEach(button => {
+    button.onclick = () => {
+      const profile = state.integrations?.find(integration => integration.id === 'linkedin')?.profile;
+      const form = $('#profileForm');
+      if (!profile || !form) return;
+      if (profile.name) form.elements.name.value = profile.name;
+      if (profile.picture) {
+        form.elements.picture.value = profile.picture;
+        const preview = $('[data-profile-photo-preview]');
+        if (preview) preview.innerHTML = `<img src="${escapeHtml(profile.picture)}" alt="LinkedIn profile">`;
+      }
+      toast('LinkedIn profile ready to save');
+    };
   });
   document.querySelectorAll('#profileForm select[name="timezone"]').forEach(select => {
     select.onchange = () => {
@@ -4540,6 +4619,8 @@ function bind() {
   if (search) search.oninput = () => { sessionStorage.setItem('bookingSearch', search.value); bookings(); };
   const contactSearch = $('#contactSearch');
   if (contactSearch) contactSearch.oninput = () => { sessionStorage.setItem('contactSearch', contactSearch.value); contacts(); };
+  document.querySelectorAll('[data-import-contacts]').forEach(button => button.onclick = () => $('[data-contact-csv]')?.click());
+  document.querySelectorAll('[data-contact-csv]').forEach(input => input.onchange = () => importContactsCsv(input));
   document.querySelectorAll('[data-contact-select]').forEach(button => button.onclick = () => {
     sessionStorage.setItem('selectedContactEmail', button.dataset.contactSelect);
     render();

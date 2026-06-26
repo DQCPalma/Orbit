@@ -1639,3 +1639,8 @@ body.is-offline::before {
   text-transform: none;
 }
 .contact-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.contact-head-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.linkedin-identity{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px}
+.linkedin-profile-picture{width:36px;height:36px;border-radius:50%;object-fit:cover}
+.linkedin-identity .mini-btn{white-space:nowrap}
+@media (max-width:700px){.contact-head-actions{align-items:stretch}.contact-head-actions .search-box{width:100%}.linkedin-identity{grid-template-columns:auto minmax(0,1fr)}.linkedin-identity .mini-btn{grid-column:1/-1}}

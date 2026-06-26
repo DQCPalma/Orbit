@@ -299,6 +299,10 @@ try {
   ]);
   await page.locator('[data-test-integration="linkedin"]').click();
   await assertVisible('text=linkedin mock connection is healthy.');
+  await page.click('[data-nav="profile"]');
+  await assertVisible('text=linkedin@orbit.test');
+  await assertVisible('text=Use profile');
+  await page.click('[data-nav="integrations"]');
 
   await page.click('[data-nav="extensions"]');
   await assertVisible('text=Browser extensions');
@@ -367,6 +371,7 @@ try {
   await page.locator('[data-guest-time]').first().click();
   await page.locator('input[name="inviteeName"]').fill('Public Guest');
   await page.locator('input[name="inviteeEmail"]').fill('public.guest@example.com');
+  await page.locator('input[name="linkedinUrl"]').fill('https://www.linkedin.com/in/public-guest');
   await page.click('#bookingForm .lime');
   await assertVisible('text=Booking confirmed');
   const hostState = await authenticatedState();
@@ -377,7 +382,7 @@ try {
   await assertVisible('text=public.guest@example.com');
   await page.locator('[data-contact-select="public.guest@example.com"]').click();
   await assertVisible('text=Public Guest');
-  await page.fill('input[name="linkedinUrl"]', 'https://www.linkedin.com/in/public-guest');
+  assert.equal(await page.locator('input[name="linkedinUrl"]').inputValue(), 'https://www.linkedin.com/in/public-guest');
   await page.fill('textarea[name="notes"]', 'Prefers a concise agenda before the call.');
   await page.click('text=Save contact');
   await assertVisible('text=Contact saved');
@@ -385,6 +390,13 @@ try {
   assert.equal(contactExport.status(), 200);
   const contactExportData = await contactExport.json();
   assert.ok(contactExportData.contacts.some(contact => contact.email === 'public.guest@example.com' && contact.notes.includes('concise agenda') && contact.linkedinUrl.includes('linkedin.com/in/public-guest')));
+  const importResponse = await page.request.post(`${base}/api/customers/import`, {
+    data: { contacts: [{ name: 'Imported Contact', email: 'imported@example.com', phone: '+351 210 000 000', linkedinUrl: 'https://www.linkedin.com/in/imported-contact', notes: 'Imported from CSV test' }] }
+  });
+  assert.equal(importResponse.status(), 200);
+  const importedPayload = await importResponse.json();
+  assert.equal(importedPayload.imported, 1);
+  assert.ok(importedPayload.state.contacts.some(contact => contact.email === 'imported@example.com' && contact.linkedinUrl.includes('linkedin.com/in/imported-contact')));
   const manageToken = bookingManageToken(publicBooking);
   await page.goto(`${base}/daniel-carter?booking=${publicBooking.id}&token=${manageToken}`, { waitUntil: 'networkidle' });
   await assertVisible('text=Manage booking');
