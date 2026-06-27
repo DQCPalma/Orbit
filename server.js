@@ -2444,7 +2444,8 @@ async function googleCalendarRequest(db, pathName, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = data.error?.errors?.map(error => [error.reason, error.message, error.location].filter(Boolean).join(': ')).filter(Boolean).join('; ');
-    throw new Error(detail || data.error?.message || data.error_description || `Google Calendar request failed (${res.status}).`);
+    const status = [data.error?.status, data.error?.code || res.status].filter(Boolean).join(' ');
+    throw new Error(detail || [data.error?.message || data.error_description || 'Google Calendar request failed.', status && `(${status})`].filter(Boolean).join(' '));
   }
   return data;
 }
@@ -2544,7 +2545,11 @@ async function createZoomMeeting(db, booking, ev) {
     })
   });
   const meeting = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(meeting.message || 'Zoom meeting creation failed.');
+  if (!response.ok) {
+    const message = meeting.message || 'Zoom meeting creation failed.';
+    if (/does not contain scopes|invalid scope/i.test(message)) throw new Error('Zoom authorization is missing meeting:write:meeting. Disconnect Zoom in Orbit, confirm that scope in the Zoom app, then connect again.');
+    throw new Error(message);
+  }
   return { provider: 'zoom', id: String(meeting.id), url: meeting.join_url, hostUrl: meeting.start_url };
 }
 
@@ -2599,7 +2604,11 @@ async function createIntegrationTestRoom(db, provider) {
       })
     });
     const meeting = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(meeting.message || 'Zoom test room creation failed.');
+    if (!response.ok) {
+      const message = meeting.message || 'Zoom test room creation failed.';
+      if (/does not contain scopes|invalid scope/i.test(message)) throw new Error('Zoom authorization is missing meeting:write:meeting. Disconnect Zoom in Orbit, confirm that scope in the Zoom app, then connect again.');
+      throw new Error(message);
+    }
     return { provider, id: String(meeting.id), url: meeting.start_url || meeting.join_url, attendeeUrl: meeting.join_url || '', eventUrl: '', startDateTime: start.toISOString(), endDateTime: end.toISOString() };
   }
   if (provider === 'teams') {
@@ -2635,7 +2644,7 @@ async function createIntegrationTestRoom(db, provider) {
       description: 'Temporary room created from the Orbit Calls integration test.',
       duration: 30
     };
-    let event = await createGoogleCalendarEvent(db, testBooking, testEventType);
+    let event = await createGoogleCalendarEvent(db, testBooking, testEventType, { includeAttendee: false, sendUpdates: 'none' });
     if (!event?.id) throw new Error('Google Calendar did not return the test event. Reconnect Calendar and try again.');
     let url = event.hangoutLink || event.conferenceData?.entryPoints?.find(point => point.entryPointType === 'video')?.uri;
     for (let attempt = 0; !url && event.id && attempt < 4; attempt++) {
@@ -2684,7 +2693,7 @@ async function googleBusyIntervals(db, date) {
   }
 }
 
-async function createGoogleCalendarEvent(db, booking, ev) {
+async function createGoogleCalendarEvent(db, booking, ev, options = {}) {
   if (!db.user.googleCalendarConnected || !db.googleTokens?.calendar?.accessToken) return null;
   const timeZone = db.availability.timezone || db.user.timezone || 'Europe/Lisbon';
   const startDateTime = `${booking.date}T${booking.time}:00`;
@@ -2699,9 +2708,11 @@ async function createGoogleCalendarEvent(db, booking, ev) {
     ].filter(Boolean).join('\n'),
     start: { dateTime: startDateTime, timeZone },
     end: { dateTime: endDateTime, timeZone },
-    attendees: [{ email: booking.inviteeEmail, displayName: booking.inviteeName }],
     reminders: { useDefault: true }
   };
+  if (options.includeAttendee !== false && booking.inviteeEmail) {
+    event.attendees = [{ email: booking.inviteeEmail, displayName: booking.inviteeName }];
+  }
   if (booking.meetingMethod === 'Google Meet') {
     event.conferenceData = {
       createRequest: {
@@ -2715,7 +2726,8 @@ async function createGoogleCalendarEvent(db, booking, ev) {
   } else {
     event.location = booking.meetingMethod;
   }
-  return googleCalendarRequest(db, '/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all', {
+  const sendUpdates = options.sendUpdates || 'all';
+  return googleCalendarRequest(db, `/calendars/primary/events?conferenceDataVersion=1&sendUpdates=${encodeURIComponent(sendUpdates)}`, {
     method: 'POST',
     body: JSON.stringify(event)
   });
@@ -3017,6 +3029,7 @@ function integrationConnectUrl(provider, stateId) {
       response_type: 'code',
       client_id: zoomClientId,
       redirect_uri: zoomRedirectUri,
+      scope: 'meeting:write:meeting',
       state: stateId
     });
     return `https://zoom.us/oauth/authorize?${params}`;
