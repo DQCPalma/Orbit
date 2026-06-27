@@ -4514,7 +4514,7 @@ function openIntegrationSetup(provider) {
   modal = `<div class="modal-backdrop" data-close-modal><section class="modal integration-setup-modal" role="dialog" aria-modal="true" aria-labelledby="integrationSetupTitle" data-stop-propagation>
     <div class="modal-head"><div><span class="modal-eyebrow">Provider setup</span><h2 id="integrationSetupTitle">${title}</h2></div><button class="icon-btn" data-close-modal aria-label="Close">${I.x}</button></div>
     <div class="setup-steps">
-      <div><span>1</span><p><strong>Create the OAuth application</strong><small>${isZoom ? 'Use a General App in the Zoom App Marketplace and enable user-managed OAuth.' : 'Create an app registration in Microsoft Entra.'}</small></p></div>
+      <div><span>1</span><p><strong>Create the OAuth application</strong><small>${isZoom ? 'Use a user-managed General App in Zoom and add only the meeting:write scope (or meeting:write:meeting when granular scopes are available).' : 'Create an app registration in Microsoft Entra.'}</small></p></div>
       <div><span>2</span><p><strong>Add this redirect URL</strong><code>${escapeHtml(callback)}</code><button class="ghost-btn setup-copy" data-copy-setup-value="${escapeHtml(callback)}">${I.copy} Copy URL</button></p></div>
       <div><span>3</span><p><strong>Add these variables in Vercel</strong><small>${variables.map(name => `<code>${name}</code>`).join('')}</small></p></div>
       <div><span>4</span><p><strong>Redeploy Orbit</strong><small>The card will change automatically from Setup required to Ready to connect.</small></p></div>

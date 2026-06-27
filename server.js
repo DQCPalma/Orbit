@@ -3170,6 +3170,13 @@ async function testIntegration(db, provider) {
     if (!response.ok) throw new Error(account.error?.message || 'Stripe account check failed.');
     return { ok: true, message: `Stripe account ${account.email || account.id} is ready.` };
   }
+  if (provider === 'zoom') {
+    await refreshIntegrationAccessToken(db, provider);
+    const connection = db.integrationConnections[provider];
+    connection.lastTestedAt = new Date().toISOString();
+    await saveIntegrationConnection(db, provider, connection);
+    return { ok: true, message: 'Zoom authorization is ready. Create a test room to verify meeting creation.' };
+  }
   const accessToken = await refreshIntegrationAccessToken(db, provider);
   const profile = await integrationProfile(provider, accessToken);
   const connection = db.integrationConnections[provider];
@@ -4516,7 +4523,9 @@ async function api(req, res, url) {
       oauthStateStore.delete(stateId);
       const tokens = await exchangeIntegrationCode(provider, code);
       const accessToken = tokens.access_token;
-      const profile = await integrationProfile(provider, accessToken, tokens);
+      const profile = provider === 'zoom'
+        ? { accountId: 'me', accountEmail: '', metadata: { displayName: 'Zoom account' } }
+        : await integrationProfile(provider, accessToken, tokens);
       await saveIntegrationConnection(db, provider, {
         ...profile,
         accessToken,
