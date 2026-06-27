@@ -1809,7 +1809,7 @@ function integrationsV2() {
             <p class="it-best">Best for: ${escapeHtml(guide.bestFor)}</p>
             <div class="it-actions">
               ${i.connected ? `<button class="ghost-btn it-btn" data-test-integration="${i.id}">Test</button>` : ''}
-              ${external ? `<a class="lime-btn it-btn" href="https://wisprflow.ai/" target="_blank" rel="noopener">Open Wispr Flow</a>` : managed ? `<button class="ghost-btn it-btn" data-connect-integration="google-calendar">Manage calendar</button>` : i.connected && !(i.id === 'stripe' && i.connectionMode === 'platform') ? `<button class="ghost-btn it-btn" data-disconnect-integration="${i.id}">Disconnect</button>` : `<button class="lime-btn it-btn" data-connect-integration="${i.id}" ${setupRequired ? 'disabled' : ''}>${setupRequired ? 'Setup required' : i.connected ? 'Reconnect' : 'Connect'}</button>`}
+              ${external ? `<a class="lime-btn it-btn" href="https://wisprflow.ai/" target="_blank" rel="noopener">Open Wispr Flow</a>` : managed ? `<button class="ghost-btn it-btn" data-connect-integration="google-calendar">Manage calendar</button>` : i.connected && !(i.id === 'stripe' && i.connectionMode === 'platform') ? `<button class="ghost-btn it-btn" data-disconnect-integration="${i.id}">Disconnect</button>` : setupRequired && ['zoom', 'teams'].includes(i.id) ? `<button class="lime-btn it-btn" data-setup-integration="${i.id}">View setup</button>` : `<button class="lime-btn it-btn" data-connect-integration="${i.id}" ${setupRequired ? 'disabled' : ''}>${setupRequired ? 'Setup required' : i.connected ? 'Reconnect' : 'Connect'}</button>`}
             </div>
           </div>`;
         }).join('')}
@@ -1829,21 +1829,21 @@ function calls() {
   const callBookings = (state.bookings || [])
     .filter(booking => booking.status === 'upcoming' && (booking.meetingUrl || booking.googleMeetLink))
     .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
-  const providerCard = (provider, title, description, connected) => {
+  const providerCard = (provider, title, description, connected, configured = true) => {
     const room = rooms[provider];
     return `<article class="card call-provider-card" data-call-provider="${provider}">
       <div class="call-provider-head"><div class="call-provider-logo">${integrationLogo(provider, 'large')}</div><div class="call-provider-title"><h3>${title}</h3><span class="call-provider-status ${connected ? 'connected' : ''}"><span class="dot"></span>${connected ? 'Connected' : 'Setup required'}</span></div></div>
       <p class="muted-p">${description}</p>
       ${room ? `<div class="test-room-result"><div><span>Test room ready</span><strong>30-minute window</strong></div><div class="test-room-actions"><a class="lime-btn call-action" href="${escapeHtml(room.url)}" target="_blank" rel="noreferrer">${I.video}<span>${provider === 'zoom' ? 'Start room' : 'Join room'}</span></a><button class="ghost-btn call-action" data-copy-call-link="${escapeHtml(room.attendeeUrl || room.url)}">${I.copy}<span>Copy</span></button>${room.eventUrl ? `<a class="ghost-btn call-action compact" href="${escapeHtml(room.eventUrl)}" target="_blank" rel="noreferrer">Calendar</a>` : ''}</div></div>` : ''}
-      <div class="call-provider-actions">${connected ? `<button class="lime-btn call-provider-button" data-create-test-call="${provider}">${I.video}<span>Create test room</span></button>` : `<button class="ghost-btn call-provider-button" data-connect-integration="${provider}"><span>Connect ${title}</span></button>`}<button class="ghost-btn call-provider-button secondary" data-test-integration="${provider}"><span>Check connection</span></button></div>
+      <div class="call-provider-actions">${connected ? `<button class="lime-btn call-provider-button" data-create-test-call="${provider}">${I.video}<span>Create test room</span></button>` : configured ? `<button class="ghost-btn call-provider-button" data-connect-integration="${provider}"><span>Connect ${title}</span></button>` : `<button class="lime-btn call-provider-button" data-setup-integration="${provider}"><span>Set up ${title}</span></button>`}<button class="ghost-btn call-provider-button secondary" ${configured || connected ? `data-test-integration="${provider}"` : `data-setup-integration="${provider}"`}><span>${configured || connected ? 'Check connection' : 'View requirements'}</span></button></div>
     </article>`;
   };
   shell(`<div class="page">
     ${pageHead('Calls', 'Create provider test rooms, join upcoming meetings, and verify the live calling workflow.')}
     <section class="calls-provider-grid">
       ${providerCard('google-meet', 'Google Meet', 'Creates a real Meet room through your connected Google Calendar.', meetConnected)}
-      ${providerCard('teams', 'Microsoft Teams', 'Creates a real Teams online meeting through Microsoft Graph.', Boolean(teams?.connected))}
-      ${providerCard('zoom', 'Zoom', 'Creates and starts a secure Zoom meeting from your connected account.', Boolean(zoom?.connected))}
+      ${providerCard('teams', 'Microsoft Teams', 'Creates a real Teams online meeting through Microsoft Graph.', Boolean(teams?.connected), Boolean(teams?.configured))}
+      ${providerCard('zoom', 'Zoom', 'Creates and starts a secure Zoom meeting from your connected account.', Boolean(zoom?.connected), Boolean(zoom?.configured))}
     </section>
     <section class="card calls-upcoming-card">
       <div class="card-head"><div><h3>Upcoming calls</h3><p class="muted-p">Join links created by Orbit for confirmed bookings.</p></div><span class="muted-tag">${callBookings.length} ready</span></div>
@@ -4504,6 +4504,26 @@ function openLinkedInProfileCompletion() {
   render();
 }
 
+function openIntegrationSetup(provider) {
+  const isZoom = provider === 'zoom';
+  const title = isZoom ? 'Set up Zoom OAuth' : 'Set up Microsoft Teams';
+  const callback = `${location.origin}/api/integrations/${isZoom ? 'zoom' : 'teams'}/callback`;
+  const variables = isZoom
+    ? ['ZOOM_CLIENT_ID', 'ZOOM_CLIENT_SECRET', 'ZOOM_REDIRECT_URI']
+    : ['MICROSOFT_INTEGRATION_CLIENT_ID', 'MICROSOFT_INTEGRATION_CLIENT_SECRET', 'MICROSOFT_INTEGRATION_REDIRECT_URI'];
+  modal = `<div class="modal-backdrop" data-close-modal><section class="modal integration-setup-modal" role="dialog" aria-modal="true" aria-labelledby="integrationSetupTitle" data-stop-propagation>
+    <div class="modal-head"><div><span class="modal-eyebrow">Provider setup</span><h2 id="integrationSetupTitle">${title}</h2></div><button class="icon-btn" data-close-modal aria-label="Close">${I.x}</button></div>
+    <div class="setup-steps">
+      <div><span>1</span><p><strong>Create the OAuth application</strong><small>${isZoom ? 'Use a General App in the Zoom App Marketplace and enable user-managed OAuth.' : 'Create an app registration in Microsoft Entra.'}</small></p></div>
+      <div><span>2</span><p><strong>Add this redirect URL</strong><code>${escapeHtml(callback)}</code><button class="ghost-btn setup-copy" data-copy-setup-value="${escapeHtml(callback)}">${I.copy} Copy URL</button></p></div>
+      <div><span>3</span><p><strong>Add these variables in Vercel</strong><small>${variables.map(name => `<code>${name}</code>`).join('')}</small></p></div>
+      <div><span>4</span><p><strong>Redeploy Orbit</strong><small>The card will change automatically from Setup required to Ready to connect.</small></p></div>
+    </div>
+    <div class="modal-actions"><button class="ghost-btn head-btn" data-close-modal>Close</button><a class="lime-btn head-btn" href="${isZoom ? 'https://marketplace.zoom.us/develop/create' : 'https://entra.microsoft.com/'}" target="_blank" rel="noopener">Open ${isZoom ? 'Zoom Marketplace' : 'Microsoft Entra'}</a></div>
+  </section></div>`;
+  render();
+}
+
 async function completeLinkedInProfile(event) {
   event.preventDefault();
   const form = event.currentTarget;
@@ -4768,6 +4788,11 @@ function bind() {
   document.querySelectorAll('[data-complete-onboarding]').forEach(b => b.onclick = completeOnboarding);
   document.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { sessionStorage.setItem('integrationFilter', b.dataset.filter); render(); });
   document.querySelectorAll('[data-connect-integration]').forEach(b => b.onclick = () => { window.location.href = `/api/integrations/${b.dataset.connectIntegration}/connect`; });
+  document.querySelectorAll('[data-setup-integration]').forEach(button => button.onclick = () => openIntegrationSetup(button.dataset.setupIntegration));
+  document.querySelectorAll('[data-copy-setup-value]').forEach(button => button.onclick = async () => {
+    await navigator.clipboard?.writeText(button.dataset.copySetupValue || '');
+    toast('Redirect URL copied');
+  });
   document.querySelectorAll('[data-test-integration]').forEach(b => b.onclick = async () => {
     try {
       const result = await api(`/api/integrations/${b.dataset.testIntegration}/test`, { method: 'POST' });
