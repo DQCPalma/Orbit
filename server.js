@@ -2619,29 +2619,24 @@ async function createIntegrationTestRoom(db, provider) {
   }
   if (provider === 'google-meet') {
     if (!db.user.googleCalendarConnected || !db.googleTokens?.calendar?.accessToken) throw new Error('Google Calendar is not connected.');
-    const calendar = await googleCalendarRequest(db, '/calendars/primary?fields=id,summary,conferenceProperties');
-    const conferenceTypes = calendar.conferenceProperties?.allowedConferenceSolutionTypes || [];
-    if (conferenceTypes.length && !conferenceTypes.includes('hangoutsMeet')) {
-      throw new Error('This Google Calendar account does not allow Google Meet conferences. Use a Meet-enabled Google account or Workspace license.');
-    }
     const timeZone = db.availability.timezone || db.user.timezone || 'Europe/Lisbon';
     const localStart = dateTimePartsInZone(start, timeZone);
-    const localEnd = dateTimePartsInZone(end, timeZone);
-    let event = await googleCalendarRequest(db, '/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all', {
-      method: 'POST',
-      body: JSON.stringify({
-        summary: 'Orbit Google Meet test room',
-        description: 'Temporary room created from the Orbit Calls integration test.',
-        start: { dateTime: `${localStart.date}T${localStart.time}:00`, timeZone },
-        end: { dateTime: `${localEnd.date}T${localEnd.time}:00`, timeZone },
-        conferenceData: {
-          createRequest: {
-            requestId: id,
-            conferenceSolutionKey: { type: 'hangoutsMeet' }
-          }
-        }
-      })
-    });
+    const testBooking = {
+      id,
+      date: localStart.date,
+      time: localStart.time,
+      inviteeName: db.user.name || 'Orbit host',
+      inviteeEmail: db.user.email,
+      meetingMethod: 'Google Meet',
+      answers: {}
+    };
+    const testEventType = {
+      name: 'Orbit Google Meet test room',
+      description: 'Temporary room created from the Orbit Calls integration test.',
+      duration: 30
+    };
+    let event = await createGoogleCalendarEvent(db, testBooking, testEventType);
+    if (!event?.id) throw new Error('Google Calendar did not return the test event. Reconnect Calendar and try again.');
     let url = event.hangoutLink || event.conferenceData?.entryPoints?.find(point => point.entryPointType === 'video')?.uri;
     for (let attempt = 0; !url && event.id && attempt < 4; attempt++) {
       await new Promise(resolve => setTimeout(resolve, 250));
