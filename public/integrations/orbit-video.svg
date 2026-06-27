@@ -1,0 +1,7 @@
+<svg role="img" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+  <title>Orbit Video</title>
+  <rect width="48" height="48" rx="12" fill="#17210B"/>
+  <circle cx="23" cy="24" r="12" fill="none" stroke="#BEFF28" stroke-width="4"/>
+  <circle cx="38" cy="14" r="4" fill="#BEFF28"/>
+  <path d="M18 18.5 31 24l-13 5.5z" fill="#BEFF28"/>
+</svg>

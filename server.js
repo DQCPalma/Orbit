@@ -65,6 +65,9 @@ const openAiApiKey = process.env.OPENAI_API_KEY || '';
 const openAiModel = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
 const anthropicApiKey = process.env.ANTHROPIC_API_KEY || '';
 const anthropicModel = process.env.ANTHROPIC_MODEL || 'claude-3-5-sonnet-latest';
+const livekitUrl = process.env.LIVEKIT_URL || '';
+const livekitApiKey = process.env.LIVEKIT_API_KEY || '';
+const livekitApiSecret = process.env.LIVEKIT_API_SECRET || '';
 const requestWindows = new Map();
 const webauthnRpId = process.env.WEBAUTHN_RP_ID || new URL(appUrl).hostname;
 const webauthnOrigin = process.env.WEBAUTHN_ORIGIN || appUrl;
@@ -160,6 +163,7 @@ const seed = {
     { id: 'google-calendar', name: 'Google Calendar', category: 'Calendar', connected: false, description: 'Two-way sync to avoid double bookings.' },
     { id: 'zoom', name: 'Zoom', category: 'Video', connected: false, description: 'Auto-generate Zoom links.' },
     { id: 'google-meet', name: 'Google Meet', category: 'Video', connected: false, description: 'Create Meet links through Google Calendar.' },
+    { id: 'orbit-video', name: 'Orbit Video', category: 'Video', connected: false, description: 'Run branded video meetings directly inside Orbit.' },
     { id: 'teams', name: 'Microsoft Teams', category: 'Video', connected: false, description: 'Create Teams meetings automatically.' },
     { id: 'stripe', name: 'Stripe', category: 'Payments', connected: false, description: 'Collect deposits and paid appointments.' },
     { id: 'gmail', name: 'Gmail', category: 'Email', connected: false, description: 'Share booking links from email workflows.' },
@@ -782,6 +786,7 @@ function integrationConfiguration(provider) {
   const configuration = {
     'google-calendar': Boolean(googleClientId && googleClientSecret),
     'google-meet': Boolean(googleClientId && googleClientSecret),
+    'orbit-video': Boolean(livekitUrl && livekitApiKey && livekitApiSecret),
     zoom: Boolean(zoomClientId && zoomClientSecret),
     teams: Boolean(microsoftIntegrationClientId && microsoftIntegrationClientSecret),
     linkedin: Boolean(linkedinClientId && linkedinClientSecret),
@@ -808,6 +813,8 @@ function decorateIntegrations(db) {
     const connection = connections[provider];
     const connected = provider === 'google-calendar' || provider === 'google-meet'
       ? Boolean(db.user.googleCalendarConnected && db.googleTokens?.calendar?.accessToken)
+      : provider === 'orbit-video'
+        ? integrationConfiguration(provider)
       : provider === 'stripe'
         ? Boolean(connection || stripeSecretKey)
         : Boolean(connection);
@@ -822,7 +829,7 @@ function decorateIntegrations(db) {
         picture: String(connection.metadata?.picture || '')
       } : null,
       lastTestedAt: connection?.lastTestedAt || null,
-      connectionMode: provider === 'google-meet' ? 'google-calendar' : provider === 'stripe' && !stripeConnectClientId ? 'platform' : 'oauth'
+      connectionMode: provider === 'google-meet' ? 'google-calendar' : provider === 'orbit-video' ? 'platform' : provider === 'stripe' && !stripeConnectClientId ? 'platform' : 'oauth'
     };
   });
 }
@@ -1095,6 +1102,60 @@ function parseCookies(req) {
 
 function signValue(value) {
   return crypto.createHmac('sha256', sessionSecret).update(value).digest('base64url');
+}
+
+function orbitVideoConfigured() {
+  return Boolean(livekitUrl && livekitApiKey && livekitApiSecret);
+}
+
+function signedJsonToken(payload, secret = sessionSecret) {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const signature = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+  return `${encoded}.${signature}`;
+}
+
+function verifySignedJsonToken(token, secret = sessionSecret) {
+  const [encoded, signature] = String(token || '').split('.');
+  if (!encoded || !signature) return null;
+  const expected = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+  const actualBuffer = Buffer.from(signature);
+  const expectedBuffer = Buffer.from(expected);
+  if (actualBuffer.length !== expectedBuffer.length || !crypto.timingSafeEqual(actualBuffer, expectedBuffer)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function createLiveKitAccessToken({ room, identity, name, canPublish = true }) {
+  if (!orbitVideoConfigured()) throw new Error('Orbit Video is not configured. Add the LiveKit server credentials in Vercel.');
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({
+    iss: livekitApiKey,
+    sub: identity,
+    name,
+    nbf: now - 10,
+    exp: now + 60 * 60 * 2,
+    video: { roomJoin: true, room, canPublish, canSubscribe: true, canPublishData: true }
+  })).toString('base64url');
+  const unsigned = `${header}.${payload}`;
+  const signature = crypto.createHmac('sha256', livekitApiSecret).update(unsigned).digest('base64url');
+  return `${unsigned}.${signature}`;
+}
+
+function createOrbitVideoRoom({ roomName, expiresInSeconds = 60 * 60 * 24 * 30 }) {
+  if (!orbitVideoConfigured()) throw new Error('Orbit Video is not configured. Add LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET in Vercel.');
+  const exp = Math.floor(Date.now() / 1000) + expiresInSeconds;
+  const inviteToken = signedJsonToken({ room: roomName, exp, purpose: 'orbit-video-room' });
+  return {
+    provider: 'orbit-video',
+    id: roomName,
+    url: `${appUrl}/room.html?room=${encodeURIComponent(roomName)}&invite=${encodeURIComponent(inviteToken)}`
+  };
 }
 
 export function encryptToken(value) {
@@ -2576,6 +2637,13 @@ async function createIntegrationTestRoom(db, provider) {
   const id = crypto.randomUUID();
   const start = new Date(Date.now() + 5 * 60_000);
   const end = new Date(start.getTime() + 30 * 60_000);
+  if (provider === 'orbit-video') {
+    return {
+      ...createOrbitVideoRoom({ roomName: `orbit-test-${db.user.id}-${id}` }),
+      startDateTime: start.toISOString(),
+      endDateTime: end.toISOString()
+    };
+  }
   if (integrationOAuthMode === 'mock') {
     if (['teams', 'zoom'].includes(provider) && !db.integrationConnections?.[provider]) throw new Error(`${provider === 'zoom' ? 'Zoom' : 'Microsoft Teams'} is not connected.`);
     if (provider === 'google-meet' && !db.user.googleCalendarConnected) throw new Error('Google Calendar is not connected.');
@@ -2656,10 +2724,13 @@ async function createIntegrationTestRoom(db, provider) {
     if (!url) throw new Error('Google created the calendar event but could not generate its Meet room. Confirm that Google Meet is enabled for this account, then reconnect Calendar and retry.');
     return { provider, id: event.id, url, eventUrl: event.htmlLink || '', startDateTime: start.toISOString(), endDateTime: end.toISOString() };
   }
-  throw new Error('Test rooms are only available for Google Meet, Microsoft Teams, and Zoom.');
+  throw new Error('Test rooms are only available for Orbit Video, Google Meet, Microsoft Teams, and Zoom.');
 }
 
 async function createExternalMeeting(db, booking, ev) {
+  if (booking.meetingMethod === 'Orbit Video') {
+    return createOrbitVideoRoom({ roomName: `orbit-${db.user.id}-${booking.id}` });
+  }
   if (integrationOAuthMode === 'mock' && ['Zoom', 'Microsoft Teams'].includes(booking.meetingMethod)) {
     const provider = booking.meetingMethod === 'Zoom' ? 'zoom' : 'teams';
     if (!db.integrationConnections?.[provider]) throw new Error(`${booking.meetingMethod} is not connected.`);
@@ -3157,6 +3228,10 @@ async function integrationProfile(provider, accessToken, tokens = {}) {
 
 async function testIntegration(db, provider) {
   if (integrationOAuthMode === 'mock') return { ok: true, message: `${provider} mock connection is healthy.` };
+  if (provider === 'orbit-video') {
+    if (!orbitVideoConfigured()) throw new Error('Add the LiveKit server credentials before testing Orbit Video.');
+    return { ok: true, message: 'Orbit Video is ready to create secure branded rooms.' };
+  }
   if (provider === 'openai') {
     if (!openAiApiKey) throw new Error('Add OPENAI_API_KEY before testing ChatGPT / OpenAI.');
     return { ok: true, message: `OpenAI model ${openAiModel} is configured for Orbit AI.` };
@@ -3421,6 +3496,7 @@ async function api(req, res, url) {
   const publicWithoutSession =
     url.pathname === '/api/health' ||
     url.pathname === '/api/cron/reminders' ||
+    url.pathname === '/api/orbit-video/token' ||
     url.pathname.startsWith('/api/public/') ||
     url.pathname === '/api/support/contact' ||
     url.pathname === '/api/oauth/google/status' ||
@@ -3438,6 +3514,7 @@ async function api(req, res, url) {
   const skipsDefaultWorkspace =
     url.pathname === '/api/health' ||
     url.pathname === '/api/cron/reminders' ||
+    url.pathname === '/api/orbit-video/token' ||
     url.pathname.startsWith('/api/public/') ||
     url.pathname === '/api/support/contact' ||
     url.pathname === '/api/oauth/google/status' ||
@@ -3465,6 +3542,24 @@ async function api(req, res, url) {
         googleOAuth: Boolean(googleClientId && googleClientSecret)
       }
     });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/orbit-video/token') {
+    if (!allowRequest(req, 'orbit-video', 60)) return send(res, 429, { error: 'Too many room requests. Please wait a minute.' });
+    try {
+      const input = await body(req);
+      const invite = verifySignedJsonToken(input.invite);
+      const room = String(input.room || '').trim();
+      const name = String(input.name || 'Guest').trim().slice(0, 80) || 'Guest';
+      if (!invite || invite.purpose !== 'orbit-video-room' || invite.room !== room) throw new Error('This Orbit Video invitation is invalid or expired.');
+      return send(res, 200, {
+        serverUrl: livekitUrl,
+        token: createLiveKitAccessToken({ room, identity: `guest-${crypto.randomUUID()}`, name }),
+        room
+      });
+    } catch (error) {
+      return send(res, 400, { error: error.message });
+    }
   }
 
   if (method === 'GET' && url.pathname === '/api/cron/reminders') {
@@ -4564,7 +4659,7 @@ async function api(req, res, url) {
     }
   }
 
-  const testCallMatch = url.pathname.match(/^\/api\/integrations\/(google-meet|teams|zoom)\/test-call$/);
+  const testCallMatch = url.pathname.match(/^\/api\/integrations\/(orbit-video|google-meet|teams|zoom)\/test-call$/);
   if (method === 'POST' && testCallMatch) {
     try {
       const room = await createIntegrationTestRoom(db, testCallMatch[1]);
@@ -4924,6 +5019,7 @@ async function statik(req, res, url) {
     '.html': 'text/html; charset=utf-8',
     '.css': 'text/css; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
     '.json': 'application/json; charset=utf-8',
     '.webmanifest': 'application/manifest+json; charset=utf-8',
     '.png': 'image/png',
@@ -4948,8 +5044,9 @@ export async function handler(req, res) {
   res.setHeader('X-Request-ID', requestId);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+  const livekitOrigin = livekitUrl ? livekitUrl.replace(/^ws/, 'http').replace(/\/$/, '') : '';
+  res.setHeader('Content-Security-Policy', `default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self' ${livekitOrigin} ${livekitOrigin ? livekitOrigin.replace(/^http/, 'ws') : ''}; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`);
   try {
     const url = new URL(req.url, `http://${req.headers.host}`);
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);

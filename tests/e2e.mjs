@@ -20,6 +20,9 @@ process.env.STRIPE_WEBHOOK_SECRET = 'whsec_orbit_e2e';
 process.env.TOKEN_ENCRYPTION_KEY = 'orbit-e2e-token-encryption-key';
 process.env.ORBIT_SESSION_SECRET = 'orbit-e2e-session-secret';
 process.env.CRON_SECRET = 'orbit-e2e-cron-secret';
+process.env.LIVEKIT_URL = 'wss://orbit-video.example.test';
+process.env.LIVEKIT_API_KEY = 'orbit-e2e-key';
+process.env.LIVEKIT_API_SECRET = 'orbit-e2e-secret';
 
 const { encryptToken, decryptToken } = await import('../server.js');
 const encryptedToken = encryptToken('google-refresh-token');
@@ -320,14 +323,39 @@ try {
   await assertVisible('text=Google Meet');
   await assertVisible('text=Microsoft Teams');
   await assertVisible('text=Zoom');
+  await assertVisible('text=Orbit Video');
+  await page.locator('[data-create-test-call="orbit-video"]').click();
+  await assertVisible('text=Orbit Video test room created');
+  const orbitRoomUrl = await page.locator('.test-room-result a').first().getAttribute('href');
+  const orbitRoom = new URL(orbitRoomUrl);
+  const roomTokenResponse = await page.evaluate(async ({ room, invite }) => {
+    const response = await fetch('/api/orbit-video/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room, invite, name: 'Orbit E2E Guest' })
+    });
+    return { status: response.status, body: await response.json() };
+  }, { room: orbitRoom.searchParams.get('room'), invite: orbitRoom.searchParams.get('invite') });
+  assert.equal(roomTokenResponse.status, 200);
+  assert.equal(roomTokenResponse.body.serverUrl, process.env.LIVEKIT_URL);
+  assert.equal(roomTokenResponse.body.token.split('.').length, 3);
+  const invalidRoomTokenStatus = await page.evaluate(async room => {
+    const response = await fetch('/api/orbit-video/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room, invite: 'invalid', name: 'Orbit E2E Guest' })
+    });
+    return response.status;
+  }, orbitRoom.searchParams.get('room'));
+  assert.equal(invalidRoomTokenStatus, 400);
   await page.locator('[data-create-test-call="google-meet"]').click();
   await assertVisible('text=Google Meet test room created');
   await page.locator('[data-create-test-call="teams"]').click();
   await assertVisible('text=Microsoft Teams test room created');
   await page.locator('[data-create-test-call="zoom"]').click();
   await assertVisible('text=Zoom test room created');
-  assert.equal(await page.locator('.test-room-result').count(), 3);
-  assert.equal(await page.locator('.test-room-result a').count(), 3);
+  assert.equal(await page.locator('.test-room-result').count(), 4);
+  assert.equal(await page.locator('.test-room-result a').count(), 4);
 
   await page.click('[data-nav="extensions"]');
   await assertVisible('text=Browser extensions');

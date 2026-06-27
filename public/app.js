@@ -91,12 +91,13 @@ const fmtTime = t => new Date(`2026-01-01T${t}`).toLocaleTimeString('en-US', { h
 const money = n => Number(n) > 0 ? `$${Number(n).toFixed(0)}` : 'Free';
 const initials = name => name.split(' ').map(x => x[0]).slice(0, 2).join('').toUpperCase();
 const eventById = id => state.eventTypes.find(e => e.id === id) || {};
-const platformColor = p => ({ 'Google Meet': '#00897b', Zoom: '#2d8cff', 'Microsoft Teams': '#4b53bc' }[p] || '#888');
-const platformTag = p => ({ 'Google Meet': 'M', Zoom: 'Z', 'Microsoft Teams': 'T' }[p] || '?');
+const platformColor = p => ({ 'Orbit Video': '#beff28', 'Google Meet': '#00897b', Zoom: '#2d8cff', 'Microsoft Teams': '#4b53bc' }[p] || '#888');
+const platformTag = p => ({ 'Orbit Video': 'O', 'Google Meet': 'M', Zoom: 'Z', 'Microsoft Teams': 'T' }[p] || '?');
 const dayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const integrationAssets = {
   'google-calendar': ['/integrations/googlecalendar.svg', 'Google Calendar'],
   'google-meet': ['/integrations/googlemeet.svg', 'Google Meet'],
+  'orbit-video': ['/integrations/orbit-video.svg', 'Orbit Video'],
   zoom: ['/integrations/zoom.svg', 'Zoom'],
   teams: ['/integrations/microsoftteams.svg', 'Microsoft Teams'],
   stripe: ['/integrations/stripe.svg', 'Stripe'],
@@ -1809,7 +1810,7 @@ function integrationsV2() {
             <p class="it-best">Best for: ${escapeHtml(guide.bestFor)}</p>
             <div class="it-actions">
               ${i.connected ? `<button class="ghost-btn it-btn" data-test-integration="${i.id}">Test</button>` : ''}
-              ${external ? `<a class="lime-btn it-btn" href="https://wisprflow.ai/" target="_blank" rel="noopener">Open Wispr Flow</a>` : managed ? `<button class="ghost-btn it-btn" data-connect-integration="google-calendar">Manage calendar</button>` : i.connected && !(i.id === 'stripe' && i.connectionMode === 'platform') ? `<button class="ghost-btn it-btn" data-disconnect-integration="${i.id}">Disconnect</button>` : setupRequired && ['zoom', 'teams'].includes(i.id) ? `<button class="lime-btn it-btn" data-setup-integration="${i.id}">View setup</button>` : `<button class="lime-btn it-btn" data-connect-integration="${i.id}" ${setupRequired ? 'disabled' : ''}>${setupRequired ? 'Setup required' : i.connected ? 'Reconnect' : 'Connect'}</button>`}
+              ${external ? `<a class="lime-btn it-btn" href="https://wisprflow.ai/" target="_blank" rel="noopener">Open Wispr Flow</a>` : managed ? `<button class="ghost-btn it-btn" data-connect-integration="google-calendar">Manage calendar</button>` : i.id === 'orbit-video' && i.connected ? `<button class="ghost-btn it-btn" data-nav="calls">Open Calls</button>` : i.connected && !(i.id === 'stripe' && i.connectionMode === 'platform') ? `<button class="ghost-btn it-btn" data-disconnect-integration="${i.id}">Disconnect</button>` : setupRequired && ['orbit-video', 'zoom', 'teams'].includes(i.id) ? `<button class="lime-btn it-btn" data-setup-integration="${i.id}">View setup</button>` : `<button class="lime-btn it-btn" data-connect-integration="${i.id}" ${setupRequired ? 'disabled' : ''}>${setupRequired ? 'Setup required' : i.connected ? 'Reconnect' : 'Connect'}</button>`}
             </div>
           </div>`;
         }).join('')}
@@ -1823,6 +1824,7 @@ function callRoomState() {
 
 function calls() {
   const rooms = callRoomState();
+  const orbitVideo = state.integrations?.find(item => item.id === 'orbit-video');
   const meetConnected = Boolean(state.user.googleCalendarConnected);
   const teams = state.integrations?.find(item => item.id === 'teams');
   const zoom = state.integrations?.find(item => item.id === 'zoom');
@@ -1841,6 +1843,7 @@ function calls() {
   shell(`<div class="page">
     ${pageHead('Calls', 'Create provider test rooms, join upcoming meetings, and verify the live calling workflow.')}
     <section class="calls-provider-grid">
+      ${providerCard('orbit-video', 'Orbit Video', 'Runs a secure, branded video meeting directly inside Orbit.', Boolean(orbitVideo?.connected), Boolean(orbitVideo?.configured))}
       ${providerCard('google-meet', 'Google Meet', 'Creates a real Meet room through your connected Google Calendar.', meetConnected)}
       ${providerCard('teams', 'Microsoft Teams', 'Creates a real Teams online meeting through Microsoft Graph.', Boolean(teams?.connected), Boolean(teams?.configured))}
       ${providerCard('zoom', 'Zoom', 'Creates and starts a secure Zoom meeting from your connected account.', Boolean(zoom?.connected), Boolean(zoom?.configured))}
@@ -1850,8 +1853,9 @@ function calls() {
       <div class="calls-list">${callBookings.length ? callBookings.map(booking => {
         const event = eventById(booking.eventTypeId);
         const url = booking.meetingUrl || booking.googleMeetLink;
-        return `<div class="call-row"><span class="call-provider-icon">${integrationLogo(booking.meetingMethod === 'Microsoft Teams' ? 'teams' : booking.meetingMethod === 'Zoom' ? 'zoom' : 'google-meet', 'compact')}</span><div class="call-row-copy"><strong>${escapeHtml(displayEventName(event))}</strong><span>${fmtDate(booking.date)} at ${fmtTime(booking.time)} with ${escapeHtml(booking.inviteeName)}</span></div><div class="call-row-actions"><button class="ghost-btn call-action" data-copy-call-link="${escapeHtml(url)}">${I.copy}<span>Copy</span></button><a class="lime-btn call-action" href="${escapeHtml(url)}" target="_blank" rel="noreferrer">${I.video}<span>Join</span></a></div></div>`;
-      }).join('') : '<div class="empty operational-empty"><strong>No call links yet</strong><span>Bookings using Google Meet, Microsoft Teams, or Zoom will appear here.</span></div>'}</div>
+        const provider = booking.meetingMethod === 'Orbit Video' ? 'orbit-video' : booking.meetingMethod === 'Microsoft Teams' ? 'teams' : booking.meetingMethod === 'Zoom' ? 'zoom' : 'google-meet';
+        return `<div class="call-row"><span class="call-provider-icon">${integrationLogo(provider, 'compact')}</span><div class="call-row-copy"><strong>${escapeHtml(displayEventName(event))}</strong><span>${fmtDate(booking.date)} at ${fmtTime(booking.time)} with ${escapeHtml(booking.inviteeName)}</span></div><div class="call-row-actions"><button class="ghost-btn call-action" data-copy-call-link="${escapeHtml(url)}">${I.copy}<span>Copy</span></button><a class="lime-btn call-action" href="${escapeHtml(url)}" target="_blank" rel="noreferrer">${I.video}<span>Join</span></a></div></div>`;
+      }).join('') : '<div class="empty operational-empty"><strong>No call links yet</strong><span>Bookings using Orbit Video, Google Meet, Microsoft Teams, or Zoom will appear here.</span></div>'}</div>
     </section>
   </div>`);
 }
@@ -2248,7 +2252,7 @@ function openAiBookingModal() {
             <label><span>Invitee name</span><input class="form-input" name="inviteeName" value="${escapeHtml(draft.inviteeName)}" placeholder="Joao Pires" required></label>
             <label><span>Invitee email</span><input class="form-input" name="inviteeEmail" type="email" value="${escapeHtml(draft.inviteeEmail)}" placeholder="joao@example.com" required></label>
           </div>
-          <label><span>Meeting method</span><select name="meetingMethod" class="form-input">${['Google Meet', 'Zoom', 'Microsoft Teams'].map(method => `<option ${method === draft.meetingMethod ? 'selected' : ''}>${method}</option>`).join('')}</select></label>
+          <label><span>Meeting method</span><select name="meetingMethod" class="form-input">${['Orbit Video', 'Google Meet', 'Zoom', 'Microsoft Teams'].map(method => `<option ${method === draft.meetingMethod ? 'selected' : ''}>${method}</option>`).join('')}</select></label>
           <div class="modal-actions split">
             <button type="button" class="ghost-btn head-btn" data-close-modal>Cancel</button>
             <button type="submit" class="lime-btn head-btn">${I.check} Create booking</button>
@@ -2592,7 +2596,7 @@ function settings() {
           </div>
           <div class="form-2">
             <label>${t('Start of week')}<select class="form-select" name="startOfWeek">${['Monday','Sunday'].map(x => `<option>${x}</option>`).join('')}</select></label>
-            <label>${t('Default meeting method')}<select class="form-select" name="defaultMeetingMethod">${['Google Meet','Zoom','Microsoft Teams','Phone call','In person'].map(x => `<option>${x}</option>`).join('')}</select></label>
+            <label>${t('Default meeting method')}<select class="form-select" name="defaultMeetingMethod">${['Orbit Video','Google Meet','Zoom','Microsoft Teams','Phone call','In person'].map(x => `<option>${x}</option>`).join('')}</select></label>
           </div>
         </section>
         <section id="settings-booking" class="card settings-card form-stack">
@@ -3635,7 +3639,7 @@ async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
     : `/api/slots?eventTypeId=${ev.id}&date=${selectedDate}`;
   const { slots } = await api(slotUrl);
   selectedTime ||= slots[0] || '';
-  const meetingMethods = ['Google Meet','Zoom','Microsoft Teams'];
+  const meetingMethods = ['Orbit Video','Google Meet','Zoom','Microsoft Teams'];
   const selectedMethod = meetingMethods.includes(prefs.defaultMeetingMethod) ? prefs.defaultMeetingMethod : ev.location;
   const dates = Array.from({ length: bookingWindowDays }, (_, i) => {
     const d = new Date();
@@ -3762,7 +3766,7 @@ function openEventModal(id, draft = null) {
           <label>Name<input name="name" required value="${escapeHtml(ev.name)}"></label>
           <label>Public slug<input name="slug" value="${escapeHtml(ev.slug || '')}" placeholder="strategy-session"></label>
           <div class="form-3"><label>Duration<input name="duration" type="number" required value="${ev.duration}"></label><label>Price<input name="price" type="number" value="${ev.price || 0}"></label><label>Seats<input name="capacity" type="number" min="1" value="${ev.capacity || 1}"></label></div>
-          <div class="form-3"><label>Color<input name="color" type="color" value="${ev.color || '#c5f53c'}"></label><label>Event format<select name="eventFormat"><option value="one-on-one">One-on-one</option><option value="group">Group</option><option value="collective">Collective</option><option value="round-robin">Round robin</option></select></label><label>Location<select name="location"><option>Google Meet</option><option>Zoom</option><option>Microsoft Teams</option></select></label></div>
+          <div class="form-3"><label>Color<input name="color" type="color" value="${ev.color || '#c5f53c'}"></label><label>Event format<select name="eventFormat"><option value="one-on-one">One-on-one</option><option value="group">Group</option><option value="collective">Collective</option><option value="round-robin">Round robin</option></select></label><label>Location<select name="location"><option>Orbit Video</option><option>Google Meet</option><option>Zoom</option><option>Microsoft Teams</option></select></label></div>
           <label>Host routing<select name="schedulingMode"><option value="individual">Individual host</option><option value="group">Group event</option><option value="collective">Collective availability</option><option value="round-robin">Round robin</option></select></label>
           <fieldset class="member-picker">
             <legend>Eligible hosts</legend>
@@ -4505,6 +4509,21 @@ function openLinkedInProfileCompletion() {
 }
 
 function openIntegrationSetup(provider) {
+  if (provider === 'orbit-video') {
+    modal = `<div class="modal-backdrop" data-close-modal><section class="modal integration-setup-modal" role="dialog" aria-modal="true" aria-labelledby="integrationSetupTitle" data-stop-propagation>
+      <div class="modal-head"><div><span class="modal-eyebrow">Orbit infrastructure</span><h2 id="integrationSetupTitle">Activate Orbit Video</h2></div><button class="icon-btn" data-close-modal aria-label="Close">${I.x}</button></div>
+      <p class="muted-p">LiveKit supplies the private realtime media network. Guests only see the Orbit interface, domain, theme, and meeting experience.</p>
+      <div class="setup-steps">
+        <div><span>1</span><p><strong>Create a LiveKit Cloud project</strong><small>Choose the region closest to your first customers.</small></p></div>
+        <div><span>2</span><p><strong>Create server credentials</strong><small>Keep the API secret on the Orbit server. Never place it in browser code.</small></p></div>
+        <div><span>3</span><p><strong>Add these variables in Vercel</strong><small><code>LIVEKIT_URL</code><code>LIVEKIT_API_KEY</code><code>LIVEKIT_API_SECRET</code></small></p></div>
+        <div><span>4</span><p><strong>Redeploy Orbit</strong><small>Orbit Video will become available automatically in Calls and booking methods.</small></p></div>
+      </div>
+      <div class="modal-actions"><button class="ghost-btn head-btn" data-close-modal>Close</button><a class="lime-btn head-btn" href="https://cloud.livekit.io/" target="_blank" rel="noopener">Open LiveKit Cloud</a></div>
+    </section></div>`;
+    render();
+    return;
+  }
   const isZoom = provider === 'zoom';
   const title = isZoom ? 'Set up Zoom OAuth' : 'Set up Microsoft Teams';
   const callback = `${location.origin}/api/integrations/${isZoom ? 'zoom' : 'teams'}/callback`;
@@ -4808,7 +4827,7 @@ function bind() {
       const rooms = callRoomState();
       rooms[provider] = room;
       sessionStorage.setItem('orbitTestRooms', JSON.stringify(rooms));
-      toast(`${provider === 'teams' ? 'Microsoft Teams' : provider === 'zoom' ? 'Zoom' : 'Google Meet'} test room created`);
+      toast(`${provider === 'orbit-video' ? 'Orbit Video' : provider === 'teams' ? 'Microsoft Teams' : provider === 'zoom' ? 'Zoom' : 'Google Meet'} test room created`);
       render();
     } catch (error) { toast(error.message); }
   });
