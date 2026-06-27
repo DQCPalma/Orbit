@@ -2555,6 +2555,61 @@ async function createTeamsMeeting(db, booking, ev) {
   return { provider: 'teams', id: meeting.id, url: meeting.joinWebUrl };
 }
 
+async function createIntegrationTestRoom(db, provider) {
+  const id = crypto.randomUUID();
+  const start = new Date(Date.now() + 5 * 60_000);
+  const end = new Date(start.getTime() + 30 * 60_000);
+  if (integrationOAuthMode === 'mock') {
+    if (provider === 'teams' && !db.integrationConnections?.teams) throw new Error('Microsoft Teams is not connected.');
+    if (provider === 'google-meet' && !db.user.googleCalendarConnected) throw new Error('Google Calendar is not connected.');
+    return {
+      provider,
+      id: `mock-${id}`,
+      url: `https://example.test/${provider}/test/${id}`,
+      eventUrl: '',
+      startDateTime: start.toISOString(),
+      endDateTime: end.toISOString()
+    };
+  }
+  if (provider === 'teams') {
+    const accessToken = await refreshIntegrationAccessToken(db, 'teams');
+    const response = await fetch('https://graph.microsoft.com/v1.0/me/onlineMeetings', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        startDateTime: start.toISOString(),
+        endDateTime: end.toISOString(),
+        subject: 'Orbit Microsoft Teams test room'
+      })
+    });
+    const meeting = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(meeting.error?.message || 'Microsoft Teams test room creation failed.');
+    return { provider, id: meeting.id, url: meeting.joinWebUrl, eventUrl: '', startDateTime: start.toISOString(), endDateTime: end.toISOString() };
+  }
+  if (provider === 'google-meet') {
+    if (!db.user.googleCalendarConnected || !db.googleTokens?.calendar?.accessToken) throw new Error('Google Calendar is not connected.');
+    const event = await googleCalendarRequest(db, '/calendars/primary/events?conferenceDataVersion=1&sendUpdates=none', {
+      method: 'POST',
+      body: JSON.stringify({
+        summary: 'Orbit Google Meet test room',
+        description: 'Temporary room created from the Orbit Calls integration test.',
+        start: { dateTime: start.toISOString() },
+        end: { dateTime: end.toISOString() },
+        conferenceData: {
+          createRequest: {
+            requestId: id,
+            conferenceSolutionKey: { type: 'hangoutsMeet' }
+          }
+        }
+      })
+    });
+    const url = event.hangoutLink || event.conferenceData?.entryPoints?.find(point => point.entryPointType === 'video')?.uri;
+    if (!url) throw new Error('Google accepted the event but has not returned a Meet link yet. Try again in a moment.');
+    return { provider, id: event.id, url, eventUrl: event.htmlLink || '', startDateTime: start.toISOString(), endDateTime: end.toISOString() };
+  }
+  throw new Error('Test rooms are only available for Google Meet and Microsoft Teams.');
+}
+
 async function createExternalMeeting(db, booking, ev) {
   if (integrationOAuthMode === 'mock' && ['Zoom', 'Microsoft Teams'].includes(booking.meetingMethod)) {
     const provider = booking.meetingMethod === 'Zoom' ? 'zoom' : 'teams';
@@ -4442,6 +4497,17 @@ async function api(req, res, url) {
       const result = await testIntegration(db, testMatch[1]);
       await writeAuditLog(db.user.id, 'integration.tested', 'integration', testMatch[1], result);
       return send(res, 200, result);
+    } catch (error) {
+      return send(res, 400, { error: error.message });
+    }
+  }
+
+  const testCallMatch = url.pathname.match(/^\/api\/integrations\/(google-meet|teams)\/test-call$/);
+  if (method === 'POST' && testCallMatch) {
+    try {
+      const room = await createIntegrationTestRoom(db, testCallMatch[1]);
+      await writeAuditLog(db.user.id, 'integration.test_call_created', 'integration', testCallMatch[1], { meetingId: room.id });
+      return send(res, 201, room);
     } catch (error) {
       return send(res, 400, { error: error.message });
     }

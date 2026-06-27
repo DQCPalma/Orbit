@@ -303,10 +303,28 @@ try {
   await assertVisible('text=linkedin@orbit.test');
   await assertVisible('text=LinkedIn Test User');
   await page.click('[data-use-linkedin-profile]');
-  await assertVisible('text=LinkedIn profile synced');
-  await assertVisible('text=Synced');
+  await assertVisible('text=Complete your Orbit profile');
+  await page.fill('#linkedinCompletionForm input[name="title"]', 'Product Consultant');
+  await page.fill('#linkedinCompletionForm textarea[name="welcomeMessage"]', 'Welcome. Choose a time that works for you.');
+  await page.click('#linkedinCompletionForm button[type="submit"]');
+  await assertVisible('text=Profile completed');
   assert.equal(await page.locator('#profileForm input[name="name"]').inputValue(), 'LinkedIn Test User');
   await page.click('[data-nav="integrations"]');
+
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle' }),
+    page.locator('[data-connect-integration="teams"]').click()
+  ]);
+  await page.click('[data-nav="calls"]');
+  await assertVisible('text=Calls');
+  await assertVisible('text=Google Meet');
+  await assertVisible('text=Microsoft Teams');
+  await page.locator('[data-create-test-call="google-meet"]').click();
+  await assertVisible('text=Google Meet test room created');
+  await page.locator('[data-create-test-call="teams"]').click();
+  await assertVisible('text=Microsoft Teams test room created');
+  assert.equal(await page.locator('.test-room-result').count(), 2);
+  assert.equal(await page.locator('.test-room-result a', { hasText: 'Join room' }).count(), 2);
 
   await page.click('[data-nav="extensions"]');
   await assertVisible('text=Browser extensions');

@@ -947,9 +947,9 @@ function canManageWorkspace() {
 }
 
 function allowedPages() {
-  if (workspaceRole() === 'Member') return ['home', 'bookings', 'contacts', 'team', 'guest'];
-  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'settings'];
-  return ['home', 'events', 'bookings', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings'];
+  if (workspaceRole() === 'Member') return ['home', 'bookings', 'calls', 'contacts', 'team', 'guest'];
+  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'settings'];
+  return ['home', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings'];
 }
 
 function logo() {
@@ -997,6 +997,7 @@ function sidebar() {
     ['home', 'Dashboard', I.home],
     ['events', 'Event Types', I.events],
     ['bookings', 'Bookings', I.book],
+    ['calls', 'Calls', I.video],
     ['contacts', 'Contacts', I.users],
     ['availability', 'Availability', I.avail],
     ['team', 'Team', I.users],
@@ -1062,7 +1063,7 @@ function mobileNav() {
         <button data-nav="${item[0]}" class="mobile-nav-item${page === item[0] ? ' active' : ''}">
           <span>${item[2]}</span><small>${t(item[1])}</small>
         </button>`).join('')}
-      <button data-mobile-more class="mobile-nav-item${['team', 'contacts', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings'].includes(page) ? ' active' : ''}">
+      <button data-mobile-more class="mobile-nav-item${['calls', 'team', 'contacts', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings'].includes(page) ? ' active' : ''}">
         <span>${I.dots}</span><small>More</small>
       </button>
     </nav>`;
@@ -1070,6 +1071,7 @@ function mobileNav() {
 
 function mobileMoreModal() {
   const items = [
+    ['calls', 'Calls', I.video],
     ['team', 'Team', I.users],
     ['contacts', 'Contacts', I.users],
     ['ai', 'AI Assistant', I.spark],
@@ -1532,6 +1534,7 @@ function bookingRow(b) {
         <div class="book-who">${avatar(b.inviteeName, 22)}<span class="book-name">${b.inviteeName}</span><span class="book-email">${b.inviteeEmail}</span></div>
         ${b.assignedMemberName ? `<div class="book-assignee">${I.users} Assigned to ${escapeHtml(b.assignedMemberName)}</div>` : ''}
         ${bookingAnswerSummary(b)}
+        ${(b.meetingUrl || b.googleMeetLink) ? `<div class="book-call-links"><a class="lime-btn sm" href="${escapeHtml(b.meetingUrl || b.googleMeetLink)}" target="_blank" rel="noreferrer">${I.video} Join call</a><button class="ghost-btn sm" type="button" data-copy-call-link="${escapeHtml(b.meetingUrl || b.googleMeetLink)}">${I.copy} Copy link</button></div>` : ''}
         ${b.googleCalendarHtmlLink ? `<div class="book-who"><a class="link-btn" href="${b.googleCalendarHtmlLink}" target="_blank" rel="noreferrer">Open Google Calendar event</a></div>` : ''}
       </div>
       <span class="book-plat" style="color:${platformColor(b.meetingMethod)}">${I.video}${b.meetingMethod}${payment}${sync}${email}</span>
@@ -1812,6 +1815,43 @@ function integrationsV2() {
         }).join('')}
       </div>
     </div>`);
+}
+
+function callRoomState() {
+  try { return JSON.parse(sessionStorage.getItem('orbitTestRooms') || '{}'); } catch { return {}; }
+}
+
+function calls() {
+  const rooms = callRoomState();
+  const meetConnected = Boolean(state.user.googleCalendarConnected);
+  const teams = state.integrations?.find(item => item.id === 'teams');
+  const callBookings = (state.bookings || [])
+    .filter(booking => booking.status === 'upcoming' && (booking.meetingUrl || booking.googleMeetLink))
+    .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+  const providerCard = (provider, title, description, connected) => {
+    const room = rooms[provider];
+    return `<article class="card call-provider-card">
+      <div class="call-provider-head">${integrationLogo(provider, 'large')}<div><h3>${title}</h3><span class="call-provider-status ${connected ? 'connected' : ''}"><span class="dot"></span>${connected ? 'Connected' : 'Setup required'}</span></div></div>
+      <p class="muted-p">${description}</p>
+      ${room ? `<div class="test-room-result"><span>Test room ready</span><strong>Expires after the 30-minute test window</strong><div><a class="lime-btn sm" href="${escapeHtml(room.url)}" target="_blank" rel="noreferrer">${I.video} Join room</a><button class="ghost-btn sm" data-copy-call-link="${escapeHtml(room.url)}">${I.copy} Copy</button>${room.eventUrl ? `<a class="ghost-btn sm" href="${escapeHtml(room.eventUrl)}" target="_blank" rel="noreferrer">Calendar</a>` : ''}</div></div>` : ''}
+      <div class="call-provider-actions">${connected ? `<button class="lime-btn head-btn" data-create-test-call="${provider}">${I.video} Create test room</button>` : `<button class="ghost-btn head-btn" data-connect-integration="${provider}">Connect ${title}</button>`}<button class="ghost-btn head-btn" data-test-integration="${provider}">Check connection</button></div>
+    </article>`;
+  };
+  shell(`<div class="page">
+    ${pageHead('Calls', 'Create provider test rooms, join upcoming meetings, and verify the live calling workflow.')}
+    <section class="calls-provider-grid">
+      ${providerCard('google-meet', 'Google Meet', 'Creates a real Meet room through your connected Google Calendar.', meetConnected)}
+      ${providerCard('teams', 'Microsoft Teams', 'Creates a real Teams online meeting through Microsoft Graph.', Boolean(teams?.connected))}
+    </section>
+    <section class="card calls-upcoming-card">
+      <div class="card-head"><div><h3>Upcoming calls</h3><p class="muted-p">Join links created by Orbit for confirmed bookings.</p></div><span class="muted-tag">${callBookings.length} ready</span></div>
+      <div class="calls-list">${callBookings.length ? callBookings.map(booking => {
+        const event = eventById(booking.eventTypeId);
+        const url = booking.meetingUrl || booking.googleMeetLink;
+        return `<div class="call-row"><span class="call-provider-icon">${integrationLogo(booking.meetingMethod === 'Microsoft Teams' ? 'teams' : booking.meetingMethod === 'Zoom' ? 'zoom' : 'google-meet', 'compact')}</span><div class="call-row-copy"><strong>${escapeHtml(displayEventName(event))}</strong><span>${fmtDate(booking.date)} at ${fmtTime(booking.time)} with ${escapeHtml(booking.inviteeName)}</span></div><div class="call-row-actions"><button class="ghost-btn sm" data-copy-call-link="${escapeHtml(url)}">${I.copy} Copy</button><a class="lime-btn sm" href="${escapeHtml(url)}" target="_blank" rel="noreferrer">${I.video} Join</a></div></div>`;
+      }).join('') : '<div class="empty operational-empty"><strong>No call links yet</strong><span>Bookings using Google Meet, Microsoft Teams, or Zoom will appear here.</span></div>'}</div>
+    </section>
+  </div>`);
 }
 
 function aiProvider() {
@@ -2507,7 +2547,7 @@ function profile() {
             <div class="integ-row">
               <div class="integ-pill">${integrationLogo('google', 'compact')}<div><div class="integ-name">Google account</div><div class="integ-status"><span class="dot"></span> ${state.user.googleLoggedIn ? 'Connected' : 'Not connected'}</div></div></div>
               <div class="integ-pill">${integrationLogo('google-calendar', 'compact')}<div><div class="integ-name">Google Calendar</div><div class="integ-status"><span class="dot"></span> ${state.user.googleCalendarConnected ? 'Connected' : 'Not connected'}</div></div></div>
-              ${linkedinProfile ? `<div class="linkedin-identity"><div class="linkedin-identity-avatar">${linkedinProfile.picture ? `<img class="linkedin-profile-picture" src="${escapeHtml(linkedinProfile.picture)}" alt="LinkedIn profile">` : integrationLogo('linkedin', 'compact')}</div><div class="linkedin-identity-copy"><div class="linkedin-provider">${integrationLogo('linkedin', 'compact')}<span>LinkedIn</span></div><strong>${escapeHtml(linkedinProfile.name || 'Connected profile')}</strong><small>${escapeHtml(linkedinProfile.email || 'Identity connected')}</small></div><button type="button" class="linkedin-sync-btn${linkedinSynced ? ' synced' : ''}" data-use-linkedin-profile ${linkedinSynced ? 'disabled' : ''}>${linkedinSynced ? `${I.check} Synced` : 'Sync profile'}</button></div>` : ''}
+              ${linkedinProfile ? `<div class="linkedin-identity"><div class="linkedin-identity-avatar">${linkedinProfile.picture ? `<img class="linkedin-profile-picture" src="${escapeHtml(linkedinProfile.picture)}" alt="LinkedIn profile">` : integrationLogo('linkedin', 'compact')}</div><div class="linkedin-identity-copy"><div class="linkedin-provider">${integrationLogo('linkedin', 'compact')}<span>LinkedIn</span></div><strong>${escapeHtml(linkedinProfile.name || 'Connected profile')}</strong><small>${escapeHtml(linkedinProfile.email || 'Identity connected')}</small></div><button type="button" class="linkedin-sync-btn${linkedinSynced ? ' synced' : ''}" data-use-linkedin-profile>${linkedinSynced ? 'Review details' : 'Use profile'}</button></div>` : ''}
             </div>
           </div>
         </aside>
@@ -4419,15 +4459,68 @@ async function syncLinkedInProfile(button) {
   if (profile.name) form.elements.name.value = profile.name;
   if (profile.picture) form.elements.picture.value = profile.picture;
   try {
-    state = await withBusy(button, 'Syncing...', () => api('/api/profile', {
-      method: 'PATCH',
-      body: Object.fromEntries(new FormData(form).entries())
-    }));
-    toast('LinkedIn profile synced');
-    render();
+    const needsSync = (profile.name && profile.name !== state.user.name) || (profile.picture && profile.picture !== state.user.picture);
+    if (needsSync) {
+      state = await withBusy(button, 'Syncing...', () => api('/api/profile', {
+        method: 'PATCH',
+        body: Object.fromEntries(new FormData(form).entries())
+      }));
+    }
+    openLinkedInProfileCompletion();
   } catch (error) {
     toast(error.message);
   }
+}
+
+function inferredProfileLocation() {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || state.user.timezone || 'UTC';
+  const countryByZone = {
+    'Europe/Lisbon': 'Portugal', 'Europe/London': 'United Kingdom', 'Europe/Paris': 'France',
+    'Europe/Berlin': 'Germany', 'America/New_York': 'United States', 'America/Chicago': 'United States',
+    'America/Los_Angeles': 'United States', 'America/Sao_Paulo': 'Brazil', 'Asia/Dubai': 'United Arab Emirates',
+    'Asia/Singapore': 'Singapore', 'Asia/Tokyo': 'Japan', 'Australia/Sydney': 'Australia'
+  };
+  return { timezone, country: countryByZone[timezone] || state.user.country || 'Portugal' };
+}
+
+function openLinkedInProfileCompletion() {
+  const location = inferredProfileLocation();
+  const availableZones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [location.timezone, 'Europe/Lisbon', 'Europe/London', 'America/New_York', 'UTC'];
+  const title = state.user.title && state.user.title !== 'Scheduling host' ? state.user.title : '';
+  const welcome = state.user.welcomeMessage || `Welcome to ${state.user.name}'s scheduling page. Choose a time that works for you.`;
+  modal = `<div class="modal-backdrop" data-close-modal><section class="modal linkedin-completion-modal" role="dialog" aria-modal="true" aria-labelledby="linkedinCompletionTitle" data-stop-propagation>
+    <div class="modal-head"><div><span class="modal-eyebrow">LinkedIn connected</span><h2 id="linkedinCompletionTitle">Complete your Orbit profile</h2></div><button class="icon-btn" type="button" data-close-modal aria-label="Close">${I.x}</button></div>
+    <p class="muted-p">LinkedIn supplied your verified identity. Review the professional details Orbit will use on your public booking page.</p>
+    <form id="linkedinCompletionForm" class="form-stack">
+      <label>Professional title<input class="form-input" name="title" value="${escapeHtml(title)}" placeholder="Consultant, founder, sales director" required></label>
+      <div class="form-2"><label>Country<select class="form-select" name="country">${countryOptions.map(country => `<option ${country === location.country ? 'selected' : ''}>${country}</option>`).join('')}</select></label><label>Time zone<select class="form-select" name="timezone">${availableZones.map(zone => `<option ${zone === location.timezone ? 'selected' : ''}>${zone}</option>`).join('')}</select></label></div>
+      <label>Welcome message<textarea class="form-textarea" name="welcomeMessage" required>${escapeHtml(welcome)}</textarea></label>
+      <div class="linkedin-completion-note">${I.check}<span>Name and profile image came from LinkedIn. These additional fields remain under your control.</span></div>
+      <div class="modal-actions"><button type="button" class="ghost-btn head-btn" data-close-modal>Not now</button><button type="submit" class="lime-btn head-btn">${I.check} Complete profile</button></div>
+    </form>
+  </section></div>`;
+  render();
+}
+
+async function completeLinkedInProfile(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const values = Object.fromEntries(new FormData(form).entries());
+  try {
+    const payload = {
+      name: state.user.name,
+      picture: state.user.picture || '',
+      slug: state.user.slug,
+      language: state.settings?.preferences?.language || 'English',
+      dateFormat: state.settings?.preferences?.dateFormat || 'Month day, year',
+      timeFormat: state.settings?.preferences?.timeFormat || '24h',
+      ...values
+    };
+    state = await withBusy(form.querySelector('[type="submit"]'), 'Saving...', () => api('/api/profile', { method: 'PATCH', body: payload }));
+    modal = '';
+    toast('Profile completed');
+    render();
+  } catch (error) { toast(error.message); }
 }
 
 function parseContactCsv(text) {
@@ -4681,6 +4774,21 @@ function bind() {
       render();
     } catch (error) { toast(error.message); }
   });
+  document.querySelectorAll('[data-create-test-call]').forEach(button => button.onclick = async () => {
+    const provider = button.dataset.createTestCall;
+    try {
+      const room = await withBusy(button, 'Creating...', () => api(`/api/integrations/${provider}/test-call`, { method: 'POST' }));
+      const rooms = callRoomState();
+      rooms[provider] = room;
+      sessionStorage.setItem('orbitTestRooms', JSON.stringify(rooms));
+      toast(`${provider === 'teams' ? 'Microsoft Teams' : 'Google Meet'} test room created`);
+      render();
+    } catch (error) { toast(error.message); }
+  });
+  document.querySelectorAll('[data-copy-call-link]').forEach(button => button.onclick = async () => {
+    await navigator.clipboard?.writeText(button.dataset.copyCallLink || '');
+    toast('Call link copied');
+  });
   document.querySelectorAll('[data-disconnect-integration]').forEach(b => b.onclick = async () => {
     try {
       state = await api(`/api/integrations/${b.dataset.disconnectIntegration}/disconnect`, { method: 'POST' });
@@ -4695,6 +4803,8 @@ function bind() {
   if (inviteMemberForm) inviteMemberForm.onsubmit = inviteMember;
   const profileForm = $('#profileForm');
   if (profileForm) profileForm.onsubmit = saveProfile;
+  const linkedinCompletionForm = $('#linkedinCompletionForm');
+  if (linkedinCompletionForm) linkedinCompletionForm.onsubmit = completeLinkedInProfile;
   const settingsForm = $('#settingsForm');
   if (settingsForm) settingsForm.onsubmit = saveSettings;
   const onboardingForm = $('#onboardingForm');
@@ -4737,6 +4847,7 @@ function render() {
   if (page === 'home') return home();
   if (page === 'events') return events();
   if (page === 'bookings') return bookings();
+  if (page === 'calls') return calls();
   if (page === 'contacts') return contacts();
   if (page === 'availability') return availability();
   if (page === 'team') return team();
