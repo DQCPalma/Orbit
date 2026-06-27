@@ -1677,8 +1677,8 @@ body.is-offline::before {
   border-radius: 10px;
   background: var(--surface-2);
 }
-.call-provider-logo .integration-brand.large { width: 40px; height: 40px; border: 0; background: transparent; box-shadow: none; }
-.call-provider-logo .integration-brand img { width: 78%; height: 78%; }
+.call-provider-logo .integration-brand.large { width: 42px; height: 42px; border: 0; background: transparent; box-shadow: none; }
+.call-provider-logo .integration-brand img { width: 84%; height: 84%; object-fit: contain; }
 .call-provider-title { min-width: 0; }
 .call-provider-title h3 { margin: 0 0 6px; font-size: 19px; line-height: 1.15; }
 .call-provider-status { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
@@ -1700,17 +1700,23 @@ body.is-offline::before {
 }
 .call-provider-button.secondary { flex: 0 1 auto; }
 .call-provider-button svg { width: 16px; height: 16px; flex: 0 0 16px; }
-.test-room-result { display: grid; gap: 11px; padding: 13px; border: 1px solid rgba(190,255,40,.28); background: rgba(190,255,40,.07); border-radius: 8px; }
-.test-room-result > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.test-room-result { display: grid; min-width: 0; gap: 11px; padding: 13px; border: 1px solid rgba(190,255,40,.28); background: rgba(190,255,40,.07); border-radius: 8px; overflow: hidden; }
+.test-room-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .test-room-result span { color: var(--lime); font-size: 11px; text-transform: uppercase; font-weight: 750; }
-.test-room-result strong { color: var(--text-2); font-size: 11px; font-weight: 550; }
-.test-room-actions { justify-content: flex-start !important; }
+.test-room-result strong { flex: 0 0 auto; color: var(--text-2); font-size: 11px; font-weight: 550; white-space: nowrap; }
+.test-room-actions { display: grid !important; gap: 8px !important; width: 100%; }
+.test-room-actions.two-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.test-room-actions.three-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.test-room-actions .call-action { width: 100% !important; min-width: 0; padding-inline: 8px !important; }
+.test-room-actions .call-action span { color: inherit; font-size: inherit; font-weight: inherit; text-transform: none; }
+.test-room-actions .call-action svg { flex: 0 0 auto; }
 .calls-upcoming-card { margin-top: 0; padding: 22px; }
 .calls-list { display: grid; }
 .call-row { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 14px; min-height: 80px; padding: 16px 0; border-top: 1px solid var(--line); }
 .call-row:first-child { border-top: 0; }
 .call-provider-icon { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); background: var(--surface-2); border-radius: 9px; overflow: hidden; }
 .call-provider-icon .integration-brand.compact { width: 36px; height: 36px; border: 0; background: transparent; box-shadow: none; }
+.call-provider-icon .integration-brand img { width: 78%; height: 78%; object-fit: contain; }
 .call-row-copy { display: grid; gap: 5px; min-width: 0; }
 .call-row-copy strong { font-size: 15px; }
 .call-row-copy span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
