@@ -319,12 +319,15 @@ try {
   await assertVisible('text=Calls');
   await assertVisible('text=Google Meet');
   await assertVisible('text=Microsoft Teams');
+  await assertVisible('text=Zoom');
   await page.locator('[data-create-test-call="google-meet"]').click();
   await assertVisible('text=Google Meet test room created');
   await page.locator('[data-create-test-call="teams"]').click();
   await assertVisible('text=Microsoft Teams test room created');
-  assert.equal(await page.locator('.test-room-result').count(), 2);
-  assert.equal(await page.locator('.test-room-result a', { hasText: 'Join room' }).count(), 2);
+  await page.locator('[data-create-test-call="zoom"]').click();
+  await assertVisible('text=Zoom test room created');
+  assert.equal(await page.locator('.test-room-result').count(), 3);
+  assert.equal(await page.locator('.test-room-result a').count(), 3);
 
   await page.click('[data-nav="extensions"]');
   await assertVisible('text=Browser extensions');

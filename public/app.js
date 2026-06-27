@@ -1825,16 +1825,17 @@ function calls() {
   const rooms = callRoomState();
   const meetConnected = Boolean(state.user.googleCalendarConnected);
   const teams = state.integrations?.find(item => item.id === 'teams');
+  const zoom = state.integrations?.find(item => item.id === 'zoom');
   const callBookings = (state.bookings || [])
     .filter(booking => booking.status === 'upcoming' && (booking.meetingUrl || booking.googleMeetLink))
     .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
   const providerCard = (provider, title, description, connected) => {
     const room = rooms[provider];
-    return `<article class="card call-provider-card">
-      <div class="call-provider-head">${integrationLogo(provider, 'large')}<div><h3>${title}</h3><span class="call-provider-status ${connected ? 'connected' : ''}"><span class="dot"></span>${connected ? 'Connected' : 'Setup required'}</span></div></div>
+    return `<article class="card call-provider-card" data-call-provider="${provider}">
+      <div class="call-provider-head"><div class="call-provider-logo">${integrationLogo(provider, 'large')}</div><div class="call-provider-title"><h3>${title}</h3><span class="call-provider-status ${connected ? 'connected' : ''}"><span class="dot"></span>${connected ? 'Connected' : 'Setup required'}</span></div></div>
       <p class="muted-p">${description}</p>
-      ${room ? `<div class="test-room-result"><span>Test room ready</span><strong>Expires after the 30-minute test window</strong><div><a class="lime-btn sm" href="${escapeHtml(room.url)}" target="_blank" rel="noreferrer">${I.video} Join room</a><button class="ghost-btn sm" data-copy-call-link="${escapeHtml(room.url)}">${I.copy} Copy</button>${room.eventUrl ? `<a class="ghost-btn sm" href="${escapeHtml(room.eventUrl)}" target="_blank" rel="noreferrer">Calendar</a>` : ''}</div></div>` : ''}
-      <div class="call-provider-actions">${connected ? `<button class="lime-btn head-btn" data-create-test-call="${provider}">${I.video} Create test room</button>` : `<button class="ghost-btn head-btn" data-connect-integration="${provider}">Connect ${title}</button>`}<button class="ghost-btn head-btn" data-test-integration="${provider}">Check connection</button></div>
+      ${room ? `<div class="test-room-result"><div><span>Test room ready</span><strong>30-minute window</strong></div><div class="test-room-actions"><a class="lime-btn call-action" href="${escapeHtml(room.url)}" target="_blank" rel="noreferrer">${I.video}<span>${provider === 'zoom' ? 'Start room' : 'Join room'}</span></a><button class="ghost-btn call-action" data-copy-call-link="${escapeHtml(room.attendeeUrl || room.url)}">${I.copy}<span>Copy</span></button>${room.eventUrl ? `<a class="ghost-btn call-action compact" href="${escapeHtml(room.eventUrl)}" target="_blank" rel="noreferrer">Calendar</a>` : ''}</div></div>` : ''}
+      <div class="call-provider-actions">${connected ? `<button class="lime-btn call-provider-button" data-create-test-call="${provider}">${I.video}<span>Create test room</span></button>` : `<button class="ghost-btn call-provider-button" data-connect-integration="${provider}"><span>Connect ${title}</span></button>`}<button class="ghost-btn call-provider-button secondary" data-test-integration="${provider}"><span>Check connection</span></button></div>
     </article>`;
   };
   shell(`<div class="page">
@@ -1842,13 +1843,14 @@ function calls() {
     <section class="calls-provider-grid">
       ${providerCard('google-meet', 'Google Meet', 'Creates a real Meet room through your connected Google Calendar.', meetConnected)}
       ${providerCard('teams', 'Microsoft Teams', 'Creates a real Teams online meeting through Microsoft Graph.', Boolean(teams?.connected))}
+      ${providerCard('zoom', 'Zoom', 'Creates and starts a secure Zoom meeting from your connected account.', Boolean(zoom?.connected))}
     </section>
     <section class="card calls-upcoming-card">
       <div class="card-head"><div><h3>Upcoming calls</h3><p class="muted-p">Join links created by Orbit for confirmed bookings.</p></div><span class="muted-tag">${callBookings.length} ready</span></div>
       <div class="calls-list">${callBookings.length ? callBookings.map(booking => {
         const event = eventById(booking.eventTypeId);
         const url = booking.meetingUrl || booking.googleMeetLink;
-        return `<div class="call-row"><span class="call-provider-icon">${integrationLogo(booking.meetingMethod === 'Microsoft Teams' ? 'teams' : booking.meetingMethod === 'Zoom' ? 'zoom' : 'google-meet', 'compact')}</span><div class="call-row-copy"><strong>${escapeHtml(displayEventName(event))}</strong><span>${fmtDate(booking.date)} at ${fmtTime(booking.time)} with ${escapeHtml(booking.inviteeName)}</span></div><div class="call-row-actions"><button class="ghost-btn sm" data-copy-call-link="${escapeHtml(url)}">${I.copy} Copy</button><a class="lime-btn sm" href="${escapeHtml(url)}" target="_blank" rel="noreferrer">${I.video} Join</a></div></div>`;
+        return `<div class="call-row"><span class="call-provider-icon">${integrationLogo(booking.meetingMethod === 'Microsoft Teams' ? 'teams' : booking.meetingMethod === 'Zoom' ? 'zoom' : 'google-meet', 'compact')}</span><div class="call-row-copy"><strong>${escapeHtml(displayEventName(event))}</strong><span>${fmtDate(booking.date)} at ${fmtTime(booking.time)} with ${escapeHtml(booking.inviteeName)}</span></div><div class="call-row-actions"><button class="ghost-btn call-action" data-copy-call-link="${escapeHtml(url)}">${I.copy}<span>Copy</span></button><a class="lime-btn call-action" href="${escapeHtml(url)}" target="_blank" rel="noreferrer">${I.video}<span>Join</span></a></div></div>`;
       }).join('') : '<div class="empty operational-empty"><strong>No call links yet</strong><span>Bookings using Google Meet, Microsoft Teams, or Zoom will appear here.</span></div>'}</div>
     </section>
   </div>`);
@@ -4781,7 +4783,7 @@ function bind() {
       const rooms = callRoomState();
       rooms[provider] = room;
       sessionStorage.setItem('orbitTestRooms', JSON.stringify(rooms));
-      toast(`${provider === 'teams' ? 'Microsoft Teams' : 'Google Meet'} test room created`);
+      toast(`${provider === 'teams' ? 'Microsoft Teams' : provider === 'zoom' ? 'Zoom' : 'Google Meet'} test room created`);
       render();
     } catch (error) { toast(error.message); }
   });
