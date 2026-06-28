@@ -45,7 +45,8 @@ const supportEmail = process.env.SUPPORT_EMAIL || process.env.EMAIL_FROM || '';
 const cronSecret = process.env.CRON_SECRET || '';
 const oauthStateStore = new Map();
 let bookingMeetingColumnsAvailable;
-const appUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : `http://127.0.0.1:${port}`)).replace(/\/$/, '');
+const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '';
+const appUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || (productionHost ? `https://${productionHost}` : `http://127.0.0.1:${port}`)).replace(/\/$/, '');
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
 const stripeConnectClientId = process.env.STRIPE_CONNECT_CLIENT_ID || '';
@@ -65,7 +66,7 @@ const openAiApiKey = process.env.OPENAI_API_KEY || '';
 const openAiModel = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
 const anthropicApiKey = process.env.ANTHROPIC_API_KEY || '';
 const anthropicModel = process.env.ANTHROPIC_MODEL || 'claude-3-5-sonnet-latest';
-const livekitUrl = process.env.LIVEKIT_URL || '';
+const livekitUrl = String(process.env.LIVEKIT_URL || '').trim().replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:').replace(/\/$/, '');
 const livekitApiKey = process.env.LIVEKIT_API_KEY || '';
 const livekitApiSecret = process.env.LIVEKIT_API_SECRET || '';
 const requestWindows = new Map();
@@ -1147,14 +1148,20 @@ function createLiveKitAccessToken({ room, identity, name, canPublish = true }) {
   return `${unsigned}.${signature}`;
 }
 
-function createOrbitVideoRoom({ roomName, expiresInSeconds = 60 * 60 * 24 * 30 }) {
+function requestOrigin(req) {
+  const host = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').split(',')[0].trim();
+  const protocol = String(req?.headers?.['x-forwarded-proto'] || (process.env.VERCEL ? 'https' : 'http')).split(',')[0].trim();
+  return /^[a-z0-9.-]+(?::\d+)?$/i.test(host) && /^(https?|wss?)$/.test(protocol) ? `${protocol}://${host}` : appUrl;
+}
+
+function createOrbitVideoRoom({ roomName, expiresInSeconds = 60 * 60 * 24 * 30, origin = appUrl }) {
   if (!orbitVideoConfigured()) throw new Error('Orbit Video is not configured. Add LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET in Vercel.');
   const exp = Math.floor(Date.now() / 1000) + expiresInSeconds;
   const inviteToken = signedJsonToken({ room: roomName, exp, purpose: 'orbit-video-room' });
   return {
     provider: 'orbit-video',
     id: roomName,
-    url: `${appUrl}/room.html?room=${encodeURIComponent(roomName)}&invite=${encodeURIComponent(inviteToken)}`
+    url: `${String(origin || appUrl).replace(/\/$/, '')}/room.html?room=${encodeURIComponent(roomName)}&invite=${encodeURIComponent(inviteToken)}`
   };
 }
 
@@ -1482,9 +1489,16 @@ async function updateSupabaseProfile(db, input) {
   };
   db.availability.timezone = timezone;
   applyProfilePreferences(db, input);
-  await writeWorkspaceSettings(db.user.id, db.settings, db.settings.dateOverrides || []);
-  await writeLegacySettingsMirror(db.user.id, db.settings);
-  return writeDb(db);
+  await Promise.all([
+    supabaseRequest('availability_rules', {
+      method: 'PATCH',
+      query: `?owner_user_id=eq.${db.user.id}`,
+      body: { timezone, updated_at: new Date().toISOString() }
+    }),
+    writeWorkspaceSettings(db.user.id, db.settings, db.settings.dateOverrides || []),
+    writeLegacySettingsMirror(db.user.id, db.settings)
+  ]);
+  return db;
 }
 
 async function saveOnboarding(db, input) {
@@ -1498,7 +1512,7 @@ async function saveOnboarding(db, input) {
       slug: profile.slug,
       timezone: profile.timezone
     })
-    : await writeDb({
+    : ({
       ...db,
       user: {
         ...db.user,
@@ -1536,12 +1550,30 @@ async function saveOnboarding(db, input) {
     nextDb.eventTypes = nextDb.eventTypes.map(e => ({ ...e, active: selectedEvents.has(e.slug) }));
   }
 
-  const savedDb = await writeDb(nextDb);
-
   if (databaseProvider === 'supabase') {
-    const existing = await supabaseRequest('integrations', { query: `?owner_user_id=eq.${savedDb.user.id}&provider=eq.onboarding&select=id&limit=1` });
+    const now = new Date().toISOString();
+    const availabilityUpdate = supabaseRequest('availability_rules', {
+      method: 'PATCH',
+      query: `?owner_user_id=eq.${nextDb.user.id}`,
+      body: {
+        timezone: nextDb.availability.timezone,
+        buffer_before_minutes: nextDb.availability.rules.bufferBefore,
+        buffer_after_minutes: nextDb.availability.rules.bufferAfter,
+        minimum_notice_hours: nextDb.availability.rules.minimumNoticeHours,
+        weekly: nextDb.availability.weekly,
+        updated_at: now
+      }
+    });
+    const eventUpdates = nextDb.eventTypes
+      .filter(event => isUuid(event.id))
+      .map(event => supabaseRequest('event_types', {
+        method: 'PATCH',
+        query: `?id=eq.${event.id}&owner_user_id=eq.${nextDb.user.id}`,
+        body: { active: event.active, updated_at: now }
+      }));
+    const existing = await supabaseRequest('integrations', { query: `?owner_user_id=eq.${nextDb.user.id}&provider=eq.onboarding&select=id&limit=1` });
     const payload = {
-      owner_user_id: savedDb.user.id,
+      owner_user_id: nextDb.user.id,
       provider: 'onboarding',
       name: 'Onboarding',
       category: 'System',
@@ -1552,15 +1584,17 @@ async function saveOnboarding(db, input) {
         completed_at: new Date().toISOString(),
         selected_events: [...selectedEvents]
       },
-      updated_at: new Date().toISOString()
+      updated_at: now
     };
-    if (existing.length) await supabaseRequest('integrations', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body: payload });
-    else await supabaseRequest('integrations', { method: 'POST', body: payload });
-    return readSupabaseDb({ userId: savedDb.user.id });
+    const onboardingUpdate = existing.length
+      ? supabaseRequest('integrations', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body: payload })
+      : supabaseRequest('integrations', { method: 'POST', body: payload });
+    await Promise.all([availabilityUpdate, onboardingUpdate, ...eventUpdates]);
+    return readSupabaseDb({ userId: nextDb.user.id });
   }
 
-  savedDb.user.onboardingCompleted = true;
-  return writeDb(savedDb);
+  nextDb.user.onboardingCompleted = true;
+  return writeDb(nextDb);
 }
 
 async function findOrCreateSupabaseGoogleUser(profile, { tokens, calendar = false, createIfMissing = true } = {}) {
@@ -2633,13 +2667,13 @@ async function createTeamsMeeting(db, booking, ev) {
   return { provider: 'teams', id: meeting.id, url: meeting.joinWebUrl };
 }
 
-async function createIntegrationTestRoom(db, provider) {
+async function createIntegrationTestRoom(db, provider, origin = appUrl) {
   const id = crypto.randomUUID();
   const start = new Date(Date.now() + 5 * 60_000);
   const end = new Date(start.getTime() + 30 * 60_000);
   if (provider === 'orbit-video') {
     return {
-      ...createOrbitVideoRoom({ roomName: `orbit-test-${db.user.id}-${id}` }),
+      ...createOrbitVideoRoom({ roomName: `orbit-test-${db.user.id}-${id}`, origin }),
       startDateTime: start.toISOString(),
       endDateTime: end.toISOString()
     };
@@ -4662,7 +4696,7 @@ async function api(req, res, url) {
   const testCallMatch = url.pathname.match(/^\/api\/integrations\/(orbit-video|google-meet|teams|zoom)\/test-call$/);
   if (method === 'POST' && testCallMatch) {
     try {
-      const room = await createIntegrationTestRoom(db, testCallMatch[1]);
+      const room = await createIntegrationTestRoom(db, testCallMatch[1], requestOrigin(req));
       await writeAuditLog(db.user.id, 'integration.test_call_created', 'integration', testCallMatch[1], { meetingId: room.id });
       return send(res, 201, room);
     } catch (error) {

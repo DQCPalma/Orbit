@@ -117,6 +117,8 @@ try {
 
   await page.fill('#onboardingForm input[name="title"]', 'Principal Consultant');
   await page.fill('#onboardingForm input[name="slug"]', 'daniel-carter');
+  const finishButtonBox = await page.locator('.onboarding-finish').boundingBox();
+  assert.ok(finishButtonBox.width < 240 && finishButtonBox.height < 64);
   await page.click('text=Finish setup');
   await assertVisible('text=Workspace ready');
   await assertVisible('text=Schedule command center');
@@ -328,6 +330,7 @@ try {
   await assertVisible('text=Orbit Video test room created');
   const orbitRoomUrl = await page.locator('.test-room-result a').first().getAttribute('href');
   const orbitRoom = new URL(orbitRoomUrl);
+  assert.equal(orbitRoom.origin, base);
   const roomTokenResponse = await page.evaluate(async ({ room, invite }) => {
     const response = await fetch('/api/orbit-video/token', {
       method: 'POST',
@@ -348,6 +351,13 @@ try {
     return response.status;
   }, orbitRoom.searchParams.get('room'));
   assert.equal(invalidRoomTokenStatus, 400);
+  const anonymousRoomPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await anonymousRoomPage.goto(orbitRoomUrl, { waitUntil: 'domcontentloaded' });
+  await anonymousRoomPage.fill('#displayName', 'Anonymous Orbit Guest');
+  await anonymousRoomPage.waitForFunction(() => document.querySelector('#previewName')?.textContent === 'Anonymous Orbit Guest');
+  assert.equal(await anonymousRoomPage.locator('#joinButton').isEnabled(), true);
+  assert.equal(await anonymousRoomPage.locator('#roomError').textContent(), '');
+  await anonymousRoomPage.close();
   await page.locator('[data-create-test-call="google-meet"]').click();
   await assertVisible('text=Google Meet test room created');
   await page.locator('[data-create-test-call="teams"]').click();

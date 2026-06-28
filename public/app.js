@@ -3530,7 +3530,9 @@ function onboarding() {
                     <input type="checkbox" name="eventTypes" value="${e.slug}" ${e.active ? 'checked' : ''}>
                   </label>`).join('')}
               </div>
-              <button class="lime-btn confirm-btn" data-complete-onboarding>${I.check} Finish setup</button>
+              <div class="onboarding-submit-row">
+                <button type="submit" class="lime-btn onboarding-finish">${I.check}<span>Finish setup</span></button>
+              </div>
             </div>
           </section>
         </form>
@@ -4045,11 +4047,18 @@ async function deleteAccount(event) {
 async function completeOnboarding(e) {
   e?.preventDefault();
   const form = $('#onboardingForm');
+  const submit = form?.querySelector('.onboarding-finish');
+  if (!form || submit?.disabled) return;
   const fd = new FormData(form);
   const days = [...document.querySelectorAll('[data-onboard-day].active')].map(b => Number(b.dataset.onboardDay));
   const eventTypes = fd.getAll('eventTypes');
+  const originalSubmit = submit?.innerHTML;
+  if (submit) {
+    submit.disabled = true;
+    submit.innerHTML = '<span class="button-spinner" aria-hidden="true"></span><span>Finishing...</span>';
+  }
   try {
-    state = await api('/api/onboarding', { method: 'POST', body: {
+    state = await api('/api/onboarding', { method: 'POST', timeout: 45000, body: {
       profile: {
         name: fd.get('name'),
         title: fd.get('title'),
@@ -4475,6 +4484,10 @@ async function syncLinkedInProfile(button) {
     openLinkedInProfileCompletion();
   } catch (error) {
     toast(error.message);
+    if (submit) {
+      submit.disabled = false;
+      submit.innerHTML = originalSubmit;
+    }
   }
 }
 
@@ -4804,7 +4817,6 @@ function bind() {
   document.querySelectorAll('[data-test-email]').forEach(b => b.onclick = () => sendTestEmail(b));
   document.querySelectorAll('[data-open-public]').forEach(b => b.onclick = () => window.open(`/${state.user.slug}`, '_blank'));
   document.querySelectorAll('[data-onboard-day]').forEach(b => b.onclick = () => b.classList.toggle('active'));
-  document.querySelectorAll('[data-complete-onboarding]').forEach(b => b.onclick = completeOnboarding);
   document.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { sessionStorage.setItem('integrationFilter', b.dataset.filter); render(); });
   document.querySelectorAll('[data-connect-integration]').forEach(b => b.onclick = () => { window.location.href = `/api/integrations/${b.dataset.connectIntegration}/connect`; });
   document.querySelectorAll('[data-setup-integration]').forEach(button => button.onclick = () => openIntegrationSetup(button.dataset.setupIntegration));
