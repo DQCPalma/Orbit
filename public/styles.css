@@ -245,6 +245,29 @@ body.is-offline::before {
 }
 .d-logo { display: flex; align-items: center; gap: 10px; padding: 0 10px 30px; }
 .d-logo span { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
+.create-trigger { min-height: 42px; margin: -13px 0 15px; padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 14px; font-weight: 750; }
+.create-trigger:hover, .create-trigger.active { border-color: var(--border-lime); background: var(--lime-soft); color: var(--lime); }
+.create-trigger svg { width: 17px; height: 17px; }
+.create-popover-backdrop { position: fixed; inset: 0; z-index: 80; background: transparent; }
+.create-popover { position: fixed; z-index: 81; top: 88px; left: 18px; width: min(390px, calc(100vw - 36px)); max-height: calc(100vh - 108px); overflow-y: auto; padding: 10px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--surface); box-shadow: 0 24px 80px rgba(0,0,0,.42); }
+.create-popover-head { min-height: 42px; padding: 0 8px 6px 10px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); }
+.create-popover-head strong { font-size: 16px; }
+.create-section-label { padding: 15px 10px 7px; color: var(--muted); font-size: 11px; font-weight: 800; text-transform: uppercase; }
+.create-option { width: 100%; min-height: 72px; padding: 10px; display: grid; grid-template-columns: 34px minmax(0,1fr) 16px; gap: 11px; align-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--text); text-align: left; }
+.create-option:hover { background: var(--lime-soft); }
+.create-option-icon { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 7px; color: var(--lime); background: var(--inset); }
+.create-option-icon svg, .create-option > svg { width: 16px; height: 16px; }
+.create-option > span:nth-child(2) { min-width: 0; display: grid; gap: 2px; }
+.create-option strong { font-size: 13.5px; }
+.create-option small { color: var(--text-2); font-size: 12px; }
+.create-option em { color: var(--muted); font-size: 11px; font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.create-details { margin-top: 8px; border-top: 1px solid var(--border); }
+.create-details summary { min-height: 45px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; list-style: none; font-size: 13px; font-weight: 750; }
+.create-details summary::-webkit-details-marker { display: none; }
+.create-details summary svg { width: 15px; height: 15px; transition: transform .15s; }
+.create-details[open] summary svg { transform: rotate(90deg); }
+.mobile-create-button { min-height: 38px; padding: 0 11px; display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border-lime); border-radius: 7px; background: var(--lime-soft); color: var(--lime); font-size: 12px; font-weight: 750; }
+.mobile-create-button svg { width: 15px; height: 15px; }
 .nav-list { display: flex; flex-direction: column; gap: 3px; flex: 1; }
 .nav-item {
   display: flex; align-items: center; gap: 13px; width: 100%;
@@ -1254,6 +1277,8 @@ body.is-offline::before {
 .extension-card h3 { margin: 0; font-size: 20px; }
 .extension-card p { margin: 0; color: var(--text-2); line-height: 1.55; }
 .extension-card-actions { display: grid; gap: 9px; margin-top: 4px; }
+.extension-card-actions .it-btn { min-height: 42px; padding: 9px 12px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 7px; font-size: 13px; line-height: 1.2; }
+.extension-card-actions .it-btn svg { width: 16px; height: 16px; flex: none; }
 .desktop-downloads { margin-top: 18px; padding: 22px; }
 .desktop-download-grid { margin-top: 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .desktop-download-grid article { min-height: 160px; padding: 18px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start; border: 1px solid var(--border); border-radius: 12px; background: var(--inset); }

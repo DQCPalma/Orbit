@@ -16,6 +16,7 @@ let pendingRequests = 0;
 let networkIndicatorTimer = null;
 let pendingAiEventDraft = null;
 let pendingAiBookingDraft = null;
+let createMenuOpen = false;
 
 const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
@@ -934,6 +935,7 @@ function go(next) {
     toast('Your workspace role does not allow that page');
     next = 'home';
   }
+  createMenuOpen = false;
   page = next;
   location.hash = next;
   render();
@@ -993,6 +995,69 @@ function userAvatar(size = 32) {
   return avatar(state.user.name, size, state.user.picture);
 }
 
+function createMenu() {
+  if (!createMenuOpen) return '';
+  const option = (key, title, meta, copy, icon) => `
+    <button type="button" class="create-option" data-create-option="${key}">
+      <span class="create-option-icon">${icon}</span>
+      <span><strong>${title}</strong><small>${meta}</small><em>${copy}</em></span>
+      ${I.chevR}
+    </button>`;
+  return `
+    <div class="create-popover-backdrop" data-close-create-menu></div>
+    <section class="create-popover" aria-label="Create a meeting">
+      <div class="create-popover-head"><strong>Create</strong><button type="button" class="icon-btn" data-close-create-menu aria-label="Close create menu">${I.x}</button></div>
+      <div class="create-section-label">Event types</div>
+      ${option('one-on-one', 'One-on-one', '1 host → 1 invitee', 'Coffee chats, consultations, and interviews.', I.users)}
+      ${option('group', 'Group', '1 host → multiple invitees', 'Webinars, classes, and community sessions.', I.users)}
+      ${option('round-robin', 'Round robin', 'Rotating hosts → 1 invitee', 'Distribute meetings across available teammates.', I.trend)}
+      <details class="create-details" open>
+        <summary>Admin templates ${I.chevR}</summary>
+        ${option('collective', 'Collective meeting', 'Multiple hosts → 1 invitee', 'Panels, approvals, and specialist handoffs.', I.users)}
+        ${option('candidate-screen', 'Candidate interview', 'Recruiting template', 'Structured screening and interview scheduling.', I.book)}
+        ${option('office-hours', 'Office hours', 'Availability template', 'Short recurring help and advisory sessions.', I.clock)}
+      </details>
+      <details class="create-details">
+        <summary>More ways to meet ${I.chevR}</summary>
+        ${option('custom', 'Custom event type', 'Build from scratch', 'Choose your own name, format, rules, and questions.', I.plus)}
+        ${option('public-page', 'Public booking page', 'All active event types', 'Preview the complete guest scheduling experience.', I.ext)}
+      </details>
+    </section>`;
+}
+
+function openCreateOption(key) {
+  createMenuOpen = false;
+  if (key === 'custom') {
+    page = 'events';
+    location.hash = 'events';
+    openEventModal(null);
+    return;
+  }
+  const active = state.eventTypes.filter(event => event.active !== false);
+  const bySlug = slug => active.find(event => event.slug === slug);
+  const byFormat = format => active.find(event => (event.eventFormat || 'one-on-one') === format);
+  const event = key === 'candidate-screen' ? bySlug('candidate-screen')
+    : key === 'office-hours' ? bySlug('office-hours')
+      : key === 'public-page' ? active[0]
+        : byFormat(key);
+  if (!event) {
+    page = 'events';
+    location.hash = 'events';
+    const format = ['group', 'round-robin', 'collective'].includes(key) ? key : 'one-on-one';
+    openEventModal(null, {
+      name: '', slug: '', duration: 30, price: 0, active: true,
+      location: state.settings?.preferences?.defaultMeetingMethod || 'Orbit Video',
+      color: '#c5f53c', description: '', questions: [], eventFormat: format,
+      capacity: format === 'group' ? 10 : 1
+    });
+    return;
+  }
+  sessionStorage.setItem('orbit_create_event_id', event.id);
+  page = 'guest';
+  location.hash = 'guest';
+  render();
+}
+
 function sidebar() {
   const nav = [
     ['home', 'Dashboard', I.home],
@@ -1005,7 +1070,6 @@ function sidebar() {
     ['ai', 'AI Assistant', I.spark],
     ['integrations', 'Integrations', I.integ],
     ['extensions', 'Extensions', I.ext],
-    ['guest', 'Guest Page', I.ext],
     ['profile', 'Profile', I.edit],
     ['settings', 'Settings', I.settings],
   ].filter(item => allowedPages().includes(item[0]));
@@ -1013,6 +1077,7 @@ function sidebar() {
   return `
     <nav class="sidebar">
       ${logo()}
+      ${allowedPages().includes('guest') ? `<button type="button" class="create-trigger${createMenuOpen || page === 'guest' ? ' active' : ''}" data-create-menu aria-haspopup="dialog" aria-expanded="${createMenuOpen}">${I.plus}<span>${t('Create')}</span></button>${window.innerWidth > 900 ? createMenu() : ''}` : ''}
       ${workspaces.length > 1 ? `
         <label class="workspace-picker">
           <span>${t('Workspace')}</span>
@@ -1045,6 +1110,7 @@ function mobileHeader() {
     <header class="mobile-app-header">
       ${logo()}
       <div class="mobile-header-actions">
+        ${allowedPages().includes('guest') ? `<button class="mobile-create-button" data-create-menu aria-haspopup="dialog" aria-expanded="${createMenuOpen}">${I.plus}<span>${t('Create')}</span></button>${window.innerWidth <= 900 ? createMenu() : ''}` : ''}
         <button class="icon-btn" data-install-app hidden title="Install Orbit">${I.plus}</button>
         <button class="mobile-avatar" data-account-menu aria-label="Open account">${userAvatar(36)}</button>
       </div>
@@ -1078,7 +1144,6 @@ function mobileMoreModal() {
     ['ai', 'AI Assistant', I.spark],
     ['integrations', 'Integrations', I.integ],
     ['extensions', 'Extensions', I.ext],
-    ['guest', 'Guest Page', I.ext],
     ['profile', 'Profile', I.edit],
     ['settings', 'Settings', I.settings]
   ].filter(item => allowedPages().includes(item[0]));
@@ -3705,7 +3770,10 @@ async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
       </div>
     </div>`);
   $('#guestEvent').value = ev.id;
-  $('#guestEvent').onchange = e => guest(e.target.value, selectedDate);
+  $('#guestEvent').onchange = e => {
+    sessionStorage.setItem('orbit_create_event_id', e.target.value);
+    guest(e.target.value, selectedDate);
+  };
   document.querySelectorAll('[data-guest-date]').forEach(b => b.onclick = () => guest(ev.id, b.dataset.guestDate));
   document.querySelectorAll('[data-guest-time]').forEach(b => b.onclick = () => {
     selectedTime = b.dataset.guestTime;
@@ -4688,6 +4756,25 @@ function bind() {
       render();
     };
   });
+  document.querySelectorAll('[data-create-menu]').forEach(button => {
+    button.onclick = () => {
+      createMenuOpen = !createMenuOpen;
+      if (createMenuOpen) {
+        page = 'guest';
+        location.hash = 'guest';
+      }
+      render();
+    };
+  });
+  document.querySelectorAll('[data-close-create-menu]').forEach(element => {
+    element.onclick = () => {
+      createMenuOpen = false;
+      render();
+    };
+  });
+  document.querySelectorAll('[data-create-option]').forEach(button => {
+    button.onclick = () => openCreateOption(button.dataset.createOption);
+  });
   document.querySelectorAll('#profileForm select[name="language"]').forEach(select => {
     select.onchange = () => {
       state.settings ||= {};
@@ -4912,7 +4999,7 @@ function render() {
   if (page === 'ai') return aiAssistant();
   if (page === 'integrations') return integrationsV2();
   if (page === 'extensions') return extensions();
-  if (page === 'guest') return guest();
+  if (page === 'guest') return guest(sessionStorage.getItem('orbit_create_event_id') || '');
   if (page === 'profile') return profile();
   if (page === 'settings') return settings();
   if (['landing', 'pricing', 'features', 'solutions', 'resources', 'integrations', 'company', 'downloads', 'contact', 'terms', 'privacy', 'login', 'signup', 'forgot-password', 'reset-password', 'auth'].includes(page)) return marketing(page);

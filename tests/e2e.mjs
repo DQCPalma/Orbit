@@ -374,8 +374,20 @@ try {
   await assertVisible('text=Download for macOS');
   await assertVisible('text=Chrome extension');
   assert.equal(await page.locator('.extension-card').count(), 5);
+  const quickActionButton = page.locator('.extension-card-actions .it-btn').first();
+  const quickActionBox = await quickActionButton.boundingBox();
+  assert.ok(quickActionBox && quickActionBox.height <= 46, 'extension quick action stays compact');
 
-  await page.click('[data-nav="guest"]');
+  assert.equal(await page.locator('.sidebar .nav-list [data-nav="guest"]').count(), 0);
+  await page.click('.create-trigger');
+  await assertVisible('.create-popover');
+  await assertVisible('text=One-on-one');
+  await assertVisible('text=Group');
+  await assertVisible('text=Round robin');
+  await assertVisible('text=Admin templates');
+  await assertVisible('text=More ways to meet');
+  await page.locator('.create-details summary', { hasText: 'More ways to meet' }).click();
+  await page.click('[data-create-option="public-page"]');
   await assertVisible('text=Select a date & time');
   const guestPreviewState = await authenticatedState();
   assert.equal(await page.locator('#guestEvent option').count(), guestPreviewState.eventTypes.length);
@@ -475,11 +487,15 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}/#home`, { waitUntil: 'networkidle' });
   await assertVisible('.mobile-app-header');
+  await assertVisible('.mobile-create-button');
   await assertVisible('.mobile-bottom-nav');
   await assertVisible('.mobile-nav-item[data-nav="home"]');
   assert.equal(await page.locator('.sidebar').isVisible(), false);
   const appOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(appOverflow <= 1, `Orbit app overflows the mobile viewport by ${appOverflow}px`);
+  await page.click('.mobile-create-button');
+  await assertVisible('.mobile-app-header .create-popover');
+  await page.click('.mobile-app-header .create-popover-head [data-close-create-menu]');
   await page.click('[data-mobile-more]');
   await assertVisible('text=More');
   await assertVisible('.mobile-more-item[data-nav="settings"]');
