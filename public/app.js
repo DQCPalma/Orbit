@@ -1600,7 +1600,7 @@ function bookingRow(b) {
         <div class="book-who">${avatar(b.inviteeName, 22)}<span class="book-name">${b.inviteeName}</span><span class="book-email">${b.inviteeEmail}</span></div>
         ${b.assignedMemberName ? `<div class="book-assignee">${I.users} Assigned to ${escapeHtml(b.assignedMemberName)}</div>` : ''}
         ${bookingAnswerSummary(b)}
-        ${(b.meetingUrl || b.googleMeetLink) ? `<div class="book-call-links"><a class="lime-btn sm" href="${escapeHtml(b.meetingUrl || b.googleMeetLink)}" target="_blank" rel="noreferrer">${I.video} Join call</a><button class="ghost-btn sm" type="button" data-copy-call-link="${escapeHtml(b.meetingUrl || b.googleMeetLink)}">${I.copy} Copy link</button></div>` : ''}
+        ${(b.meetingUrl || b.googleMeetLink) ? `<div class="book-call-links"><a class="lime-btn booking-call-action" href="${escapeHtml(b.meetingUrl || b.googleMeetLink)}" target="_blank" rel="noreferrer">${I.video}<span>Join call</span></a><button class="ghost-btn booking-call-action" type="button" data-copy-call-link="${escapeHtml(b.meetingUrl || b.googleMeetLink)}">${I.copy}<span>Copy link</span></button></div>` : ''}
         ${b.googleCalendarHtmlLink ? `<div class="book-who"><a class="link-btn" href="${b.googleCalendarHtmlLink}" target="_blank" rel="noreferrer">Open Google Calendar event</a></div>` : ''}
       </div>
       <span class="book-plat" style="color:${platformColor(b.meetingMethod)}">${I.video}${b.meetingMethod}${payment}${sync}${email}</span>

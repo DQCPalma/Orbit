@@ -414,6 +414,10 @@ try {
   await page.click('[data-nav="bookings"]');
   await assertVisible('text=Bookings');
   await assertVisible('text=Alex Morgan');
+  const bookingCallActions = page.locator('.book-call-links .booking-call-action');
+  assert.ok((await bookingCallActions.count()) >= 2, 'booking call actions are available');
+  const bookingCallBox = await bookingCallActions.first().boundingBox();
+  assert.ok(bookingCallBox && bookingCallBox.height === 36 && bookingCallBox.width >= 108, 'booking call actions stay aligned and compact');
   await page.locator('[data-reschedule]').first().click();
   await assertVisible('text=Reschedule booking');
   await page.locator('[data-reschedule-time]').first().click();
