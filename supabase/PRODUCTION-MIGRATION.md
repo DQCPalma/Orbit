@@ -1,11 +1,15 @@
-# Orbit Production Security Migration
+# Orbit Production Security Migration (legacy reference)
+
+For a current production deployment, use `launch-readiness-migration.sql` and
+`LAUNCH-READINESS.md`. They consolidate this security work with the latest
+Stripe, integrations, event-format, video-call, team, and passkey schema.
 
 ## 1. Apply the database migration
 
 1. Open the Orbit project in Supabase.
 2. Go to **SQL Editor**.
 3. Create a new query.
-4. Paste the complete contents of `production-security-migration.sql`.
+4. Paste the complete contents of `launch-readiness-migration.sql`.
 5. Click **Run**.
 
 The migration is idempotent. It creates dedicated workspace settings, date

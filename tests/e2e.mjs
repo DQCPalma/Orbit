@@ -168,6 +168,18 @@ try {
   assert.equal(readinessResponse.status(), 200);
   const readiness = await readinessResponse.json();
   assert.equal(typeof readiness.checks.database, 'boolean');
+  assert.equal(typeof readiness.checks.databaseTables, 'boolean');
+  assert.equal(typeof readiness.checks.email, 'boolean');
+  assert.equal(typeof readiness.checks.stripe, 'boolean');
+  assert.equal(typeof readiness.checks.stripeWebhook, 'boolean');
+  assert.equal(typeof readiness.checks.reminders, 'boolean');
+  assert.equal(typeof readiness.checks.encryption, 'boolean');
+  assert.equal(typeof readiness.checks.googleSignup, 'boolean');
+  assert.equal(typeof readiness.details.googleSignup, 'string');
+  assert.equal(typeof readiness.details.databaseTables, 'string');
+  assert.equal(readiness.schedule, '0 8 * * *');
+  assert.equal(typeof readiness.tables, 'object');
+  assert.ok(Object.keys(readiness.tables).length > 0);
   await assertVisible('#readinessChecks');
   const exportResponse = await page.request.get(`${base}/api/account/export`);
   assert.equal(exportResponse.status(), 200);

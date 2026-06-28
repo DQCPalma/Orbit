@@ -4089,6 +4089,7 @@ const readinessLabels = {
   stripe: 'Stripe payments',
   stripeWebhook: 'Stripe webhook',
   googleOAuth: 'Google OAuth',
+  googleSignup: 'Open Google sign-up',
   encryption: 'Session and token encryption',
   reminders: 'Scheduled reminders',
   productionUrl: 'Production URL'
@@ -4102,7 +4103,7 @@ async function loadReadiness() {
     container.innerHTML = Object.entries(result.checks).map(([key, ready]) => `
       <div class="readiness-row ${ready ? 'ready' : 'blocked'}">
         <span class="readiness-icon">${ready ? I.check : I.x}</span>
-        <div><strong>${readinessLabels[key] || cap(key)}</strong><small>${ready ? 'Ready' : 'Setup required'}</small></div>
+        <div><strong>${readinessLabels[key] || cap(key)}</strong><small>${escapeHtml(result.details?.[key] || (ready ? 'Ready' : 'Setup required'))}</small></div>
       </div>`).join('');
   } catch (error) {
     container.innerHTML = `<p class="auth-error">${escapeHtml(error.message)}</p>`;

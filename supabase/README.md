@@ -15,8 +15,9 @@ DATABASE_PROVIDER=supabase
 
 Use the `service_role` key only on the server. Never expose it in browser code.
 
-Before production launch, run `production-security-migration.sql` and follow
-the deployment steps in `PRODUCTION-MIGRATION.md`.
+Before production launch, run `launch-readiness-migration.sql` and follow the
+single current checklist in `LAUNCH-READINESS.md`. The consolidated migration
+is idempotent and supersedes the older, incremental launch migrations.
 
 ## Shared workspaces
 

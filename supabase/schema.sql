@@ -44,6 +44,8 @@ create table if not exists public.event_types (
   color text not null default '#c5f53c',
   description text not null default '',
   questions jsonb not null default '[]'::jsonb,
+  event_format text not null default 'one-on-one' check (event_format in ('one-on-one', 'group', 'collective', 'round-robin')),
+  capacity integer not null default 1 check (capacity > 0),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique(owner_user_id, slug)

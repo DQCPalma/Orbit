@@ -41,8 +41,10 @@ const sessionSecret = process.env.ORBIT_SESSION_SECRET || googleClientSecret || 
 const tokenEncryptionSecret = process.env.TOKEN_ENCRYPTION_KEY || sessionSecret;
 const resendApiKey = process.env.RESEND_API_KEY || '';
 const emailFrom = process.env.EMAIL_FROM || 'Orbit <onboarding@resend.dev>';
+const resendVerifiedDomain = String(process.env.RESEND_VERIFIED_DOMAIN || '').trim().toLowerCase();
 const supportEmail = process.env.SUPPORT_EMAIL || process.env.EMAIL_FROM || '';
 const cronSecret = process.env.CRON_SECRET || '';
+const reminderCronSchedule = process.env.REMINDER_CRON_SCHEDULE || '0 8 * * *';
 const oauthStateStore = new Map();
 let bookingMeetingColumnsAvailable;
 const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '';
@@ -75,6 +77,7 @@ const webauthnOrigin = process.env.WEBAUTHN_ORIGIN || appUrl;
 const microsoftAuthEnabled = process.env.MICROSOFT_AUTH_ENABLED === 'true';
 const appleAuthEnabled = process.env.APPLE_AUTH_ENABLED === 'true';
 const enterpriseSsoEnabled = process.env.ENTERPRISE_SSO_ENABLED === 'true';
+const productionRuntime = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
 const profileLanguages = new Set([
   'English', 'Portuguese', 'Spanish', 'French', 'German', 'Italian', 'Dutch', 'Polish', 'Swedish', 'Norwegian', 'Danish', 'Finnish',
   'Irish', 'Czech', 'Slovak', 'Hungarian', 'Romanian', 'Bulgarian', 'Greek', 'Turkish', 'Arabic', 'Hebrew', 'Hindi', 'Bengali',
@@ -1689,7 +1692,9 @@ async function ensureSupabaseUserResources(userId) {
         location: e.location,
         color: e.color,
         description: e.description,
-        questions: e.questions || []
+        questions: e.questions || [],
+        event_format: e.eventFormat || 'one-on-one',
+        capacity: Math.max(1, Number(e.capacity || 1))
       }))
     });
   }
@@ -1708,10 +1713,12 @@ async function ensureSupabaseUserResources(userId) {
     });
   }
 
-  if (!integrations.length) {
+  const existingProviders = new Set(integrations.map(item => item.provider));
+  const missingIntegrations = seed.integrations.filter(item => !existingProviders.has(item.id));
+  if (missingIntegrations.length) {
     await supabaseRequest('integrations', {
       method: 'POST',
-      body: seed.integrations.map(i => ({
+      body: missingIntegrations.map(i => ({
         owner_user_id: userId,
         provider: i.id,
         name: i.name,
@@ -1801,7 +1808,9 @@ async function readSupabaseDb({ userId, slug } = {}) {
       location: e.location,
       color: e.color,
       description: e.description,
-      questions: e.questions || []
+      questions: e.questions || [],
+      eventFormat: e.event_format || 'one-on-one',
+      capacity: Math.max(1, Number(e.capacity || 1))
     })),
     availability: {
       timezone: availability.timezone || seed.availability.timezone,
@@ -1915,6 +1924,8 @@ async function writeSupabaseDb(db) {
       color: e.color,
       description: e.description,
       questions: e.questions || [],
+      event_format: e.eventFormat || 'one-on-one',
+      capacity: Math.max(1, Number(e.capacity || 1)),
       updated_at: new Date().toISOString()
     };
     if (isUuid(e.id)) {
@@ -2474,27 +2485,131 @@ async function runBookingReminders() {
   return summary;
 }
 
+function secretIsStrong(value) {
+  return typeof value === 'string' && value.length >= 32 && !/replace|example|changeme|local-dev/i.test(value);
+}
+
+function emailAddressFromSender(sender = '') {
+  return String(sender).match(/<([^>]+)>/)?.[1] || String(sender).trim();
+}
+
+async function resendSenderReadiness() {
+  const senderAddress = emailAddressFromSender(emailFrom);
+  const senderDomain = senderAddress.split('@')[1]?.toLowerCase() || '';
+  if (!resendApiKey) return { ready: false, detail: 'Add RESEND_API_KEY in Vercel.' };
+  if (!senderDomain || senderDomain === 'resend.dev') return { ready: false, detail: 'Use EMAIL_FROM on a domain you own.' };
+  if (resendVerifiedDomain && resendVerifiedDomain !== senderDomain) {
+    return { ready: false, detail: `EMAIL_FROM must use the verified ${resendVerifiedDomain} domain.` };
+  }
+  try {
+    const response = await fetch('https://api.resend.com/domains', {
+      headers: { Authorization: `Bearer ${resendApiKey}` },
+      signal: AbortSignal.timeout(5000)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) return { ready: false, detail: `Resend rejected the API key (${response.status}).` };
+    const domain = (result.data || []).find(item => String(item.name).toLowerCase() === senderDomain);
+    if (!domain) return { ready: false, detail: `Verify ${senderDomain} in Resend.` };
+    const sendingEnabled = !domain.capabilities || domain.capabilities.sending === 'enabled';
+    return {
+      ready: domain.status === 'verified' && sendingEnabled,
+      detail: domain.status === 'verified' && sendingEnabled
+        ? `${senderDomain} is verified for sending.`
+        : `${senderDomain} is ${domain.status || 'not verified'} in Resend.`
+    };
+  } catch (error) {
+    return { ready: false, detail: `Could not verify the Resend domain: ${error.message}` };
+  }
+}
+
+async function stripeAccountReadiness() {
+  if (!stripeSecretKey) return { ready: false, detail: 'Add STRIPE_SECRET_KEY in Vercel.' };
+  if (!/^sk_(test|live)_/.test(stripeSecretKey)) return { ready: false, detail: 'STRIPE_SECRET_KEY has an invalid format.' };
+  try {
+    const response = await fetch('https://api.stripe.com/v1/account', {
+      headers: { Authorization: `Bearer ${stripeSecretKey}` },
+      signal: AbortSignal.timeout(5000)
+    });
+    const account = await response.json().catch(() => ({}));
+    if (!response.ok) return { ready: false, detail: account.error?.message || `Stripe rejected the API key (${response.status}).` };
+    const liveMode = stripeSecretKey.startsWith('sk_live_');
+    const accountReady = !liveMode || account.charges_enabled !== false;
+    return {
+      ready: accountReady,
+      detail: `${liveMode ? 'Live' : 'Test'} account ${account.id || ''} is reachable${account.charges_enabled === false ? '; charges are not enabled yet' : ''}.`
+    };
+  } catch (error) {
+    return { ready: false, detail: `Could not reach Stripe: ${error.message}` };
+  }
+}
+
+const productionTableRequirements = {
+  orbit_users: 'id,auth_user_id,email,slug,country,welcome_message',
+  customers: 'id,owner_user_id,email,linkedin_url',
+  event_types: 'id,owner_user_id,event_format,capacity',
+  availability_rules: 'id,owner_user_id,weekly',
+  integrations: 'id,owner_user_id,provider,metadata',
+  integration_connections: 'id,owner_user_id,provider,access_token,refresh_token',
+  google_calendar_connections: 'id,owner_user_id,access_token,refresh_token',
+  bookings: 'id,owner_user_id,meeting_url,external_meeting_id,external_meeting_provider,assigned_member_id',
+  payments: 'id,owner_user_id,booking_id,provider_payment_id',
+  workspace_settings: 'id,owner_user_id,preferences,branding,billing',
+  availability_overrides: 'id,owner_user_id,override_date,ranges',
+  audit_logs: 'id,owner_user_id,actor_user_id,action',
+  stripe_checkout_sessions: 'id,booking_id,stripe_session_id,payment_status',
+  stripe_webhook_events: 'id,stripe_event_id,processed',
+  workspace_members: 'id,workspace_owner_id,member_user_id,role,status',
+  workspace_invitations: 'id,workspace_owner_id,email,token_hash,expires_at',
+  user_passkeys: 'id,owner_user_id,credential_id,public_key'
+};
+
 async function productionReadiness() {
   const tableChecks = databaseProvider === 'supabase'
-    ? await Promise.all(['orbit_users', 'bookings', 'workspace_settings', 'audit_logs', 'stripe_webhook_events']
-      .map(async table => [table, (await optionalSupabaseRequest(table, { query: '?select=id&limit=1' }).catch(() => null)) !== null]))
-    : [['json_database', true]];
+    ? await Promise.all(Object.entries(productionTableRequirements).map(async ([table, columns]) => {
+      const result = await optionalSupabaseRequest(table, { query: `?select=${columns}&limit=1` }).catch(() => null);
+      return [table, result !== null];
+    }))
+    : [['json_database', !productionRuntime]];
+  const [sender, stripeAccount] = await Promise.all([
+    resendSenderReadiness(),
+    stripeAccountReadiness()
+  ]);
+  const encryptionReady = secretIsStrong(process.env.ORBIT_SESSION_SECRET || '') &&
+    secretIsStrong(process.env.TOKEN_ENCRYPTION_KEY || '') &&
+    process.env.ORBIT_SESSION_SECRET !== process.env.TOKEN_ENCRYPTION_KEY;
+  const databaseReady = databaseProvider === 'supabase' && Boolean(supabaseUrl && supabaseServiceRoleKey);
   const checks = {
-    database: databaseProvider === 'supabase' && Boolean(supabaseUrl && supabaseServiceRoleKey),
-    databaseTables: tableChecks.every(([, ready]) => ready),
-    email: Boolean(resendApiKey && emailFrom && !emailFrom.includes('onboarding@resend.dev')),
-    supportInbox: Boolean(supportEmail && !supportEmail.includes('your-domain')),
-    stripe: Boolean(stripeSecretKey),
-    stripeWebhook: Boolean(stripeWebhookSecret),
-    googleOAuth: Boolean(googleClientId && googleClientSecret),
-    encryption: Boolean(process.env.TOKEN_ENCRYPTION_KEY && process.env.ORBIT_SESSION_SECRET),
-    reminders: Boolean(cronSecret && resendApiKey),
+    database: databaseReady,
+    databaseTables: databaseReady && tableChecks.every(([, ready]) => ready),
+    email: sender.ready,
+    supportInbox: Boolean(emailAddressFromSender(supportEmail) && /@/.test(emailAddressFromSender(supportEmail)) && !supportEmail.includes('your-domain')),
+    stripe: stripeAccount.ready,
+    stripeWebhook: /^whsec_/.test(stripeWebhookSecret),
+    googleOAuth: Boolean(googleClientId && googleClientSecret && /^https:\/\//.test(googleAuthRedirectUri)),
+    googleSignup: Boolean(databaseReady && googleClientId && googleClientSecret && /^https:\/\//.test(appUrl)),
+    encryption: encryptionReady,
+    reminders: Boolean(cronSecret && sender.ready && reminderCronSchedule === '0 8 * * *'),
     productionUrl: /^https:\/\//.test(appUrl)
+  };
+  const details = {
+    database: databaseReady ? 'Supabase is the active production provider.' : 'Set DATABASE_PROVIDER=supabase and add the Supabase server credentials.',
+    databaseTables: checks.databaseTables ? `${tableChecks.length} required tables and columns are available.` : 'Run supabase/launch-readiness-migration.sql.',
+    email: sender.detail,
+    supportInbox: checks.supportInbox ? `Support mail routes to ${emailAddressFromSender(supportEmail)}.` : 'Set SUPPORT_EMAIL to a monitored inbox.',
+    stripe: stripeAccount.detail,
+    stripeWebhook: checks.stripeWebhook ? 'Stripe webhook signing secret is configured.' : 'Add the whsec_ signing secret from the Stripe event destination.',
+    googleOAuth: checks.googleOAuth ? 'Google OAuth uses a production HTTPS callback.' : 'Configure the Google client secret and production callback URL.',
+    googleSignup: checks.googleSignup ? 'New Google sign-ups receive an isolated, fully seeded workspace.' : 'Complete Supabase, Google OAuth, and PUBLIC_APP_URL setup.',
+    encryption: encryptionReady ? 'Separate strong secrets protect sessions and provider tokens.' : 'Add different 32+ character ORBIT_SESSION_SECRET and TOKEN_ENCRYPTION_KEY values.',
+    reminders: checks.reminders ? 'Daily reminders are protected by CRON_SECRET and ready for Vercel Hobby.' : 'Configure CRON_SECRET and the verified Resend sender.',
+    productionUrl: checks.productionUrl ? appUrl : 'Set PUBLIC_APP_URL to the final HTTPS domain.'
   };
   return {
     ready: Object.values(checks).every(Boolean),
     checks,
+    details,
     tables: Object.fromEntries(tableChecks),
+    schedule: reminderCronSchedule,
     generatedAt: new Date().toISOString()
   };
 }
@@ -4890,7 +5005,9 @@ async function api(req, res, url) {
           location: input.location || 'Google Meet',
           color: input.color || '#c5f53c',
           description: input.description || '',
-          questions: Array.isArray(input.questions) ? input.questions : String(input.questions || '').split('\n').map(q => q.trim()).filter(Boolean)
+          questions: Array.isArray(input.questions) ? input.questions : String(input.questions || '').split('\n').map(q => q.trim()).filter(Boolean),
+          event_format: eventFormat(input.eventFormat, mode),
+          capacity: Math.max(1, Number(input.capacity || 1))
         }
       });
       nextDb = await readSupabaseDb({ userId: db.user.id });
@@ -4941,6 +5058,8 @@ async function api(req, res, url) {
           color: ev.color,
           description: ev.description,
           questions: ev.questions || [],
+          event_format: ev.eventFormat || 'one-on-one',
+          capacity: Math.max(1, Number(ev.capacity || 1)),
           updated_at: new Date().toISOString()
         }
       });
