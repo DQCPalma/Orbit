@@ -124,6 +124,16 @@ try {
   await assertVisible('text=Schedule command center');
   await assertVisible('text=Launch readiness');
   await assertVisible('text=core checks');
+  const expandedSidebarWidth = await page.locator('.sidebar').evaluate(element => element.getBoundingClientRect().width);
+  assert.ok(expandedSidebarWidth >= 200, 'sidebar starts expanded');
+  await page.click('[data-sidebar-toggle]');
+  await page.waitForTimeout(250);
+  const collapsedSidebarWidth = await page.locator('.sidebar').evaluate(element => element.getBoundingClientRect().width);
+  assert.ok(collapsedSidebarWidth < 100, 'sidebar collapses to icon navigation');
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit_sidebar_collapsed')), 'true');
+  await page.click('[data-sidebar-toggle]');
+  await page.waitForTimeout(250);
+  assert.ok(await page.locator('.sidebar').evaluate(element => element.getBoundingClientRect().width) >= 200, 'sidebar expands again');
 
   await page.click('[data-nav="profile"]');
   await assertVisible('text=Profile');

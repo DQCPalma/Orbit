@@ -17,6 +17,7 @@ let networkIndicatorTimer = null;
 let pendingAiEventDraft = null;
 let pendingAiBookingDraft = null;
 let createMenuOpen = false;
+let sidebarCollapsed = localStorage.getItem('orbit_sidebar_collapsed') === 'true';
 
 const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
@@ -1075,9 +1076,14 @@ function sidebar() {
   ].filter(item => allowedPages().includes(item[0]));
   const workspaces = state.workspaces || [];
   return `
-    <nav class="sidebar">
-      ${logo()}
-      ${allowedPages().includes('guest') ? `<button type="button" class="create-trigger${createMenuOpen || page === 'guest' ? ' active' : ''}" data-create-menu aria-haspopup="dialog" aria-expanded="${createMenuOpen}">${I.plus}<span>${t('Create')}</span></button>${window.innerWidth > 900 ? createMenu() : ''}` : ''}
+    <nav class="sidebar${sidebarCollapsed ? ' collapsed' : ''}">
+      <div class="sidebar-brand">
+        ${logo()}
+        <button type="button" class="sidebar-toggle" data-sidebar-toggle aria-label="${sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'}" title="${sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'}">
+          <span>${I.chevR}${I.chevR}</span>
+        </button>
+      </div>
+      ${allowedPages().includes('guest') ? `<button type="button" class="create-trigger${createMenuOpen || page === 'guest' ? ' active' : ''}" data-create-menu aria-label="${escapeHtml(t('Create'))}" title="${escapeHtml(t('Create'))}" aria-haspopup="dialog" aria-expanded="${createMenuOpen}">${I.plus}<span>${t('Create')}</span></button>${window.innerWidth > 900 ? createMenu() : ''}` : ''}
       ${workspaces.length > 1 ? `
         <label class="workspace-picker">
           <span>${t('Workspace')}</span>
@@ -1086,7 +1092,7 @@ function sidebar() {
           </select>
         </label>` : ''}
       <div class="nav-list">
-        ${nav.map(n => `<button data-nav="${n[0]}" class="nav-item${page === n[0] ? ' active' : ''}"><span class="nav-ico">${n[2]}</span>${t(n[1])}</button>`).join('')}
+        ${nav.map(n => `<button data-nav="${n[0]}" class="nav-item${page === n[0] ? ' active' : ''}" title="${escapeHtml(t(n[1]))}"><span class="nav-ico">${n[2]}</span><span class="nav-label">${t(n[1])}</span></button>`).join('')}
       </div>
       <div class="side-link">
         <div class="side-link-label">Public booking link</div>
@@ -4763,6 +4769,13 @@ function bind() {
         page = 'guest';
         location.hash = 'guest';
       }
+      render();
+    };
+  });
+  document.querySelectorAll('[data-sidebar-toggle]').forEach(button => {
+    button.onclick = () => {
+      sidebarCollapsed = !sidebarCollapsed;
+      localStorage.setItem('orbit_sidebar_collapsed', String(sidebarCollapsed));
       render();
     };
   });

@@ -242,10 +242,18 @@ body.is-offline::before {
   width: 250px; flex: none; background: var(--bg);
   border-right: 1px solid var(--border);
   display: flex; flex-direction: column; padding: 26px 18px 18px;
+  transition: width .2s ease, padding .2s ease;
 }
+.sidebar-brand { min-height: 38px; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.sidebar-brand .d-logo { min-width: 0; padding-bottom: 0; }
+.sidebar-toggle { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-2); }
+.sidebar-toggle:hover { border-color: var(--border-lime); color: var(--lime); background: var(--lime-soft); }
+.sidebar-toggle > span { display: flex; margin-left: 3px; }
+.sidebar-toggle svg { width: 13px; height: 13px; margin-left: -6px; transform: rotate(180deg); }
+.sidebar-toggle svg:first-child { margin-left: 0; }
 .d-logo { display: flex; align-items: center; gap: 10px; padding: 0 10px 30px; }
 .d-logo span { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
-.create-trigger { min-height: 42px; margin: -13px 0 15px; padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--lime); border-radius: 8px; background: var(--lime); color: var(--on-lime); font-size: 14px; font-weight: 750; }
+.create-trigger { min-height: 42px; margin: 17px 0 24px; padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--lime); border-radius: 8px; background: var(--lime); color: var(--on-lime); font-size: 14px; font-weight: 750; }
 .create-trigger:hover { border-color: var(--border-lime); background: var(--lime-soft); color: var(--lime); }
 .create-trigger.active { border-color: var(--lime); background: var(--lime); color: var(--on-lime); }
 .create-trigger svg { width: 17px; height: 17px; }
@@ -269,7 +277,7 @@ body.is-offline::before {
 .create-details[open] summary svg { transform: rotate(90deg); }
 .mobile-create-button { min-height: 38px; padding: 0 11px; display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border-lime); border-radius: 7px; background: var(--lime-soft); color: var(--lime); font-size: 12px; font-weight: 750; }
 .mobile-create-button svg { width: 15px; height: 15px; }
-.nav-list { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+.nav-list { display: flex; flex-direction: column; gap: 3px; flex: 1; padding-top: 5px; }
 .nav-item {
   display: flex; align-items: center; gap: 13px; width: 100%;
   padding: 11px 12px; border-radius: 11px; border: none; background: transparent;
@@ -280,6 +288,20 @@ body.is-offline::before {
 .nav-item.active { background: var(--lime-soft); color: var(--lime); font-weight: 600; }
 .nav-ico { width: 19px; height: 19px; flex: none; display: flex; }
 .nav-ico svg { width: 19px; height: 19px; }
+.nav-label { min-width: 0; overflow: hidden; white-space: nowrap; }
+
+.sidebar.collapsed { width: 82px; padding-inline: 12px; }
+.sidebar.collapsed .sidebar-brand { justify-content: center; position: relative; }
+.sidebar.collapsed .sidebar-brand .d-logo { padding-inline: 0; }
+.sidebar.collapsed .sidebar-brand .d-logo span { display: none; }
+.sidebar.collapsed .sidebar-toggle { position: absolute; z-index: 2; top: -2px; right: -28px; border-radius: 50%; box-shadow: 0 5px 18px rgba(0,0,0,.28); }
+.sidebar.collapsed .sidebar-toggle svg { transform: none; }
+.sidebar.collapsed .create-trigger { width: 46px; min-height: 46px; margin: 20px auto 28px; padding: 0; border-radius: 50%; }
+.sidebar.collapsed .create-trigger span, .sidebar.collapsed .nav-label, .sidebar.collapsed .workspace-picker, .sidebar.collapsed .side-link, .sidebar.collapsed .install-app-btn span, .sidebar.collapsed .side-foot-txt, .sidebar.collapsed .side-foot-chev { display: none; }
+.sidebar.collapsed .nav-list { gap: 5px; }
+.sidebar.collapsed .nav-item { width: 46px; min-height: 44px; margin-inline: auto; padding: 0; justify-content: center; border-radius: 8px; }
+.sidebar.collapsed .side-foot { width: 48px; margin-inline: auto; padding: 5px; justify-content: center; border-radius: 8px; }
+.sidebar.collapsed .install-app-btn { width: 46px; min-height: 42px; margin-inline: auto; padding: 0; }
 
 .side-foot {
   width: 100%;
