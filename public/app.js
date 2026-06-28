@@ -997,7 +997,6 @@ function userAvatar(size = 32) {
 }
 
 function createMenu() {
-  if (!createMenuOpen) return '';
   const option = (key, title, meta, copy, icon) => `
     <button type="button" class="create-option" data-create-option="${key}">
       <span class="create-option-icon">${icon}</span>
@@ -1005,8 +1004,8 @@ function createMenu() {
       ${I.chevR}
     </button>`;
   return `
-    <div class="create-popover-backdrop" data-close-create-menu></div>
-    <section class="create-popover" aria-label="Create a meeting">
+    <div class="create-popover-backdrop" data-close-create-menu ${createMenuOpen ? '' : 'hidden'}></div>
+    <section class="create-popover" aria-label="Create a meeting" ${createMenuOpen ? '' : 'hidden'}>
       <div class="create-popover-head"><strong>Create</strong><button type="button" class="icon-btn" data-close-create-menu aria-label="Close create menu">${I.x}</button></div>
       <div class="create-section-label">Event types</div>
       ${option('one-on-one', 'One-on-one', '1 host → 1 invitee', 'Coffee chats, consultations, and interviews.', I.users)}
@@ -1026,11 +1025,25 @@ function createMenu() {
     </section>`;
 }
 
+function setCreateMenuVisibility(open) {
+  createMenuOpen = open;
+  document.querySelectorAll('[data-create-menu]').forEach(button => button.setAttribute('aria-expanded', String(open)));
+  document.querySelectorAll('.create-popover, .create-popover-backdrop').forEach(element => { element.hidden = !open; });
+}
+
 function openCreateOption(key) {
+  const filteredFormat = ['one-on-one', 'group', 'round-robin', 'collective'].includes(key) ? key : '';
+  if (filteredFormat) {
+    openEventModal(null, {
+      name: '', slug: '', duration: 30, price: 0, active: true,
+      location: state.settings?.preferences?.defaultMeetingMethod || 'Orbit Video',
+      color: '#c5f53c', description: '', questions: [], eventFormat: filteredFormat,
+      capacity: filteredFormat === 'group' ? 10 : 1
+    }, { formatFilter: filteredFormat, fromCreate: true });
+    return;
+  }
   createMenuOpen = false;
   if (key === 'custom') {
-    page = 'events';
-    location.hash = 'events';
     openEventModal(null);
     return;
   }
@@ -3817,33 +3830,46 @@ async function guest(eventTypeId, selectedDate = '', selectedTime = '') {
   };
 }
 
-function openEventModal(id, draft = null) {
+function mountModalOverlay() {
+  app.querySelector(':scope > .modal-backdrop')?.remove();
+  app.insertAdjacentHTML('beforeend', modal);
+  document.querySelectorAll('.create-popover-backdrop').forEach(element => { element.hidden = true; });
+  localizeDom(app);
+  bind();
+}
+
+function openEventModal(id, draft = null, options = {}) {
   const ev = state.eventTypes.find(e => e.id === id) || draft || { name: '', slug: '', duration: 30, price: 0, location: state.settings?.preferences?.defaultMeetingMethod || 'Google Meet', color: '#c5f53c', active: true, description: '', questions: [], eventFormat: 'one-on-one', capacity: 1 };
   const routing = state.team?.eventRouting?.[ev.id] || { mode: 'individual', memberIds: [state.user.id] };
   const members = state.team?.members?.filter(member => member.active) || [];
   const format = ev.eventFormat || (routing.mode === 'round-robin' ? 'round-robin' : 'one-on-one');
+  const formatFilter = options.formatFilter || '';
+  const filteredMode = formatFilter === 'round-robin' ? 'round-robin' : formatFilter === 'collective' ? 'collective' : formatFilter === 'group' ? 'group' : 'individual';
   modal = `
-    <div class="modal-backdrop">
-      <div class="modal event-modal">
+    <div class="modal-backdrop${options.fromCreate ? ' create-event-backdrop' : ''}">
+      <div class="modal event-modal${options.fromCreate ? ' create-event-drawer' : ''}" data-stop-propagation>
         <h2>${id ? 'Edit' : 'New'} event type</h2>
-        <form id="eventForm" data-id="${id || ''}" class="form-stack">
+        <form id="eventForm" data-id="${id || ''}" data-format-filter="${formatFilter}" class="form-stack">
           ${id ? '' : `
             <section class="event-template-section">
               <div class="modal-subhead"><strong>Start from a template</strong><span>Choose a proven format or write your own from scratch.</span></div>
               <div class="event-template-grid">
-                ${eventTemplates.map(template => `
-                  <button type="button" class="event-template-card${template.id === 'custom' ? ' selected' : ''}" data-event-template="${template.id}">
-                    <span class="event-format-pill">${eventFormatLabel(template.format)}</span>
+                ${eventTemplates.map(template => {
+                  const templateFormat = template.id === 'custom' && formatFilter ? formatFilter : template.format;
+                  const disabled = Boolean(formatFilter && templateFormat !== formatFilter);
+                  return `<button type="button" class="event-template-card${template.id === 'custom' && !disabled ? ' selected' : ''}${disabled ? ' format-disabled' : ''}" data-event-template="${template.id}" ${disabled ? 'disabled aria-disabled="true"' : ''}>
+                    <span class="event-format-pill">${eventFormatLabel(templateFormat)}</span>
                     <strong>${escapeHtml(displayCopy(template.name))}</strong>
                     <small>${template.duration} min · ${template.capacity || 1} ${template.capacity > 1 ? 'seats' : 'host'}</small>
-                  </button>`).join('')}
+                  </button>`;
+                }).join('')}
               </div>
             </section>`}
           <label>Name<input name="name" required value="${escapeHtml(ev.name)}"></label>
           <label>Public slug<input name="slug" value="${escapeHtml(ev.slug || '')}" placeholder="strategy-session"></label>
           <div class="form-3"><label>Duration<input name="duration" type="number" required value="${ev.duration}"></label><label>Price<input name="price" type="number" value="${ev.price || 0}"></label><label>Seats<input name="capacity" type="number" min="1" value="${ev.capacity || 1}"></label></div>
-          <div class="form-3"><label>Color<input name="color" type="color" value="${ev.color || '#c5f53c'}"></label><label>Event format<select name="eventFormat"><option value="one-on-one">One-on-one</option><option value="group">Group</option><option value="collective">Collective</option><option value="round-robin">Round robin</option></select></label><label>Location<select name="location"><option>Orbit Video</option><option>Google Meet</option><option>Zoom</option><option>Microsoft Teams</option></select></label></div>
-          <label>Host routing<select name="schedulingMode"><option value="individual">Individual host</option><option value="group">Group event</option><option value="collective">Collective availability</option><option value="round-robin">Round robin</option></select></label>
+          <div class="form-3"><label>Color<input name="color" type="color" value="${ev.color || '#c5f53c'}"></label><label>Event format<select name="eventFormat" ${formatFilter ? 'disabled aria-disabled="true"' : ''}><option value="one-on-one">One-on-one</option><option value="group">Group</option><option value="collective">Collective</option><option value="round-robin">Round robin</option></select></label><label>Location<select name="location"><option>Orbit Video</option><option>Google Meet</option><option>Zoom</option><option>Microsoft Teams</option></select></label></div>
+          <label>Host routing<select name="schedulingMode" ${formatFilter ? 'disabled aria-disabled="true"' : ''}><option value="individual">Individual host</option><option value="group">Group event</option><option value="collective">Collective availability</option><option value="round-robin">Round robin</option></select></label>
           <fieldset class="member-picker">
             <legend>Eligible hosts</legend>
             ${members.map(member => `<label class="member-check"><input type="checkbox" name="memberIds" value="${member.id}" ${routing.memberIds?.includes(member.id) ? 'checked' : ''}><span>${avatar(member.name, 28)}<span><strong>${escapeHtml(member.name)}</strong><small>${member.role}</small></span></span></label>`).join('')}
@@ -3855,10 +3881,11 @@ function openEventModal(id, draft = null) {
         </form>
       </div>
     </div>`;
-  render();
+  if (options.fromCreate) mountModalOverlay();
+  else render();
   $('[name="location"]').value = ev.location || 'Google Meet';
   $('[name="eventFormat"]').value = format;
-  $('[name="schedulingMode"]').value = routing.mode || 'individual';
+  $('[name="schedulingMode"]').value = formatFilter ? filteredMode : routing.mode || 'individual';
 }
 
 function applyEventTemplate(templateId) {
@@ -3872,8 +3899,9 @@ function applyEventTemplate(templateId) {
   form.capacity.value = template.capacity || 1;
   form.color.value = template.color || '#c5f53c';
   form.location.value = template.location || state.settings?.preferences?.defaultMeetingMethod || 'Google Meet';
-  form.eventFormat.value = template.format || 'one-on-one';
-  form.schedulingMode.value = template.format === 'round-robin' ? 'round-robin' : template.format === 'collective' ? 'collective' : template.format === 'group' ? 'group' : 'individual';
+  const format = form.dataset.formatFilter || template.format || 'one-on-one';
+  form.eventFormat.value = format;
+  form.schedulingMode.value = format === 'round-robin' ? 'round-robin' : format === 'collective' ? 'collective' : format === 'group' ? 'group' : 'individual';
   form.description.value = template.description || '';
   form.questions.value = (template.questions || []).join('\n');
   document.querySelectorAll('[data-event-template]').forEach(button => button.classList.toggle('selected', button.dataset.eventTemplate === template.id));
@@ -3887,7 +3915,8 @@ async function saveEvent(e) {
   payload.active = fd.has('active');
   payload.memberIds = fd.getAll('memberIds');
   payload.questions = String(payload.questions || '').split('\n').map(q => q.trim()).filter(Boolean);
-  payload.eventFormat = payload.eventFormat || 'one-on-one';
+  payload.eventFormat = payload.eventFormat || e.currentTarget.dataset.formatFilter || 'one-on-one';
+  payload.schedulingMode = payload.schedulingMode || (payload.eventFormat === 'round-robin' ? 'round-robin' : payload.eventFormat === 'collective' ? 'collective' : payload.eventFormat === 'group' ? 'group' : 'individual');
   payload.capacity = Number(payload.capacity || 1);
   state = await withBusy(e.submitter, 'Saving...', () => api(id ? `/api/event-types/${id}` : '/api/event-types', { method: id ? 'PATCH' : 'POST', body: payload }));
   modal = '';
@@ -4763,14 +4792,7 @@ function bind() {
     };
   });
   document.querySelectorAll('[data-create-menu]').forEach(button => {
-    button.onclick = () => {
-      createMenuOpen = !createMenuOpen;
-      if (createMenuOpen) {
-        page = 'guest';
-        location.hash = 'guest';
-      }
-      render();
-    };
+    button.onclick = () => setCreateMenuVisibility(!createMenuOpen);
   });
   document.querySelectorAll('[data-sidebar-toggle]').forEach(button => {
     button.onclick = () => {
@@ -4780,10 +4802,7 @@ function bind() {
     };
   });
   document.querySelectorAll('[data-close-create-menu]').forEach(element => {
-    element.onclick = () => {
-      createMenuOpen = false;
-      render();
-    };
+    element.onclick = () => setCreateMenuVisibility(false);
   });
   document.querySelectorAll('[data-create-option]').forEach(button => {
     button.onclick = () => openCreateOption(button.dataset.createOption);

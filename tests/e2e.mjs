@@ -262,20 +262,21 @@ try {
   assert.equal(rejectedWorkspaceSwitch.status(), 403);
 
   await page.click('[data-nav="events"]');
-  await assertVisible('text=Event Types');
+  await assertVisible('.page-title:text-is("Event Types")');
   await page.click('text=New event type');
   await assertVisible('text=Start from a template');
-  await assertVisible('text=Custom event type');
+  await assertVisible('.event-modal .event-template-card[data-event-template="custom"]');
   assert.ok(await page.locator('.event-template-card').count() >= 10, 'event template gallery is available');
   await page.fill('input[name="name"]', 'Paid Design Review');
   await page.fill('input[name="duration"]', '45');
   await page.fill('input[name="price"]', '95');
   await page.fill('textarea[name="description"]', 'Review a design and leave clear next steps.');
+  await page.selectOption('select[name="eventFormat"]', 'round-robin');
   await page.selectOption('select[name="schedulingMode"]', 'round-robin');
   await page.click('#eventForm .lime');
   await assertVisible('text=Event type saved');
   await assertVisible('text=Paid Design Review');
-  await assertVisible('text=Round robin');
+  await assertVisible('.et-card:has-text("Paid Design Review") .et-meta:has-text("Round robin")');
 
   await page.click('[data-nav="home"]');
   await assertVisible('text=Your booking page');
@@ -284,14 +285,14 @@ try {
   await assertVisible('text=Profile');
   await page.click('[data-nav="home"]');
   await page.locator('.bp-row', { hasText: 'Booking form' }).click();
-  await assertVisible('text=Event Types');
+  await assertVisible('.page-title:text-is("Event Types")');
   await page.click('[data-nav="home"]');
   await page.locator('.bp-row', { hasText: 'Notifications & reminders' }).click();
   await assertVisible('text=Settings');
   await assertVisible('text=Notifications');
 
   await page.click('[data-nav="availability"]');
-  await assertVisible('text=Availability');
+  await assertVisible('.page-title:text-is("Availability")');
   await page.fill('#bufferBefore', '15');
   await page.fill('#bufferAfter', '15');
   await page.click('text=Save changes');
@@ -396,6 +397,13 @@ try {
   await assertVisible('text=Round robin');
   await assertVisible('text=Admin templates');
   await assertVisible('text=More ways to meet');
+  await page.click('[data-create-option="one-on-one"]');
+  await assertVisible('.create-event-drawer');
+  assert.equal(await page.locator('#eventForm select[name="eventFormat"]').isDisabled(), true);
+  assert.equal(await page.locator('#eventForm select[name="eventFormat"]').inputValue(), 'one-on-one');
+  assert.ok((await page.locator('.event-template-card:not(:disabled)').count()) >= 4, 'one-on-one templates remain available');
+  assert.ok((await page.locator('.event-template-card:disabled').count()) >= 6, 'other formats are visibly locked');
+  await page.click('.create-event-drawer [data-close-modal]');
   await page.locator('.create-details summary', { hasText: 'More ways to meet' }).click();
   await page.click('[data-create-option="public-page"]');
   await assertVisible('text=Select a date & time');
@@ -511,7 +519,7 @@ try {
   await assertVisible('.mobile-app-header .create-popover');
   await page.click('.mobile-app-header .create-popover-head [data-close-create-menu]');
   await page.click('[data-mobile-more]');
-  await assertVisible('text=More');
+  await assertVisible('.mobile-more-sheet .modal-head h2:text-is("More")');
   await assertVisible('.mobile-more-item[data-nav="settings"]');
   await page.click('.mobile-more-item[data-nav="settings"]');
   await assertVisible('.page-title:text-is("Settings")');
