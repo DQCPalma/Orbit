@@ -812,6 +812,8 @@ body.is-offline::before {
 .social-auth-grid { margin-top: 24px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .provider-auth-button { min-height: 48px; padding: 11px 13px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-2); border-radius: 7px; background: var(--inset); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .provider-auth-button:hover { border-color: var(--border-lime); background: var(--surface-2); }
+.provider-auth-button.google-auth-primary { grid-column: 1 / -1; justify-content: center; min-height: 52px; background: var(--text); color: var(--bg); border-color: var(--text); }
+.provider-auth-button.google-auth-primary:hover { background: var(--lime); border-color: var(--lime); color: var(--on-lime); }
 .provider-auth-button.auth-option-unavailable, .auth-text-button.auth-option-unavailable { opacity: .62; cursor: not-allowed; }
 .provider-auth-button.auth-option-unavailable:hover { border-color: var(--border-2); background: var(--inset); }
 .auth-setup-badge { margin-left: auto; color: var(--muted); font-size: 9px; font-weight: 600; white-space: nowrap; }

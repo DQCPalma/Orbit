@@ -3359,10 +3359,10 @@ function authMarketing(mode) {
         <div>
           <p class="eyebrow">${signup ? 'Start free' : 'Welcome back'}</p>
           <h1>${signup ? 'Create a scheduling workspace that feels like yours.' : 'Return to your Orbit workspace.'}</h1>
-          <p>${signup ? 'Choose your preferred secure sign-up method, then Orbit guides you through your profile, availability, calendar, and first event types.' : 'Use any sign-in method connected to your Orbit account.'}</p>
+          <p>${signup ? 'Choose your preferred secure sign-up method, then Orbit guides you through your profile, availability, calendar, and first event types.' : 'Use Google to return securely to your Orbit workspace.'}</p>
         </div>
         <ol class="signup-steps">
-          <li><span>1</span><div><strong>Choose how to sign in</strong><small>Google, Microsoft, Apple, email, SSO, or a passkey.</small></div></li>
+          <li><span>1</span><div><strong>${signup ? 'Choose how to sign in' : 'Continue with Google'}</strong><small>${signup ? 'Google, Microsoft, Apple, or email.' : 'Use the Google account connected to your workspace.'}</small></div></li>
           <li><span>2</span><div><strong>Set your availability</strong><small>Choose working hours, buffers, and booking rules.</small></div></li>
           <li><span>3</span><div><strong>Share your booking link</strong><small>Start accepting meetings in a few minutes.</small></div></li>
         </ol>
@@ -3370,13 +3370,12 @@ function authMarketing(mode) {
       <section class="signup-action">
         <div class="signup-panel">
           <h2>${signup ? 'Create your free account' : 'Log in to Orbit'}</h2>
-          <p>${signup ? 'No credit card required. Choose the method that suits you.' : 'Use any method already connected to your account.'}</p>
+          <p>${signup ? 'No credit card required. Choose the method that suits you.' : 'Continue with the Google account connected to your Orbit workspace.'}</p>
           ${errorMessage ? `<p class="auth-error">${errorMessage}</p>` : ''}
           <div class="social-auth-grid">
-            <button class="provider-auth-button" data-action="google-login" data-auth-intent="${mode}">${toolLogo('google', 'Google', 'provider-mark')}Google</button>
+            <button class="provider-auth-button google-auth-primary" data-action="google-login" data-auth-intent="${mode}">${toolLogo('google', 'Google', 'provider-mark')}Continue with Google</button>
             <button class="provider-auth-button" data-action="oauth-login" data-provider="azure" data-auth-intent="${mode}">${toolLogo('microsoft', 'Microsoft', 'provider-mark')}Microsoft</button>
             <button class="provider-auth-button" data-action="oauth-login" data-provider="apple" data-auth-intent="${mode}">${toolLogo('apple', 'Apple', 'provider-mark')}Apple</button>
-            ${signup ? '' : `<button class="provider-auth-button" data-action="passkey-login"><span class="provider-mark passkey-mark">${I.check}</span>Passkey</button>`}
           </div>
           <div class="auth-divider" data-email-only><span>or continue with email</span></div>
           <form class="email-auth-form" data-email-auth="${mode}">

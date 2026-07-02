@@ -116,6 +116,8 @@ try {
   await assertVisible('text=Sign in to manage your schedule');
   await page.click('text=Choose a sign-in method');
   await assertVisible('text=Log in to Orbit');
+  await assertVisible('text=Continue with Google');
+  assert.equal(await page.locator('[data-action="passkey-login"]').count(), 0, 'Passkey does not compete with Google on login');
   await page.click('[data-action="google-login"]');
   await assertVisible('text=Set up your workspace');
 
