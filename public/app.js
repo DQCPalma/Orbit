@@ -18,6 +18,7 @@ let pendingAiEventDraft = null;
 let pendingAiBookingDraft = null;
 let createMenuOpen = false;
 let sidebarCollapsed = localStorage.getItem('orbit_sidebar_collapsed') === 'true';
+const showFutureFeatures = localStorage.getItem('orbit_e2e_full_product') === 'true';
 
 const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
@@ -910,9 +911,11 @@ function applyBranding() {
   document.documentElement.style.setProperty('--lime-dim', shadeHex(accent, -28));
 }
 
-function toast(message, duration = 1600) {
+function toast(message, duration = 2600, tone = 'info') {
   const t = $('#toast');
   t.textContent = message;
+  t.dataset.tone = tone;
+  t.setAttribute('role', tone === 'error' ? 'alert' : 'status');
   t.hidden = false;
   clearTimeout(t._timer);
   t._timer = setTimeout(() => { t.hidden = true; }, duration);
@@ -938,8 +941,8 @@ function go(next) {
   }
   createMenuOpen = false;
   page = next;
-  location.hash = next;
-  render();
+  if (location.hash === `#${next}`) render();
+  else location.hash = next;
 }
 
 function workspaceRole() {
@@ -951,9 +954,14 @@ function canManageWorkspace() {
 }
 
 function allowedPages() {
-  if (workspaceRole() === 'Member') return ['home', 'bookings', 'calls', 'contacts', 'team', 'guest'];
-  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'settings'];
-  return ['home', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings'];
+  if (showFutureFeatures) {
+    if (workspaceRole() === 'Member') return ['home', 'bookings', 'calls', 'contacts', 'team', 'guest'];
+    if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'settings'];
+    return ['home', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings'];
+  }
+  if (workspaceRole() === 'Member') return ['home', 'bookings', 'guest'];
+  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'availability', 'integrations', 'guest', 'settings'];
+  return ['home', 'events', 'bookings', 'availability', 'integrations', 'guest', 'profile', 'settings'];
 }
 
 function logo() {
@@ -1009,19 +1017,15 @@ function createMenu() {
       <div class="create-popover-head"><strong>Create</strong><button type="button" class="icon-btn" data-close-create-menu aria-label="Close create menu">${I.x}</button></div>
       <div class="create-section-label">Event types</div>
       ${option('one-on-one', 'One-on-one', '1 host → 1 invitee', 'Coffee chats, consultations, and interviews.', I.users)}
-      ${option('group', 'Group', '1 host → multiple invitees', 'Webinars, classes, and community sessions.', I.users)}
+      ${showFutureFeatures ? `${option('group', 'Group', '1 host → multiple invitees', 'Webinars, classes, and community sessions.', I.users)}
       ${option('round-robin', 'Round robin', 'Rotating hosts → 1 invitee', 'Distribute meetings across available teammates.', I.trend)}
-      <details class="create-details" open>
-        <summary>Admin templates ${I.chevR}</summary>
-        ${option('collective', 'Collective meeting', 'Multiple hosts → 1 invitee', 'Panels, approvals, and specialist handoffs.', I.users)}
-        ${option('candidate-screen', 'Candidate interview', 'Recruiting template', 'Structured screening and interview scheduling.', I.book)}
-        ${option('office-hours', 'Office hours', 'Availability template', 'Short recurring help and advisory sessions.', I.clock)}
-      </details>
-      <details class="create-details">
-        <summary>More ways to meet ${I.chevR}</summary>
-        ${option('custom', 'Custom event type', 'Build from scratch', 'Choose your own name, format, rules, and questions.', I.plus)}
-        ${option('public-page', 'Public booking page', 'All active event types', 'Preview the complete guest scheduling experience.', I.ext)}
-      </details>
+      <details class="create-details"><summary>Admin templates ${I.chevR}</summary></details>
+      <details class="create-details"><summary>More ways to meet ${I.chevR}</summary>
+        ${option('custom', 'Custom event type', 'Build from scratch', 'Choose a name, duration, location, and availability.', I.plus)}
+        ${option('public-page', 'Public booking page', 'All active event types', 'Preview the guest scheduling experience.', I.ext)}
+      </details>` : `${option('custom', 'Custom event type', 'Build from scratch', 'Choose a name, duration, location, and availability.', I.plus)}
+      <div class="create-section-label">Preview</div>
+      ${option('public-page', 'Public booking page', 'All active event types', 'Preview the guest scheduling experience.', I.ext)}`}
     </section>`;
 }
 
@@ -1105,7 +1109,7 @@ function sidebar() {
           </select>
         </label>` : ''}
       <div class="nav-list">
-        ${nav.map(n => `<button data-nav="${n[0]}" class="nav-item${page === n[0] ? ' active' : ''}" title="${escapeHtml(t(n[1]))}"><span class="nav-ico">${n[2]}</span><span class="nav-label">${t(n[1])}</span></button>`).join('')}
+        ${nav.map(n => `<button data-nav="${n[0]}" class="nav-item${page === n[0] ? ' active' : ''}" title="${escapeHtml(t(n[1]))}" ${page === n[0] ? 'aria-current="page"' : ''}><span class="nav-ico">${n[2]}</span><span class="nav-label">${t(n[1])}</span></button>`).join('')}
       </div>
       <div class="side-link">
         <div class="side-link-label">Public booking link</div>
@@ -1243,9 +1247,6 @@ function eventIcon(color) {
 function launchReadiness() {
   const enabledDays = (state.availability?.weekly || []).filter(day => day.enabled && day.ranges?.length).length;
   const connectedIntegrations = (state.integrations || []).filter(i => i.connected).length;
-  const paidEvents = (state.eventTypes || []).filter(e => Number(e.price) > 0);
-  const stripe = (state.integrations || []).find(i => i.id === 'stripe');
-  const teamMembers = state.team?.members || [];
   const settings = state.settings || {};
   const checks = [
     {
@@ -1277,26 +1278,11 @@ function launchReadiness() {
       nav: 'integrations'
     },
     {
-      id: 'payments',
-      label: 'Payments',
-      detail: paidEvents.length ? (stripe?.connected ? 'Paid bookings can collect payment.' : 'Connect Stripe for paid event types.') : 'No paid event type yet.',
-      done: !paidEvents.length || Boolean(stripe?.connected),
-      nav: paidEvents.length ? 'integrations' : 'events'
-    },
-    {
       id: 'policies',
       label: 'Guest rules',
       detail: `${settings.preferences?.bookingWindowDays || 28}-day window, ${settings.preferences?.bufferBefore || 0} min buffer`,
       done: Boolean(settings.preferences?.bookingWindowDays),
       nav: 'settings'
-    },
-    {
-      id: 'team',
-      label: 'Team access',
-      detail: teamMembers.length > 1 ? `${teamMembers.length} members in workspace` : 'Invite teammates when you need shared scheduling.',
-      done: teamMembers.length > 1,
-      nav: 'team',
-      optional: true
     }
   ];
   const required = checks.filter(item => !item.optional);
@@ -1313,7 +1299,7 @@ function launchReadiness() {
         <div class="launch-copy">
           <span class="eyebrow compact">Launch readiness</span>
           <h2>${percent >= 100 ? 'Workspace is ready for real users.' : 'Turn Orbit into a launch-ready workspace.'}</h2>
-          <p>${percent >= 100 ? 'Core profile, event types, availability, calendar sync, payments, and guest rules are in place.' : 'Finish the core setup items that make bookings reliable, polished, and safe for guests.'}</p>
+          <p>${percent >= 100 ? 'Your profile, event types, availability, calendar sync, and guest rules are in place.' : 'Finish the core setup items that make bookings reliable, polished, and safe for guests.'}</p>
         </div>
       </div>
       <div class="launch-metrics">
@@ -1334,14 +1320,14 @@ function launchReadiness() {
 
 function home() {
   const upcoming = state.bookings.filter(b => b.status === 'upcoming');
-  const revenue = state.bookings.reduce((sum, b) => sum + (b.status !== 'canceled' ? eventById(b.eventTypeId).price || 0 : 0), 0);
+  const activeEvents = state.eventTypes.filter(event => event.active !== false).length;
   shell(`
     <div class="page">
       ${pageHead('Schedule command center', 'Everything you need to run your schedule, in one place.')}
       <div class="stat-row">
         ${statCard('Upcoming', upcoming.length, 'Meetings', I.cal)}
         ${statCard('Bookings this month', state.bookings.length, 'Confirmed', I.trend)}
-        ${statCard('Revenue', `$${revenue}`, 'Mock payments', I.globe)}
+        ${statCard('Active event types', activeEvents, 'Ready to share', I.clock)}
       </div>
       ${launchReadiness()}
       <div class="grid-2">
@@ -1387,12 +1373,12 @@ function bookingPageCard() {
       <p class="muted-p">Share this link to let people book time with you.</p>
       <div class="link-box">
         <span class="link-url">${location.origin}/${state.user.slug}</span>
-        <button class="copy-btn" data-action="copy-link">${I.copy}</button>
+        <button class="copy-btn" data-action="copy-link" aria-label="Copy public booking link">${I.copy}</button>
       </div>
       <div class="bp-rows">
         <button class="bp-row" data-open-public><span class="bp-ico">${I.ext}</span><span class="bp-label">Open booking page</span><span class="bp-chev">${I.chevR}</span></button>
         <button class="bp-row" data-nav="profile"><span class="bp-ico">${I.edit}</span><span class="bp-label">Customize page</span><span class="bp-chev">${I.chevR}</span></button>
-        <button class="bp-row" data-nav="events"><span class="bp-ico">${I.events}</span><span class="bp-label">Booking form</span><span class="bp-badge">3</span><span class="bp-chev">${I.chevR}</span></button>
+        <button class="bp-row" data-nav="events"><span class="bp-ico">${I.events}</span><span class="bp-label">${showFutureFeatures ? 'Booking form' : 'Event types'}</span><span class="bp-badge">${state.eventTypes.filter(event => event.active !== false).length}</span><span class="bp-chev">${I.chevR}</span></button>
         <button class="bp-row" data-nav="settings"><span class="bp-ico">${I.bell}</span><span class="bp-label">Notifications & reminders</span><span class="bp-chev">${I.chevR}</span></button>
       </div>
     </div>`;
@@ -1421,7 +1407,7 @@ function upcomingMini() {
         ${state.bookings.filter(b => b.status === 'upcoming').slice(0, 3).map(b => {
           const e = eventById(b.eventTypeId);
           return `<div class="up-row"><div class="up-when">${fmtDate(b.date)} · ${fmtTime(b.time)}</div><div class="up-title">${escapeHtml(displayEventName(e))}</div><div class="up-foot">${avatar(b.inviteeName, 22)}<span class="up-name">${b.inviteeName}</span><span class="up-plat" style="color:${platformColor(b.meetingMethod)}">${I.video}${b.meetingMethod}</span></div></div>`;
-        }).join('')}
+        }).join('') || '<div class="inset-empty"><strong>No upcoming meetings</strong><span>Share your booking link to schedule the first one.</span></div>'}
       </div>
     </div>`;
 }
@@ -1432,7 +1418,7 @@ function integrationsStrip() {
     <div class="card integ-strip">
       <div class="card-head"><h3>Integrations</h3><button class="link-btn" data-nav="integrations">Manage</button></div>
       <div class="integ-row">
-        ${connected.length ? connected.map(i => `<div class="integ-pill">${integrationLogo(i.id, 'compact')}<div><div class="integ-name">${i.name}</div><div class="integ-status"><span class="dot"></span> Connected</div></div></div>`).join('') : '<p class="muted-p">Connect your meeting and payment tools to get started.</p>'}
+        ${connected.length ? connected.map(i => `<div class="integ-pill">${integrationLogo(i.id, 'compact')}<div><div class="integ-name">${i.name}</div><div class="integ-status"><span class="dot"></span> Connected</div></div></div>`).join('') : '<p class="muted-p">Connect your calendar and meeting provider to get started.</p>'}
       </div>
     </div>`;
 }
@@ -1484,7 +1470,7 @@ function bookings() {
     <div class="page">
       ${pageHead('Bookings', 'Every scheduled meeting in one place.', `<div class="search-box">${I.search}<input id="bookingSearch" placeholder="Search bookings..." value="${escapeHtml(q)}"></div>`)}
       <div class="tabs">${tabs.map(t => `<button class="tab${active === t ? ' active' : ''}" data-tab="${t}">${cap(t)}<span class="tab-count">${state.bookings.filter(b => b.status === t).length}</span></button>`).join('')}</div>
-      ${dates.length ? dates.map(d => `<div class="book-group"><div class="book-date">${fmtDateLong(d)}</div><div class="card book-list">${groups[d].map(bookingRow).join('')}</div></div>`).join('') : `<div class="empty card">No ${active} bookings${q ? ' match your search' : ''}.</div>`}
+      ${dates.length ? dates.map(d => `<div class="book-group"><div class="book-date">${fmtDateLong(d)}</div><div class="card book-list">${groups[d].map(bookingRow).join('')}</div></div>`).join('') : `<div class="empty card"><strong>${q ? 'No matching bookings' : `No ${active} bookings`}</strong><span>${q ? 'Try a different name, email, or event type.' : active === 'upcoming' ? 'Share your booking link to schedule the next meeting.' : 'Bookings will appear here as their status changes.'}</span>${q ? '<button class="ghost-btn" data-clear-booking-search>Clear search</button>' : active === 'upcoming' ? '<button class="lime-btn" data-nav="guest">View booking page</button>' : ''}</div>`}
     </div>`);
 }
 
@@ -1846,26 +1832,28 @@ function integrations() {
 }
 
 function integrationsV2() {
-  const cats = ['All', ...new Set(state.integrations.map(i => i.category))];
+  const mvpIntegrationIds = new Set(['google-calendar', 'google-meet']);
+  const integrations = showFutureFeatures ? state.integrations : state.integrations.filter(i => mvpIntegrationIds.has(i.id));
+  const cats = ['All', ...new Set(integrations.map(i => i.category))];
   const filter = sessionStorage.getItem('integrationFilter') || 'All';
-  const shown = state.integrations.filter(i => filter === 'All' || i.category === filter);
-  const connected = state.integrations.filter(i => i.connected).length;
-  const configured = state.integrations.filter(i => i.configured).length;
-  const actionNeeded = state.integrations.filter(i => !i.connected && !i.configured).length;
+  const shown = integrations.filter(i => filter === 'All' || i.category === filter);
+  const connected = integrations.filter(i => i.connected).length;
+  const configured = integrations.filter(i => i.configured).length;
+  const actionNeeded = integrations.filter(i => !i.connected && !i.configured).length;
   shell(`
     <div class="page">
-      ${pageHead('Integrations', 'Connect calendars, conferencing, payments, and automation providers without guessing what is missing.')}
+      ${pageHead('Integrations', 'Connect the calendar and meeting services required for reliable scheduling.')}
       <section class="integrations-command card">
-        <div class="integration-score"><strong>${connected}/${state.integrations.length}</strong><span>connected</span></div>
+        <div class="integration-score"><strong>${connected}/${integrations.length}</strong><span>connected</span></div>
         <div class="integration-command-copy">
           <p class="eyebrow">Connection command center</p>
           <h2>Keep every booking system in sync.</h2>
-          <p>Orbit separates connected apps, configured credentials, and setup work so launch testing is much faster.</p>
+          <p>Private beta starts with the core Google scheduling flow. More providers will return after validation.</p>
         </div>
         <div class="integration-command-metrics">
           <div><strong>${configured}</strong><span>configured</span></div>
           <div><strong>${actionNeeded}</strong><span>needs setup</span></div>
-          <div><strong>${state.integrations.filter(i => i.lastTestedAt).length}</strong><span>tested</span></div>
+          <div><strong>${integrations.filter(i => i.lastTestedAt).length}</strong><span>tested</span></div>
         </div>
       </section>
       <div class="filter-chips integration-filters">${cats.map(c => `<button class="chip${filter === c ? ' active' : ''}" data-filter="${c}">${c}</button>`).join('')}</div>
@@ -2655,10 +2643,9 @@ function settings() {
   const settings = state.settings || {};
   const prefs = settings.preferences || {};
   const branding = settings.branding || {};
-  const billing = settings.billing || {};
   shell(`
     <div class="page">
-      ${pageHead(t('Settings'), 'Control workspace preferences, guest policies, reminders, branding, and payment behavior.', `<button class="lime-btn head-btn" data-save-settings>${I.check} ${t('Save settings')}</button>`)}
+      ${pageHead(t('Settings'), 'Control workspace preferences, guest policies, reminders, branding, security, and data.', `<button class="lime-btn head-btn" data-save-settings>${I.check} ${t('Save settings')}</button>`)}
       <form id="settingsForm" class="settings-shell">
         <aside class="settings-nav card">
           <span>Workspace</span>
@@ -2666,7 +2653,6 @@ function settings() {
           <button type="button" data-settings-jump="settings-booking">${t('Booking policy')}</button>
           <button type="button" data-settings-jump="settings-notifications">${t('Notifications')}</button>
           <button type="button" data-settings-jump="settings-branding">${t('Branding')}</button>
-          <button type="button" data-settings-jump="settings-payments">${t('Payments')}</button>
           <button type="button" data-settings-jump="settings-security">${t('Security')}</button>
           <button type="button" data-settings-jump="settings-data">${t('Data')}</button>
           <button type="button" data-settings-jump="settings-readiness">${t('Readiness')}</button>
@@ -2718,15 +2704,6 @@ function settings() {
           </div>
           ${settingCheck('showPricesOnPublicPage', t('Show prices on public page'), 'Display free or paid appointment pricing to guests.', prefs.showPricesOnPublicPage)}
         </section>
-        <section id="settings-payments" class="card settings-card form-stack">
-          <div class="card-head"><h3>${t('Payments')}</h3><span class="muted-tag">${t('Stripe-ready')}</span></div>
-          <div class="form-2">
-            <label>${t('Provider')}<select class="form-select" name="paymentProvider"><option>stripe</option><option>mock</option></select></label>
-            <label>${t('Currency')}<select class="form-select" name="currency">${['USD','EUR','GBP'].map(x => `<option>${x}</option>`).join('')}</select></label>
-          </div>
-          <label>${t('Checkout mode')}<select class="form-select" name="paymentMode"><option value="auto">${t('Use Stripe when configured')}</option><option value="mock">${t('Mock payments only')}</option></select></label>
-          <p class="muted-p">Stripe checkout is ${billing.checkoutReady ? 'ready on this environment' : 'waiting for STRIPE_SECRET_KEY in Vercel'}. Mock mode keeps paid booking tests moving before launch.</p>
-        </section>
         <section id="settings-security" class="card settings-card form-stack">
           <div class="card-head"><h3>${t('Account security')}</h3><span class="muted-tag">${t('Access')}</span></div>
           <div class="account-row">${userAvatar(42)}<div><strong>${escapeHtml(state.user.name)}</strong><small>${escapeHtml(state.user.email || 'No email connected')}</small></div></div>
@@ -2768,9 +2745,6 @@ function settings() {
   form.startOfWeek.value = prefs.startOfWeek || 'Monday';
   form.defaultMeetingMethod.value = prefs.defaultMeetingMethod || 'Google Meet';
   form.theme.value = prefs.theme || 'Dark lime';
-  form.paymentProvider.value = billing.provider || 'stripe';
-  form.currency.value = billing.currency || 'USD';
-  form.paymentMode.value = billing.mode || 'auto';
   loadAuthMethods();
   loadReadiness();
 }
@@ -4045,12 +4019,7 @@ async function saveSettings(e) {
       accentColor: fd.get('accentColor'),
       publicIntro: fd.get('publicIntro')
     },
-    billing: {
-      ...(state.settings?.billing || {}),
-      provider: fd.get('paymentProvider'),
-      currency: fd.get('currency'),
-      mode: fd.get('paymentMode') || 'auto'
-    }
+    billing: { ...(state.settings?.billing || {}) }
   };
   state = await withBusy(document.querySelector('[data-save-settings]'), 'Saving...', () => api('/api/settings', { method: 'PUT', body: next }));
   toast('Settings saved');
@@ -4894,6 +4863,10 @@ function bind() {
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { sessionStorage.setItem('bookingTab', b.dataset.tab); render(); });
   const search = $('#bookingSearch');
   if (search) search.oninput = () => { sessionStorage.setItem('bookingSearch', search.value); bookings(); };
+  document.querySelectorAll('[data-clear-booking-search]').forEach(button => button.onclick = () => {
+    sessionStorage.removeItem('bookingSearch');
+    bookings();
+  });
   const contactSearch = $('#contactSearch');
   if (contactSearch) contactSearch.oninput = () => { sessionStorage.setItem('contactSearch', contactSearch.value); contacts(); };
   document.querySelectorAll('[data-import-contacts]').forEach(button => button.onclick = () => $('[data-contact-csv]')?.click());
