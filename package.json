@@ -8,12 +8,14 @@
     "start": "node server.js",
     "test": "node tests/e2e.mjs",
     "test:e2e": "node tests/e2e.mjs",
+    "video:audio": "node scripts/generate-video-audio.mjs",
     "video:studio": "remotion studio src/video/index.jsx",
     "video:render": "remotion render src/video/index.jsx OrbitLaunch out/orbit-launch.mp4",
     "video:still": "remotion still src/video/index.jsx OrbitLaunch --frame=120 --scale=0.25"
   },
   "dependencies": {
     "@remotion/cli": "^4.0.372",
+    "@remotion/media": "^4.0.471",
     "@simplewebauthn/server": "^13.2.2",
     "playwright-core": "^1.60.0",
     "react": "^19.1.0",

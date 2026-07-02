@@ -1,9 +1,12 @@
 import React from 'react';
+import {Audio} from '@remotion/media';
 import {
   AbsoluteFill,
   Easing,
   interpolate,
+  Sequence,
   spring,
+  staticFile,
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
@@ -58,6 +61,14 @@ function inOut(frame, fps, start, end) {
 
 function localFrame(frame, fps, start) {
   return frame - sec(start, fps);
+}
+
+function pointPath(frame, points) {
+  const frames = points.map((point) => point.frame);
+  return {
+    x: interpolate(frame, frames, points.map((point) => point.x), clamp),
+    y: interpolate(frame, frames, points.map((point) => point.y), clamp),
+  };
 }
 
 const Icon = ({type, size = 24}) => {
@@ -165,20 +176,26 @@ function BookingScene() {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
   const lf = localFrame(frame, fps, 6);
-  const cursorX = interpolate(lf, [0, 45, 92, 142, 194, 245], [760, 1120, 1204, 1290, 1328, 1415], clamp);
-  const cursorY = interpolate(lf, [0, 45, 92, 142, 194, 245], [404, 318, 530, 705, 786, 888], clamp);
+  const cursor = pointPath(lf, [
+    {frame: 0, x: 420, y: 170},
+    {frame: 48, x: 300, y: 348},
+    {frame: 100, x: 722, y: 398},
+    {frame: 150, x: 1530, y: 286},
+    {frame: 215, x: 735, y: 471},
+    {frame: 285, x: 1169, y: 617},
+  ]);
   const click = Math.max(
     pulse(lf, 48),
-    pulse(lf, 96),
-    pulse(lf, 146),
-    pulse(lf, 198),
-    pulse(lf, 248)
+    pulse(lf, 100),
+    pulse(lf, 150),
+    pulse(lf, 215),
+    pulse(lf, 285)
   );
   return (
     <SceneShell eyebrow="For guests" title="Book in seconds" subtitle="Choose a meeting, grab a time, add details, and confirm.">
       <div style={{position: 'absolute', left: 96, right: 96, top: 220, bottom: 62}}>
         <BookingScreen frame={frame} stepFrame={lf} />
-        <Cursor x={cursorX} y={cursorY} click={click} />
+        <Cursor x={cursor.x} y={cursor.y} click={click} />
       </div>
     </SceneShell>
   );
@@ -208,11 +225,12 @@ function SceneShell({eyebrow, title, subtitle, children}) {
 }
 
 function BookingScreen({frame, stepFrame = 0, compact = false}) {
-  const selectedEvent = stepFrame > 40 ? 1 : 0;
-  const selectedDay = stepFrame > 88;
-  const selectedSlot = stepFrame > 136;
-  const selectedMeet = stepFrame > 188;
-  const confirmed = stepFrame > 240;
+  const selectedEvent = stepFrame >= 48 ? 1 : 0;
+  const selectedDay = stepFrame >= 100;
+  const selectedSlot = stepFrame >= 150;
+  const selectedMeet = stepFrame >= 215;
+  const confirmed = stepFrame >= 285;
+  const schedulerShift = compact ? 0 : interpolate(stepFrame, [165, 190], [0, -300], clamp);
   const scale = compact ? 0.86 : 1;
   return (
     <div style={{
@@ -244,15 +262,17 @@ function BookingScreen({frame, stepFrame = 0, compact = false}) {
         </div>
         {!compact && <p style={{fontSize: 18, lineHeight: 1.5, color: C.text2, marginTop: 24}}>A focused session to align on goals and create a winning plan.</p>}
       </section>
-      <section style={{padding: compact ? 34 : 42}}>
-        <div style={{fontSize: compact ? 30 : 38, fontWeight: 850, marginBottom: 22}}>Select a date & time</div>
-        <Label>Time zone</Label>
-        <Field>Europe/Lisbon</Field>
-        <div style={{display: compact ? 'block' : 'grid', gridTemplateColumns: '1fr 310px', gap: 30, marginTop: 24}}>
-          <Calendar selected={selectedDay} compact={compact} />
-          <Slots selected={selectedSlot} compact={compact} />
+      <section style={{position: 'relative', overflow: 'hidden'}}>
+        <div style={{padding: compact ? 34 : 42, transform: `translateY(${schedulerShift}px)`}}>
+          <div style={{fontSize: compact ? 30 : 38, fontWeight: 850, marginBottom: 22}}>Select a date & time</div>
+          <Label>Time zone</Label>
+          <Field>Europe/Lisbon</Field>
+          <div style={{display: compact ? 'block' : 'grid', gridTemplateColumns: '1fr 310px', gap: 30, marginTop: 24}}>
+            <Calendar selected={selectedDay} compact={compact} />
+            <Slots selected={selectedSlot} compact={compact} />
+          </div>
+          {!compact && <BookingForm selectedMeet={selectedMeet} confirmed={confirmed} />}
         </div>
-        {!compact && <BookingForm selectedMeet={selectedMeet} confirmed={confirmed} />}
         {confirmed && !compact && <Confirmation />}
       </section>
     </div>
@@ -333,24 +353,31 @@ function DashboardScene() {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
   const lf = localFrame(frame, fps, 18);
-  const cursorX = interpolate(lf, [0, 45, 92, 150, 210, 265], [350, 206, 1370, 1488, 1578, 1460], clamp);
-  const cursorY = interpolate(lf, [0, 45, 92, 150, 210, 265], [728, 314, 188, 464, 464, 610], clamp);
-  const click = Math.max(pulse(lf, 46), pulse(lf, 94), pulse(lf, 152), pulse(lf, 212), pulse(lf, 267));
-  const page = lf > 48 ? 'bookings' : 'home';
+  const cursor = pointPath(lf, [
+    {frame: 0, x: 410, y: 680},
+    {frame: 46, x: 125, y: 312},
+    {frame: 100, x: 1196, y: 64},
+    {frame: 165, x: 1472, y: 274},
+    {frame: 225, x: 1635, y: 274},
+  ]);
+  const click = Math.max(pulse(lf, 46), pulse(lf, 100), pulse(lf, 165), pulse(lf, 225));
+  const page = lf >= 46 ? 'bookings' : 'home';
   return (
     <SceneShell eyebrow="For hosts" title="Manage every booking" subtitle="New meetings appear in the dashboard with search, tabs, reschedule, and cancel controls.">
       <div style={{position: 'absolute', left: 96, right: 96, top: 218, bottom: 62}}>
         <DashboardScreen page={page} lf={lf} />
-        <Cursor x={cursorX} y={cursorY} click={click} />
+        <Cursor x={cursor.x} y={cursor.y} click={click} />
       </div>
     </SceneShell>
   );
 }
 
 function DashboardScreen({page, lf}) {
-  const searched = lf > 95;
-  const rescheduled = lf > 154;
-  const canceled = lf > 214;
+  const searched = lf >= 100;
+  const rescheduled = lf >= 165;
+  const canceled = lf >= 232;
+  const reschedulePressed = lf >= 160 && lf <= 174;
+  const cancelPressed = lf >= 220 && lf <= 231;
   return <div style={{width: 1728, height: 792, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 24, overflow: 'hidden', display: 'flex', boxShadow: '0 40px 90px rgba(0,0,0,0.45)'}}>
     <aside style={{width: 250, borderRight: `1px solid ${C.border}`, padding: 28, display: 'flex', flexDirection: 'column'}}>
       <Logo />
@@ -363,7 +390,7 @@ function DashboardScreen({page, lf}) {
       </div>
     </aside>
     <main style={{flex: 1, padding: '42px 52px'}}>
-      {page === 'home' ? <DashboardHome /> : <BookingsPage searched={searched} rescheduled={rescheduled} canceled={canceled} />}
+      {page === 'home' ? <DashboardHome /> : <BookingsPage searched={searched} rescheduled={rescheduled} canceled={canceled} reschedulePressed={reschedulePressed} cancelPressed={cancelPressed} />}
     </main>
   </div>;
 }
@@ -422,7 +449,7 @@ function AvailabilityGrid() {
   </div>;
 }
 
-function BookingsPage({searched, rescheduled, canceled}) {
+function BookingsPage({searched, rescheduled, canceled, reschedulePressed, cancelPressed}) {
   return <>
     <Top title="Bookings" sub="Every scheduled meeting in one place." search={<div style={{height: 44, width: 300, borderRadius: 12, background: C.panel, border: `1px solid ${searched ? C.lime : C.border}`, display: 'flex', alignItems: 'center', gap: 12, padding: '0 14px', boxShadow: searched ? `0 0 0 6px ${C.limeSoft}` : 'none'}}><Icon type="search" size={18}/><span style={{color: searched ? C.text : C.muted, fontSize: 16}}>{searched ? 'Alex Morgan' : 'Search bookings...'}</span></div>} />
     <div style={{display: 'flex', gap: 8, marginTop: 28}}>
@@ -430,20 +457,20 @@ function BookingsPage({searched, rescheduled, canceled}) {
     </div>
     <div style={{fontSize: 16, color: C.text2, fontWeight: 800, marginTop: 28, marginBottom: 12}}>Monday, June 8</div>
     <div style={{background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: '8px 10px'}}>
-      {bookings.map((b, i) => <BookingRow key={b.email} booking={b} faded={searched && i !== 0} rescheduled={rescheduled && i === 0} canceled={canceled && i === 0} />)}
+      {bookings.map((b, i) => <BookingRow key={b.email} booking={b} faded={searched && i !== 0} rescheduled={rescheduled && i === 0} canceled={canceled && i === 0} reschedulePressed={reschedulePressed && i === 0} cancelPressed={cancelPressed && i === 0} />)}
     </div>
     {rescheduled && <Toast text="Booking rescheduled" y={690} />}
     {canceled && <Toast text="Booking canceled" y={746} danger />}
   </>;
 }
 
-function BookingRow({booking, faded, rescheduled, canceled}) {
+function BookingRow({booking, faded, rescheduled, canceled, reschedulePressed, cancelPressed}) {
   return <div style={{height: 92, display: 'flex', alignItems: 'center', gap: 18, padding: '0 18px', borderBottom: `1px solid ${C.border}`, opacity: faded ? 0.25 : 1, background: rescheduled || canceled ? C.limeSoft : 'transparent', borderRadius: 12}}>
     <div style={{width: 88}}><div style={{fontSize: 20, fontWeight: 850}}>{rescheduled ? '11:30 AM' : booking.time}</div><div style={{fontSize: 13, color: C.muted}}>{booking.dur}</div></div>
     <span style={{width: 5, height: 48, borderRadius: 99, background: booking.color}} />
     <div style={{flex: 1}}><div style={{fontSize: 18, fontWeight: 850}}>{booking.type} with {booking.name}</div><div style={{display: 'flex', gap: 10, alignItems: 'center', marginTop: 7, color: C.text2, fontSize: 15}}><Avatar name={booking.name.split(' ').map(x => x[0]).join('')} size={24}/>{booking.name}<span style={{color: C.muted}}>{booking.email}</span></div></div>
     <div style={{width: 130, color: booking.method === 'Zoom' ? '#2d8cff' : '#00897b', fontWeight: 750}}>{booking.method}</div>
-    {canceled ? <div style={{color: '#ff9b9b', background: 'rgba(255,122,122,0.13)', borderRadius: 999, padding: '8px 15px', fontWeight: 800}}>Canceled</div> : <><Button kind="ghost" active={rescheduled} style={{height: 38, fontSize: 14}}>Reschedule</Button><Button kind="ghost" active={false} style={{height: 38, fontSize: 14, color: '#ff9b9b'}}>Cancel</Button></>}
+    {canceled ? <div style={{color: '#ff9b9b', background: 'rgba(255,122,122,0.13)', borderRadius: 999, padding: '8px 15px', fontWeight: 800}}>Canceled</div> : <><Button kind="ghost" active={reschedulePressed} style={{height: 38, fontSize: 14}}>Reschedule</Button><Button kind="ghost" active={cancelPressed} style={{height: 38, fontSize: 14, color: '#ff9b9b'}}>Cancel</Button></>}
   </div>;
 }
 
@@ -475,6 +502,21 @@ export function OrbitLaunchVideo() {
   const {fps} = useVideoConfig();
   return (
     <AbsoluteFill style={{fontFamily: 'Inter, Onest, Arial, sans-serif', background: C.bg, color: C.text}}>
+      <Audio
+        src={staticFile('audio/orbit-music.wav')}
+        volume={(audioFrame) => interpolate(audioFrame, [0, fps, 25 * fps, 30 * fps], [0, 0.34, 0.34, 0], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+        })}
+      />
+      {[228, 280, 330, 395, 465, 586, 640, 705, 765].map((from) => (
+        <Sequence key={from} from={from} durationInFrames={12}>
+          <Audio src={staticFile('audio/ui-click.wav')} volume={0.55} />
+        </Sequence>
+      ))}
+      <Sequence from={465} durationInFrames={35}>
+        <Audio src={staticFile('audio/success.wav')} volume={0.5} />
+      </Sequence>
       {frame < sec(6, fps) && <Hero />}
       {frame >= sec(6, fps) && frame < sec(18, fps) && <BookingScene />}
       {frame >= sec(18, fps) && frame < sec(27, fps) && <DashboardScene />}
