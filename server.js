@@ -1677,7 +1677,7 @@ async function ensureSupabaseUserResources(userId) {
   const [eventTypes, availabilityRows, integrations] = await Promise.all([
     supabaseRequest('event_types', { query: `?owner_user_id=eq.${userId}&select=id&limit=1` }),
     supabaseRequest('availability_rules', { query: `?owner_user_id=eq.${userId}&select=id&limit=1` }),
-    supabaseRequest('integrations', { query: `?owner_user_id=eq.${userId}&select=id&limit=1` })
+    supabaseRequest('integrations', { query: `?owner_user_id=eq.${userId}&select=id,provider` })
   ]);
 
   if (!eventTypes.length) {
@@ -1719,6 +1719,8 @@ async function ensureSupabaseUserResources(userId) {
   if (missingIntegrations.length) {
     await supabaseRequest('integrations', {
       method: 'POST',
+      query: '?on_conflict=owner_user_id,provider',
+      headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
       body: missingIntegrations.map(i => ({
         owner_user_id: userId,
         provider: i.id,
@@ -1734,6 +1736,8 @@ async function ensureSupabaseUserResources(userId) {
   if (!settings.length) {
     await supabaseRequest('integrations', {
       method: 'POST',
+      query: '?on_conflict=owner_user_id,provider',
+      headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
       body: {
         owner_user_id: userId,
         provider: 'settings',
@@ -4662,7 +4666,8 @@ async function api(req, res, url) {
       return redirect(res, workspaceRedirect(nextDb.user.id));
     } catch (error) {
       if (error.code === 'account_not_found') return redirect(res, '/signup?error=account_not_found');
-      return send(res, 500, { error: error.message });
+      console.error('Google login callback failed:', error.message);
+      return redirect(res, '/login?error=google_login_failed');
     }
   }
 

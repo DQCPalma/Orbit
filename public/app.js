@@ -3351,7 +3351,9 @@ function authMarketing(mode) {
   const error = new URLSearchParams(location.search).get('error');
   const errorMessage = error === 'account_not_found'
     ? 'We could not find an Orbit account for that Google address. Create your account below.'
-    : '';
+    : error === 'google_login_failed'
+      ? 'Google login could not be completed. Please try again.'
+      : '';
   return `
     <main class="signup-page">
       <section class="signup-story">
