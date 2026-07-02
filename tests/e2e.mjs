@@ -66,6 +66,12 @@ try {
   await fetch(`${base}/api/dev/reset`, { method: 'POST' });
   const anonymousState = await fetch(`${base}/api/state`);
   assert.equal(anonymousState.status, 401);
+  const anonymousOrbitCore = await fetch(`${base}/api/orbit-core/coordinate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ intent: 'Plan a family holiday in August' })
+  });
+  assert.equal(anonymousOrbitCore.status, 401);
   const spoofedState = await fetch(`${base}/api/state`, {
     headers: { 'X-Orbit-User-Id': crypto.randomUUID() }
   });
@@ -125,6 +131,29 @@ try {
   await assertVisible('text=Schedule command center');
   await assertVisible('text=Launch readiness');
   await assertVisible('text=core checks');
+  const orbitCoreApi = await page.evaluate(async () => {
+    const response = await fetch('/api/orbit-core/coordinate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ intent: 'Organise dinner with friends next week' })
+    });
+    return { status: response.status, body: await response.json() };
+  });
+  assert.equal(orbitCoreApi.status, 200);
+  assert.equal(orbitCoreApi.body.intent.category, 'social');
+  assert.ok(orbitCoreApi.body.options.length >= 1);
+  assert.ok(orbitCoreApi.body.recommendedPlan.actions.length >= 1);
+  await page.goto(`${base}/#orbit-core`, { waitUntil: 'networkidle' });
+  await assertVisible('text=Orbit Core Lab');
+  await assertVisible('text=What would you like to coordinate?');
+  assert.equal(await page.locator('[data-nav="orbit-core"]').count(), 0, 'Orbit Core stays out of main navigation');
+  await page.click('[data-orbit-core-prompt="Find two hours for focus work"]');
+  await page.click('[data-orbit-core-submit]');
+  await assertVisible('text=Generated options');
+  await assertVisible('text=Recommended plan');
+  await assertVisible('text=Learning signal placeholder');
+  assert.ok(await page.locator('.orbit-core-option').count() >= 1);
+  await page.goto(`${base}/#home`, { waitUntil: 'networkidle' });
   const expandedSidebarWidth = await page.locator('.sidebar').evaluate(element => element.getBoundingClientRect().width);
   assert.ok(expandedSidebarWidth >= 200, 'sidebar starts expanded');
   await page.click('[data-sidebar-toggle]');

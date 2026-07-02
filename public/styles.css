@@ -39,6 +39,40 @@
 
   --font: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
+
+/* Orbit Core Lab: private, dry-run coordination preview. */
+.orbit-core-lab { max-width: 1120px; margin: 0 auto; }
+.orbit-core-composer { padding: 24px; }
+.orbit-core-composer textarea { min-height: 112px; resize: vertical; }
+.orbit-core-actions, .orbit-core-result-head, .orbit-core-option > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.orbit-core-prompts { border-top: 1px solid var(--border); margin-top: 20px; padding-top: 18px; }
+.orbit-core-prompt-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.orbit-core-prompt-list .text-btn { border: 1px solid var(--border); border-radius: 999px; padding: 8px 12px; text-align: left; }
+.orbit-core-result { margin-top: 16px; min-height: 180px; padding: 24px; }
+.orbit-core-result-head h2, .orbit-core-section h3, .orbit-core-option h3 { margin: 0; }
+.orbit-core-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 22px 0; }
+.orbit-core-facts > div { background: var(--surface-2); border-radius: 12px; padding: 14px; }
+.orbit-core-facts span, .orbit-core-facts strong { display: block; }
+.orbit-core-facts span { color: var(--muted); font-size: 12px; margin-bottom: 5px; }
+.orbit-core-section { margin-top: 22px; }
+.orbit-core-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.orbit-core-option { border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+.orbit-core-option.is-recommended { border-color: var(--lime); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lime) 25%, transparent); }
+.orbit-core-option p, .orbit-core-learning p { color: var(--muted); margin-bottom: 8px; }
+.orbit-core-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.orbit-core-action-list { display: grid; gap: 8px; margin: 0; padding-left: 22px; }
+.orbit-core-action-list li { padding-left: 4px; }
+.orbit-core-action-list strong, .orbit-core-action-list span { display: block; }
+.orbit-core-action-list span { color: var(--muted); font-size: 12px; }
+.orbit-core-learning, .orbit-core-loading { align-items: center; background: var(--surface-2); border-radius: 12px; display: flex; gap: 12px; margin-top: 24px; padding: 14px; }
+.orbit-core-learning p, .orbit-core-loading p { margin: 2px 0 0; }
+
+@media (max-width: 760px) {
+  .orbit-core-actions { align-items: stretch; flex-direction: column; }
+  .orbit-core-actions .lime-btn { width: 100%; }
+  .orbit-core-facts, .orbit-core-options, .orbit-core-grid { grid-template-columns: 1fr; }
+  .orbit-core-result-head { align-items: flex-start; }
+}
 .app-boot {
   min-height: 100vh; display: grid; place-content: center; justify-items: center;
   gap: 10px; background: var(--bg); color: var(--text);

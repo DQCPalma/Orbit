@@ -955,13 +955,13 @@ function canManageWorkspace() {
 
 function allowedPages() {
   if (showFutureFeatures) {
-    if (workspaceRole() === 'Member') return ['home', 'bookings', 'calls', 'contacts', 'team', 'guest'];
-    if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'settings'];
-    return ['home', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings'];
+    if (workspaceRole() === 'Member') return ['home', 'bookings', 'calls', 'contacts', 'team', 'guest', 'orbit-core'];
+    if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'settings', 'orbit-core'];
+    return ['home', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings', 'orbit-core'];
   }
-  if (workspaceRole() === 'Member') return ['home', 'bookings', 'guest'];
-  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'availability', 'integrations', 'guest', 'settings'];
-  return ['home', 'events', 'bookings', 'availability', 'integrations', 'guest', 'profile', 'settings'];
+  if (workspaceRole() === 'Member') return ['home', 'bookings', 'guest', 'orbit-core'];
+  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'availability', 'integrations', 'guest', 'settings', 'orbit-core'];
+  return ['home', 'events', 'bookings', 'availability', 'integrations', 'guest', 'profile', 'settings', 'orbit-core'];
 }
 
 function logo() {
@@ -1888,6 +1888,106 @@ function integrationsV2() {
         }).join('')}
       </div>
     </div>`);
+}
+
+function orbitCoreLab() {
+  const prompts = [
+    'Organise dinner with friends next week',
+    'Find two hours for focus work',
+    'Plan a family holiday in August',
+    'Book a pediatric appointment',
+    'Coordinate my pilot roster week'
+  ];
+  shell(`
+    <div class="page orbit-core-lab">
+      ${pageHead('Orbit Core Lab', 'Private coordination runtime preview', '<span class="muted-tag">Dry run only</span>')}
+      <section class="card orbit-core-composer">
+        <form id="orbitCoreForm" class="form-stack">
+          <label for="orbitCoreIntent">What would you like to coordinate?</label>
+          <textarea id="orbitCoreIntent" name="intent" rows="4" maxlength="2000" placeholder="Describe an outcome, the people involved, timing and constraints…" required></textarea>
+          <div class="orbit-core-actions">
+            <span class="hint">No actions, calendar changes or messages will be sent.</span>
+            <button class="lime-btn" type="submit" data-orbit-core-submit>Coordinate</button>
+          </div>
+        </form>
+        <div class="orbit-core-prompts" aria-label="Example coordination prompts">
+          <span class="hint">Try an example</span>
+          <div class="orbit-core-prompt-list">
+            ${prompts.map(prompt => `<button type="button" class="text-btn" data-orbit-core-prompt="${escapeHtml(prompt)}">${escapeHtml(prompt)}</button>`).join('')}
+          </div>
+        </div>
+      </section>
+      <section id="orbitCoreResult" class="card orbit-core-result" aria-live="polite">
+        <div class="empty-state compact">
+          <h2>Coordination plan</h2>
+          <p>Your extracted intent, options and dry-run plan will appear here.</p>
+        </div>
+      </section>
+    </div>`);
+}
+
+function renderOrbitCoreResult(result) {
+  const intent = result.intent || {};
+  const options = Array.isArray(result.options) ? result.options : [];
+  const actions = result.recommendedPlan?.actions || result.decision?.requiredActions || [];
+  const participants = Array.isArray(intent.participants) ? intent.participants : [];
+  const constraints = Array.isArray(intent.constraints) ? intent.constraints : [];
+  return `
+    <div class="orbit-core-result-head">
+      <div><p class="eyebrow">Extracted intent</p><h2>${escapeHtml(intent.goal || result.request || 'Coordination request')}</h2></div>
+      <span class="muted-tag">${escapeHtml(intent.category || 'general')}</span>
+    </div>
+    <div class="orbit-core-facts">
+      <div><span>Participants</span><strong>${participants.length ? participants.map(escapeHtml).join(', ') : 'Not specified'}</strong></div>
+      <div><span>Time</span><strong>${escapeHtml(intent.timeHints?.join?.(', ') || 'Flexible')}</strong></div>
+      <div><span>Constraints</span><strong>${constraints.length ? constraints.map(item => escapeHtml(item.value || item.kind || item)).join(', ') : 'None extracted'}</strong></div>
+    </div>
+    <div class="orbit-core-section">
+      <p class="eyebrow">Generated options</p>
+      <div class="orbit-core-options">${options.map(option => `
+        <article class="orbit-core-option${option.id === result.decision?.recommendedOptionId ? ' is-recommended' : ''}">
+          <div><h3>${escapeHtml(option.title)}</h3>${option.id === result.decision?.recommendedOptionId ? '<span class="muted-tag">Recommended</span>' : ''}</div>
+          <p>${escapeHtml(option.reasoning)}</p>
+          <span class="hint">Confidence ${Math.round(Number(option.confidence || 0) * 100)}%</span>
+        </article>`).join('')}</div>
+    </div>
+    <div class="orbit-core-grid">
+      <div class="orbit-core-section">
+        <p class="eyebrow">Recommended plan</p>
+        <h3>${escapeHtml(result.decision?.selectedOption?.title || 'Proposed plan')}</h3>
+        <p>${escapeHtml(result.decision?.explanation || 'Selected from the generated coordination options.')}</p>
+      </div>
+      <div class="orbit-core-section">
+        <p class="eyebrow">Planned actions</p>
+        <ol class="orbit-core-action-list">${actions.map(action => `<li><strong>${escapeHtml(action.title || action.type || 'Action')}</strong><span>${escapeHtml(action.description || action.status || 'Planned only')}</span></li>`).join('') || '<li><span>No actions required.</span></li>'}</ol>
+      </div>
+    </div>
+    <div class="orbit-core-learning"><span class="dot"></span><div><strong>Learning signal placeholder</strong><p>${escapeHtml(result.learningSignal?.message || 'Learning is not persisted in this preview.')}</p></div></div>`;
+}
+
+async function submitOrbitCore(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const input = form.elements.intent;
+  const button = form.querySelector('[data-orbit-core-submit]');
+  const panel = $('#orbitCoreResult');
+  const intent = input.value.trim();
+  if (!intent) return input.focus();
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Coordinating…';
+  panel.setAttribute('aria-busy', 'true');
+  panel.innerHTML = '<div class="orbit-core-loading"><span class="spinner"></span><div><h2>Coordinating your request</h2><p>Extracting intent and comparing possible plans…</p></div></div>';
+  try {
+    const result = await api('/api/orbit-core/coordinate', { method: 'POST', body: { intent } });
+    panel.innerHTML = renderOrbitCoreResult(result);
+  } catch (error) {
+    panel.innerHTML = `<div class="empty-state compact"><h2>We could not build this plan</h2><p>${escapeHtml(error.message || 'Try a more specific coordination request.')}</p></div>`;
+  } finally {
+    panel.removeAttribute('aria-busy');
+    button.disabled = false;
+    button.textContent = original;
+  }
 }
 
 function callRoomState() {
@@ -4736,6 +4836,15 @@ function handleProfilePhoto(input) {
 }
 
 function bind() {
+  document.querySelectorAll('[data-orbit-core-prompt]').forEach(button => {
+    button.onclick = () => {
+      const input = $('#orbitCoreIntent');
+      input.value = button.dataset.orbitCorePrompt;
+      input.focus();
+    };
+  });
+  const orbitCoreForm = $('#orbitCoreForm');
+  if (orbitCoreForm) orbitCoreForm.onsubmit = submitOrbitCore;
   document.querySelectorAll('[data-stop-propagation]').forEach(element => {
     element.onclick = event => event.stopPropagation();
   });
@@ -5008,6 +5117,7 @@ function render() {
   if (page === 'guest') return guest(sessionStorage.getItem('orbit_create_event_id') || '');
   if (page === 'profile') return profile();
   if (page === 'settings') return settings();
+  if (page === 'orbit-core') return orbitCoreLab();
   if (['landing', 'pricing', 'features', 'solutions', 'resources', 'integrations', 'company', 'downloads', 'contact', 'terms', 'privacy', 'login', 'signup', 'forgot-password', 'reset-password', 'auth'].includes(page)) return marketing(page);
   return home();
 }

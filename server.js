@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import { coordinate } from './orbit-core/src/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, 'public');
@@ -3664,6 +3665,7 @@ async function api(req, res, url) {
     url.pathname === '/api/health' ||
     url.pathname === '/api/cron/reminders' ||
     url.pathname === '/api/orbit-video/token' ||
+    url.pathname === '/api/orbit-core/coordinate' ||
     url.pathname.startsWith('/api/public/') ||
     url.pathname === '/api/support/contact' ||
     url.pathname === '/api/oauth/google/status' ||
@@ -3691,6 +3693,22 @@ async function api(req, res, url) {
         googleOAuth: Boolean(googleClientId && googleClientSecret)
       }
     });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/orbit-core/coordinate') {
+    if (!allowRequest(req, 'orbit-core-coordinate', 60)) {
+      res.setHeader('Retry-After', '60');
+      return send(res, 429, { error: 'Too many coordination requests. Please wait a minute and try again.' });
+    }
+    const payload = await body(req);
+    const intent = String(payload.intent || '').trim();
+    if (!intent) return send(res, 400, { error: 'Describe what you would like to coordinate.' });
+    if (intent.length > 2000) return send(res, 400, { error: 'Keep the coordination request under 2,000 characters.' });
+    return send(res, 200, coordinate({
+      intent,
+      actorId: actorUserId || userId,
+      requestedMode: 'advise'
+    }));
   }
 
   if (method === 'POST' && url.pathname === '/api/orbit-video/token') {
