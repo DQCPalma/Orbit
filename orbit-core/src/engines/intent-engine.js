@@ -76,14 +76,14 @@ export function runIntentEngine(request) {
     .map(([kind, pattern]) => ({ kind, value: request.text.match(pattern)?.[0] || kind, weight: 0.6 }));
   const participants = extractParticipants(request.text, request.participants || []);
   const extractedSignals = Number(category !== 'general') + Number(participants.length > 0) + Number(timeHints.length > 0);
+  const temporal = resolveTemporalIntent(request.text, { now: request.context?.now, timezone: request.context?.timezone || request.timezone || 'UTC' });
   const missingInformation = [
     ...(participants.length || ['focus', 'personal'].includes(category) ? [] : [{ field: 'participants', question: 'Who should be involved?' }]),
-    ...(timeHints.length ? [] : [{ field: 'time', question: 'When should this happen?' }]),
+    ...(timeHints.length || temporal.resolved ? [] : [{ field: 'time', question: 'When should this happen?' }]),
     ...(category === 'travel' && !request.text.match(/\b(?:to|in)\s+[A-Z][\p{L}-]+/u) ? [{ field: 'destination', question: 'Where would you like to go?' }] : [])
   ];
   const confidence = clampConfidence(0.55 + extractedSignals * 0.12 - missingInformation.length * 0.04);
   const entities = extractEntities(request.text, participants, timeHints);
-  const temporal = resolveTemporalIntent(request.text, { now: request.context?.now, timezone: request.context?.timezone || request.timezone || 'UTC' });
 
   return {
     id: createId('intent'),

@@ -3707,7 +3707,14 @@ async function api(req, res, url) {
       return send(res, 429, { error: 'Too many coordination requests. Please wait a minute and try again.' });
     }
     const payload = await body(req);
-    const intent = String(payload.intent || '').trim();
+    const originalIntent = String(payload.intent || '').trim();
+    const answers = payload.clarificationAnswers && typeof payload.clarificationAnswers === 'object' ? payload.clarificationAnswers : {};
+    const answerText = [
+      answers.participants ? `with ${String(answers.participants).trim()}` : '',
+      answers.time ? String(answers.time).trim() : '',
+      answers.destination ? `to ${String(answers.destination).trim()}` : ''
+    ].filter(Boolean).join(' ');
+    const intent = `${originalIntent}${answerText ? ` ${answerText}` : ''}`.trim();
     if (!intent) return send(res, 400, { error: 'Describe what you would like to coordinate.' });
     if (intent.length > 2000) return send(res, 400, { error: 'Keep the coordination request under 2,000 characters.' });
     const persistedMemory = databaseProvider === 'supabase'
@@ -3745,6 +3752,12 @@ async function api(req, res, url) {
         })
       }
     });
+    result.originalIntent = originalIntent;
+    result.clarification = {
+      required: result.intent.missingInformation.length > 0,
+      questions: result.intent.missingInformation.slice(0, 3)
+    };
+    if (result.clarification.required) result.status = 'needs-clarification';
     const memoryRow = {
       coordination_id: result.id,
       owner_user_id: userId,
@@ -3754,9 +3767,9 @@ async function api(req, res, url) {
       preferences: result.intent.preferences.map(item => item.value || String(item)),
       created_at: result.createdAt
     };
-    if (databaseProvider === 'supabase') {
+    if (!result.clarification.required && databaseProvider === 'supabase') {
       await optionalSupabaseRequest('coordination_memory', { method: 'POST', body: memoryRow });
-    } else {
+    } else if (!result.clarification.required) {
       db.coordinationMemory ||= [];
       db.coordinationMemory.push({ coordinationId: memoryRow.coordination_id, ownerUserId: userId, category: memoryRow.category, goal: memoryRow.goal, selectedOption: memoryRow.selected_option, preferences: memoryRow.preferences, createdAt: memoryRow.created_at });
       db.coordinationMemory = db.coordinationMemory.slice(-250);

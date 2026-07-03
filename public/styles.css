@@ -110,6 +110,12 @@
 .magic-recent button:hover { border-color: var(--border-2); background: var(--surface); }
 .magic-recent button span { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .magic-memory-insight { margin: 16px 0 0; padding: 10px 12px; border-left: 2px solid var(--lime); background: var(--surface-2); color: var(--text-2); font-size: 12px; }
+.magic-clarification { padding: 28px; border-color: var(--border-lime); }
+.magic-clarification h2 { margin: 5px 0 8px; font-size: clamp(24px, 4vw, 34px); }
+.magic-clarification > p:not(.eyebrow) { color: var(--muted); }
+.magic-clarification form { margin-top: 22px; display: grid; gap: 14px; }
+.magic-clarification label { display: grid; gap: 7px; color: var(--text-2); font-size: 13px; font-weight: 650; }
+.magic-clarification .lime-btn { justify-self: start; min-width: 120px; }
 .scheduling-shortcuts { margin-bottom: 16px; display: flex; flex-wrap: wrap; gap: 8px; }
 .scheduling-shortcuts button { padding: 8px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
 .scheduling-shortcuts button:hover { border-color: var(--border-lime); color: var(--text); }

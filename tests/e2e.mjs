@@ -168,6 +168,15 @@ try {
   assert.ok(orbitCoreApi.body.context.history.coordinations.length >= 1, 'coordination memory persists between requests');
   assert.ok(orbitCoreApi.body.options.length >= 1);
   assert.ok(orbitCoreApi.body.recommendedPlan.actions.length >= 1);
+  const clarificationApi = await page.evaluate(async () => {
+    const first = await fetch('/api/orbit-core/coordinate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intent: 'Book a pediatric appointment' }) }).then(response => response.json());
+    const resolved = await fetch('/api/orbit-core/coordinate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intent: 'Book a pediatric appointment', clarificationAnswers: { participants: 'my child', time: 'tomorrow morning' } }) }).then(response => response.json());
+    return { first, resolved };
+  });
+  assert.equal(clarificationApi.first.status, 'needs-clarification');
+  assert.ok(clarificationApi.first.clarification.questions.length >= 1);
+  assert.equal(clarificationApi.resolved.status, 'planned');
+  assert.equal(clarificationApi.resolved.clarification.required, false);
   await page.goto(`${base}/#orbit-core`, { waitUntil: 'networkidle' });
   await assertVisible('text=Orbit Core Lab');
   await assertVisible('text=What would you like to coordinate?');

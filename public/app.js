@@ -1427,6 +1427,47 @@ function renderHomeCoordinationResult(result) {
     ${alternatives.length ? `<section class="magic-alternatives"><div><p class="eyebrow">Other possible plans</p><h2>Alternatives</h2></div><div>${alternatives.map((option, index) => `<article class="card"><h3>${index === 0 ? 'A lower-effort option' : 'Confirm details before deciding'}</h3><p>${escapeHtml(option.tradeOffs?.benefits?.join(' · ') || option.reasoning)}</p></article>`).join('')}</div></section>` : ''}`;
 }
 
+function renderClarification(result, originalIntent) {
+  const questions = result.clarification?.questions || [];
+  return `<section class="magic-clarification card"><p class="eyebrow">One quick check</p><h2>I need ${questions.length === 1 ? 'one detail' : 'a few details'} before I coordinate this.</h2><p>Answer only what matters. Orbit will keep the original intent.</p><form id="orbitClarificationForm"><input type="hidden" name="originalIntent" value="${escapeHtml(originalIntent)}">${questions.map(question => `<label>${escapeHtml(question.question)}<input class="form-input" name="${escapeHtml(question.field)}" required maxlength="160" autocomplete="off"></label>`).join('')}<button class="lime-btn" type="submit">Continue</button></form></section>`;
+}
+
+async function submitHomeClarification(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const panel = $('#orbitHomeResult');
+  const button = form.querySelector('button[type="submit"]');
+  const data = Object.fromEntries(new FormData(form));
+  const originalIntent = data.originalIntent;
+  delete data.originalIntent;
+  button.disabled = true;
+  button.textContent = 'Updating plan…';
+  try {
+    const result = await api('/api/orbit-core/coordinate', { method: 'POST', body: { intent: originalIntent, clarificationAnswers: data } });
+    if (result.clarification?.required) {
+      panel.innerHTML = renderClarification(result, originalIntent);
+      panel.querySelector('#orbitClarificationForm').onsubmit = submitHomeClarification;
+    } else {
+      panel.innerHTML = renderHomeCoordinationResult(result);
+      bindHomeResult(panel, originalIntent, result);
+    }
+  } catch (error) {
+    panel.innerHTML = `<div class="magic-loading card"><div><strong>Orbit could not update this plan</strong><p>${escapeHtml(error.message || 'Please try again.')}</p></div></div>`;
+  }
+}
+
+function bindHomeResult(panel, intent, result) {
+  panel.querySelector('[data-orbit-home-reset]')?.addEventListener('click', () => {
+    panel.hidden = true;
+    panel.innerHTML = '';
+    const input = $('#orbitHomeIntent');
+    input.value = '';
+    input.focus();
+  });
+  const recent = (() => { try { return JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]'); } catch { return []; } })();
+  localStorage.setItem('orbit_recent_coordinations', JSON.stringify([{ intent, plan: homeCoordinationCopy(result.intent || {}, result.context || {}).title, createdAt: result.createdAt }, ...recent.filter(item => item.intent !== intent)].slice(0, 5)));
+}
+
 async function submitHomeCoordination(event) {
   event.preventDefault();
   const form = event.currentTarget;
@@ -1444,19 +1485,10 @@ async function submitHomeCoordination(event) {
   trackProductEvent('coordination_started', { length: intent.length });
   try {
     const result = await api('/api/orbit-core/coordinate', { method: 'POST', body: { intent } });
-    const recent = (() => { try { return JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]'); } catch { return []; } })();
-    localStorage.setItem('orbit_recent_coordinations', JSON.stringify([
-      { intent, plan: homeCoordinationCopy(result.intent || {}, result.context || {}).title, createdAt: result.createdAt },
-      ...recent.filter(item => item.intent !== intent)
-    ].slice(0, 5)));
-    panel.innerHTML = renderHomeCoordinationResult(result);
+    panel.innerHTML = result.clarification?.required ? renderClarification(result, intent) : renderHomeCoordinationResult(result);
     trackProductEvent('coordination_completed', { category: result.intent?.classification?.category, durationMs: Math.round(performance.now() - startedAt) });
-    panel.querySelector('[data-orbit-home-reset]')?.addEventListener('click', () => {
-      panel.hidden = true;
-      panel.innerHTML = '';
-      input.value = '';
-      input.focus();
-    });
+    if (result.clarification?.required) panel.querySelector('#orbitClarificationForm').onsubmit = submitHomeClarification;
+    else bindHomeResult(panel, intent, result);
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
     trackProductEvent('coordination_failed', { message: error.message, durationMs: Math.round(performance.now() - startedAt) });
