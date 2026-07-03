@@ -74,14 +74,22 @@ export function runIntentEngine(request) {
   const preferences = PREFERENCE_RULES
     .filter(([, pattern]) => pattern.test(request.text))
     .map(([kind, pattern]) => ({ kind, value: request.text.match(pattern)?.[0] || kind, weight: 0.6 }));
-  const participants = extractParticipants(request.text, request.participants || []);
+  const extractedParticipants = extractParticipants(request.text, request.participants || []);
+  const hasSpecificParticipants = extractedParticipants.some(participant => !/^(friends|family|team|colleagues|people)$/i.test(participant));
+  const participants = hasSpecificParticipants
+    ? extractedParticipants.filter(participant => !/^(friends|family|team|colleagues|people)$/i.test(participant))
+    : extractedParticipants;
   const extractedSignals = Number(category !== 'general') + Number(participants.length > 0) + Number(timeHints.length > 0);
   const temporal = resolveTemporalIntent(request.text, { now: request.context?.now, timezone: request.context?.timezone || request.timezone || 'UTC' });
+  const genericParticipants = participants.length > 0 && participants.every(participant => /^(friends|family|team|colleagues|people)$/i.test(participant));
+  const broadTimeRange = ['week', 'month'].includes(temporal.precision) && !temporal.preferredPeriod;
   const missingInformation = [
-    ...(participants.length || ['focus', 'personal'].includes(category) ? [] : [{ field: 'participants', question: 'Who should be involved?' }]),
+    ...(participants.length && !genericParticipants || ['focus', 'personal'].includes(category) ? [] : [{ field: 'participants', question: category === 'social' ? 'Which friends should be involved?' : 'Who should be involved?' }]),
     ...(timeHints.length || temporal.resolved ? [] : [{ field: 'time', question: 'When should this happen?' }]),
+    ...(broadTimeRange && category === 'social' ? [{ field: 'timePreference', question: 'Do you prefer a weekday evening or the weekend?' }] : []),
+    ...(category === 'focus' && !temporal.durationMinutes ? [{ field: 'duration', question: 'How much uninterrupted time do you need?' }] : []),
     ...(category === 'travel' && !request.text.match(/\b(?:to|in)\s+[A-Z][\p{L}-]+/u) ? [{ field: 'destination', question: 'Where would you like to go?' }] : [])
-  ];
+  ].slice(0, 3);
   const confidence = clampConfidence(0.55 + extractedSignals * 0.12 - missingInformation.length * 0.04);
   const entities = extractEntities(request.text, participants, timeHints);
 

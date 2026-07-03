@@ -50,6 +50,11 @@ assert.equal(family.intent.entities.location, 'Lisbon');
 
 const incomplete = coordinate('Plan a family dinner.');
 assert.ok(incomplete.intent.missingInformation.some(item => item.field === 'time'));
+const socialClarification = coordinate('Dinner with friends next week.');
+assert.deepEqual(socialClarification.intent.missingInformation.map(item => item.field), ['participants', 'timePreference']);
+assert.match(socialClarification.intent.missingInformation[0].question, /Which friends/);
+const focusClarification = coordinate('Find focus time tomorrow.');
+assert.ok(focusClarification.intent.missingInformation.some(item => item.field === 'duration'));
 
 const contextual = coordinate({
   intent: 'Find focus time tomorrow',

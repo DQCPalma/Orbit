@@ -132,14 +132,22 @@ try {
   await assertVisible('text=Workspace ready');
   await assertVisible('text=What would you like to coordinate today?');
   await assertVisible('text=Life, coordinated.');
+  await assertVisible('text=Free today');
+  await assertVisible('text=Focus time available');
   await page.click('[data-orbit-home-prompt="I want to organise dinner with friends next week"]');
   assert.equal(await page.locator('#orbitHomeIntent').inputValue(), 'I want to organise dinner with friends next week');
   await page.click('[data-orbit-home-submit]');
+  await assertVisible('text=Which friends should be involved?');
+  await assertVisible('text=Do you prefer a weekday evening or the weekend?');
+  await page.fill('#orbitClarificationForm input[name="participants"]', 'Ana and Bruno');
+  await page.fill('#orbitClarificationForm input[name="timePreference"]', 'weekday afternoon');
+  await page.click('#orbitClarificationForm button[type="submit"]');
   await assertVisible("text=Orbit's understanding");
   await assertVisible('text=Social coordination');
   await assertVisible('text=Organise dinner');
-  await assertVisible('text=Not specified yet');
   await assertVisible('text=Recommended plan');
+  await assertVisible('text=I found a');
+  await assertVisible('text=between');
   await assertVisible('text=Actions Orbit would take');
   await assertVisible('text=Check availability with participants');
   await assertVisible('text=Suggest two time windows');
@@ -166,7 +174,7 @@ try {
     const response = await fetch('/api/orbit-core/coordinate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ intent: 'Organise dinner with friends next week' })
+      body: JSON.stringify({ intent: 'Organise dinner with Ana and Bruno next Tuesday afternoon' })
     });
     return { status: response.status, body: await response.json() };
   });
@@ -188,6 +196,15 @@ try {
   assert.equal(executionApi.confirmed.status, 200);
   assert.equal(executionApi.confirmed.body.learned, true);
   assert.equal(executionApi.repeated.body.idempotent, true);
+  const memoryInsightApi = await page.evaluate(async () => {
+    const coordinate = intent => fetch('/api/orbit-core/coordinate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intent }) }).then(response => response.json());
+    await coordinate('Find two hours of focus time next Monday morning');
+    await coordinate('Find two hours of focus time next Monday morning');
+    return coordinate('Find two hours of focus time next Monday morning');
+  });
+  assert.ok(memoryInsightApi.memory.insights.some(insight => /usually schedule focus work in the morning/i.test(insight)));
+  assert.ok(memoryInsightApi.memory.insights.some(insight => /typically protect 2-hour blocks/i.test(insight)));
+  assert.ok(memoryInsightApi.memory.insights.some(insight => /Last focus session:/i.test(insight)));
   const clarificationApi = await page.evaluate(async () => {
     const first = await fetch('/api/orbit-core/coordinate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intent: 'Book a pediatric appointment' }) }).then(response => response.json());
     const resolved = await fetch('/api/orbit-core/coordinate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intent: 'Book a pediatric appointment', clarificationAnswers: { participants: 'my child', time: 'tomorrow morning' } }) }).then(response => response.json());

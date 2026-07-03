@@ -1352,20 +1352,12 @@ function home() {
   ];
   let recent = [];
   try { recent = JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]').slice(0, 3); } catch {}
-  const todayRule = (state.availability?.weekly || []).find(rule => Number(rule.day) === new Date().getDay());
-  const availableMinutes = (todayRule?.ranges || []).reduce((total, range) => {
-    const [startHour, startMinute] = String(range[0]).split(':').map(Number);
-    const [endHour, endMinute] = String(range[1]).split(':').map(Number);
-    return total + Math.max(0, endHour * 60 + endMinute - startHour * 60 - startMinute);
-  }, 0);
-  const availableLabel = todayRule?.enabled && availableMinutes ? `About ${Math.round(availableMinutes / 60)} hours` : 'Not specified yet';
-  const upcomingCount = state.bookings.filter(booking => booking.status === 'upcoming').length;
   shell(`
     <div class="page magic-home">
       <div class="magic-layout">
-        <aside class="today-context card">
-          <p class="eyebrow">Today's context</p>
-          <dl><div><dt>Calendar</dt><dd><span class="context-dot${state.user.googleCalendarConnected ? ' connected' : ''}"></span>${state.user.googleCalendarConnected ? 'Connected' : 'Not connected'}</dd></div><div><dt>Available time today</dt><dd>${availableLabel}</dd></div><div><dt>Upcoming commitments</dt><dd>${upcomingCount}</dd></div><div><dt>Active capability</dt><dd>Scheduling</dd></div></dl>
+        <aside class="today-context card" id="orbitTodayContext" aria-live="polite">
+          <p class="eyebrow">Today</p>
+          <div class="today-context-loading"><span class="spinner"></span><small>Reading your day…</small></div>
         </aside>
         <div class="magic-main">
           <section class="magic-intro"><p class="eyebrow">Life, coordinated.</p><h1>What would you like to coordinate today?</h1><p>Describe what you want to happen. Orbit will coordinate a clear way forward.</p></section>
@@ -1376,6 +1368,29 @@ function home() {
       </div>
       <footer class="magic-capabilities"><div><small>Available now</small><strong>Scheduling</strong></div><div><small>Coming soon</small><span>Family</span><span>Travel</span><span>Health</span></div><button type="button" data-beta-feedback>Share feedback</button></footer>
     </div>`);
+  loadTodayContext();
+}
+
+function durationCopy(minutes) {
+  if (!minutes) return 'None found';
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return [hours ? `${hours}h` : '', remainder ? `${remainder}m` : ''].filter(Boolean).join(' ');
+}
+
+async function loadTodayContext() {
+  const panel = $('#orbitTodayContext');
+  if (!panel) return;
+  try {
+    const context = await api('/api/orbit-core/today');
+    if (!document.contains(panel)) return;
+    const calendarCopy = context.calendar.connected
+      ? `${I.check}<span>Google Calendar connected${context.calendar.status === 'live' ? '' : ' · using known Orbit events'}</span>`
+      : `${I.clock}<span>Google Calendar not connected</span>`;
+    panel.innerHTML = `<p class="eyebrow">Today</p><div class="today-calendar ${context.calendar.connected ? 'connected' : ''}">${calendarCopy}</div><dl><div><dt>Next event</dt><dd>${context.nextEvent ? `<strong>${escapeHtml(fmtTime(context.nextEvent.start))}</strong><span>${escapeHtml(context.nextEvent.title)}</span>` : '<span>No more events today</span>'}</dd></div><div><dt>Free today</dt><dd>${context.freeWindow ? `<strong>${escapeHtml(context.freeWindow.start)}–${escapeHtml(context.freeWindow.end)}</strong>` : '<span>No open block found</span>'}</dd></div><div><dt>Focus time available</dt><dd><strong>${escapeHtml(durationCopy(context.focusMinutes))}</strong></dd></div></dl><small class="today-updated">Updated from your current calendar context</small>`;
+  } catch (error) {
+    panel.innerHTML = `<p class="eyebrow">Today</p><p class="today-context-error">Your live context is temporarily unavailable. Orbit will still coordinate using known availability.</p>`;
+  }
 }
 
 function homeCoordinationCopy(intent, context = {}) {
@@ -1399,28 +1414,47 @@ function homeCoordinationCopy(intent, context = {}) {
   return selected;
 }
 
+function coordinationWindowCopy(window, context, domain) {
+  if (!window) return null;
+  const target = new Date(`${window.date}T00:00:00Z`);
+  const today = new Date();
+  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const dayDelta = Math.round((target.getTime() - todayUtc) / 86400000);
+  const day = dayDelta === 0 ? 'today' : dayDelta === 1 ? 'tomorrow' : `on ${target.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
+  const duration = window.durationMinutes >= 60 && window.durationMinutes % 60 === 0
+    ? `${window.durationMinutes / 60}-hour`
+    : `${window.durationMinutes}-minute`;
+  const quality = domain === 'focus' ? 'uninterrupted ' : '';
+  const calendarEvidence = context.calendar?.liveStatus === 'live'
+    ? "that doesn't conflict with your calendar"
+    : 'that is open in the commitments and availability Orbit currently knows about';
+  return `I found a ${duration} ${quality}window ${day} between ${fmtTime(window.start)} and ${fmtTime(window.end)} ${calendarEvidence}.`;
+}
+
 function renderHomeCoordinationResult(result) {
   const intent = result.intent || {};
   const options = Array.isArray(result.options) ? result.options : [];
   const recommended = result.decision?.selectedOption || options.find(option => option.id === result.decision?.recommendedOptionId) || options[0];
   const alternatives = options.filter(option => option.id !== recommended?.id);
   const presentation = homeCoordinationCopy(intent, result.context);
+  const selectedWindow = recommended?.recommendedWindow || result.context?.feasibleWindows?.[0];
+  const evidenceTitle = coordinationWindowCopy(selectedWindow, result.context || {}, intent.classification?.domain || intent.category);
   const fieldValue = values => values?.length ? values.join(', ') : 'Not specified yet';
   const constraintValues = (intent.constraints || []).map(item => item.value || item.kind || String(item));
   const preferenceValues = (intent.preferences || []).map(item => item.value || item.kind || String(item));
-  const leadingPattern = [...(result.memory?.patterns || [])].sort((a, b) => b.count - a.count)[0];
+  const memoryInsights = result.memory?.insights || [];
   return `
     <div class="magic-result-top"><span class="preview-pill">Preview · no actions will be taken</span><button type="button" class="text-btn" data-orbit-home-reset>New coordination</button></div>
     <section class="magic-understood card">
       <p class="eyebrow">Orbit's understanding</p>
       <div class="understanding-grid"><div><span>Intent</span><strong>${escapeHtml(presentation.intent)}</strong></div><div><span>Goal</span><strong>${escapeHtml(presentation.goal)}</strong></div><div><span>People</span><strong>${escapeHtml(fieldValue(intent.participants))}</strong></div><div><span>Time</span><strong>${escapeHtml(fieldValue(intent.timeHints))}</strong></div><div><span>Constraints</span><strong>${escapeHtml(fieldValue(constraintValues))}</strong></div><div><span>Preferences</span><strong>${escapeHtml(fieldValue(preferenceValues))}</strong></div></div>
-      ${leadingPattern?.count > 1 ? `<p class="magic-memory-insight">Orbit remembers that ${escapeHtml(leadingPattern.category)} coordination is a recurring pattern for you.</p>` : ''}
+      ${memoryInsights.length ? `<aside class="magic-memory-insight"><p class="eyebrow">Orbit noticed</p><ul>${memoryInsights.map(insight => `<li>${escapeHtml(insight)}</li>`).join('')}</ul></aside>` : ''}
     </section>
     <section class="magic-recommendation card">
       <div class="magic-plan-label"><span>${I.check}</span><p class="eyebrow">Recommended plan</p></div>
-      <h2>${escapeHtml(presentation.title)}</h2>
-      <p>${escapeHtml(presentation.reason)}</p>
-      <small class="context-reasoning">${result.context?.feasibleWindows?.length ? `Compared ${result.context.feasibleWindows.length} available time windows using your current calendar context.` : 'Based on your current availability and the constraints detected.'} Details remain subject to confirmation.</small>
+      <h2>${escapeHtml(evidenceTitle || presentation.title)}</h2>
+      <p>${escapeHtml(selectedWindow ? `I checked ${result.context.feasibleWindows.length} possible windows and ranked this one first because it fits the requested duration, timing, and known commitments.` : presentation.reason)}</p>
+      <small class="context-reasoning">${selectedWindow ? `${result.context.calendar?.liveStatus === 'live' ? 'Checked against live Google Calendar availability.' : 'Checked against Orbit availability and known commitments.'} Nothing will be changed without confirmation.` : 'More context may be needed before Orbit can identify an exact time.'}</small>
       <div class="magic-actions">
         <h3>Actions Orbit would take</h3>
         <ol>${presentation.actions.map((action, index) => `<li><span>${index + 1}</span><div><strong>${escapeHtml(action)}</strong><small>Prepared for your approval</small></div></li>`).join('')}</ol>
@@ -1432,7 +1466,7 @@ function renderHomeCoordinationResult(result) {
 
 function renderClarification(result, originalIntent) {
   const questions = result.clarification?.questions || [];
-  return `<section class="magic-clarification card"><p class="eyebrow">One quick check</p><h2>I need ${questions.length === 1 ? 'one detail' : 'a few details'} before I coordinate this.</h2><p>Answer only what matters. Orbit will keep the original intent.</p><form id="orbitClarificationForm"><input type="hidden" name="originalIntent" value="${escapeHtml(originalIntent)}">${questions.map(question => `<label>${escapeHtml(question.question)}<input class="form-input" name="${escapeHtml(question.field)}" required maxlength="160" autocomplete="off"></label>`).join('')}<button class="lime-btn" type="submit">Continue</button></form></section>`;
+  return `<section class="magic-clarification card"><p class="eyebrow">Before I coordinate this</p><h2>${questions.length === 1 ? escapeHtml(questions[0].question) : 'A few details will make this plan much better.'}</h2><p>Orbit will use your answers to find a specific plan, not fill the gaps with guesses.</p><form id="orbitClarificationForm"><input type="hidden" name="originalIntent" value="${escapeHtml(originalIntent)}">${questions.map(question => `<label><span class="${questions.length === 1 ? 'sr-only' : ''}">${escapeHtml(question.question)}</span><input class="form-input" name="${escapeHtml(question.field)}" placeholder="${questions.length === 1 ? escapeHtml(question.question) : ''}" required maxlength="160" autocomplete="off"></label>`).join('')}<button class="lime-btn" type="submit">Find the best plan</button></form></section>`;
 }
 
 async function submitHomeClarification(event) {
@@ -1482,6 +1516,7 @@ function bindHomeResult(panel, intent, result) {
         const response = await api('/api/orbit-core/execute', { method: 'POST', body: { executionToken: result.execution.token, confirmed: true } });
         const destination = response.result.provider === 'google-calendar' ? 'Added to your Google Calendar.' : 'Saved in Orbit.';
         host.innerHTML = `<section class="execution-success" role="status"><span>${I.check}</span><div><p class="eyebrow">Coordinated</p><h3>${escapeHtml(response.result.action)}</h3><p>${escapeHtml(destination)} Orbit will remember this outcome for future plans.</p></div></section>`;
+        loadTodayContext();
         trackProductEvent('coordination_executed', { provider: response.result.provider, category: result.intent?.category });
       } catch (error) {
         button.disabled = false;
