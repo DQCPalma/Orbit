@@ -1114,7 +1114,9 @@ function sidebar() {
           <span>${I.chevR}${I.chevR}</span>
         </button>
       </div>
-      ${allowedPages().includes('guest') ? `<button type="button" class="create-trigger${createMenuOpen || page === 'guest' ? ' active' : ''}" data-create-menu aria-label="${escapeHtml(t('Create'))}" title="${escapeHtml(t('Create'))}" aria-haspopup="dialog" aria-expanded="${createMenuOpen}">${I.plus}<span>${t('Create')}</span></button>${window.innerWidth > 900 ? createMenu() : ''}` : ''}
+      ${allowedPages().includes('guest') ? (showFutureFeatures
+        ? `<button type="button" class="create-trigger${createMenuOpen || page === 'guest' ? ' active' : ''}" data-create-menu aria-label="${escapeHtml(t('Create'))}" title="${escapeHtml(t('Create'))}" aria-haspopup="dialog" aria-expanded="${createMenuOpen}">${I.plus}<span>${t('Create')}</span></button>${window.innerWidth > 900 ? createMenu() : ''}`
+        : `<button type="button" class="create-trigger coordinate-trigger${page === 'home' ? ' active' : ''}" data-nav="home" aria-label="Coordinate">${I.spark}<span>Coordinate</span></button>`) : ''}
       ${workspaces.length > 1 ? `
         <label class="workspace-picker">
           <span>${t('Workspace')}</span>
@@ -1147,7 +1149,9 @@ function mobileHeader() {
     <header class="mobile-app-header">
       ${logo()}
       <div class="mobile-header-actions">
-        ${allowedPages().includes('guest') ? `<button class="mobile-create-button" data-create-menu aria-haspopup="dialog" aria-expanded="${createMenuOpen}">${I.plus}<span>${t('Create')}</span></button>${window.innerWidth <= 900 ? createMenu() : ''}` : ''}
+        ${allowedPages().includes('guest') ? (showFutureFeatures
+          ? `<button class="mobile-create-button" data-create-menu aria-haspopup="dialog" aria-expanded="${createMenuOpen}">${I.plus}<span>${t('Create')}</span></button>${window.innerWidth <= 900 ? createMenu() : ''}`
+          : `<button class="mobile-create-button" data-nav="home">${I.spark}<span>Coordinate</span></button>`) : ''}
         <button class="icon-btn" data-install-app hidden title="Install Orbit">${I.plus}</button>
         <button class="mobile-avatar" data-account-menu aria-label="Open account">${userAvatar(36)}</button>
       </div>
@@ -1346,30 +1350,44 @@ function home() {
   ];
   let recent = [];
   try { recent = JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]').slice(0, 3); } catch {}
+  const todayRule = (state.availability?.weekly || []).find(rule => Number(rule.day) === new Date().getDay());
+  const availableMinutes = (todayRule?.ranges || []).reduce((total, range) => {
+    const [startHour, startMinute] = String(range[0]).split(':').map(Number);
+    const [endHour, endMinute] = String(range[1]).split(':').map(Number);
+    return total + Math.max(0, endHour * 60 + endMinute - startHour * 60 - startMinute);
+  }, 0);
+  const availableLabel = todayRule?.enabled && availableMinutes ? `About ${Math.round(availableMinutes / 60)} hours` : 'Not specified yet';
+  const upcomingCount = state.bookings.filter(booking => booking.status === 'upcoming').length;
   shell(`
     <div class="page magic-home">
-      <section class="magic-intro">
-        <p class="eyebrow">Life, coordinated.</p>
-        <h1>What would you like to coordinate today?</h1>
-        <p>Describe what you want to happen. Orbit will turn your intent into a clear plan.</p>
-      </section>
-      <section class="magic-composer card">
-        <form id="orbitHomeForm">
-          <label class="sr-only" for="orbitHomeIntent">What would you like to coordinate today?</label>
-          <textarea id="orbitHomeIntent" name="intent" rows="3" maxlength="2000" placeholder="For example, organise dinner with friends next week" required></textarea>
-          <button class="lime-btn" type="submit" data-orbit-home-submit>Coordinate</button>
-        </form>
-        <div class="magic-prompts" aria-label="Example coordination intents">
-          ${prompts.map(prompt => `<button type="button" data-orbit-home-prompt="${escapeHtml(prompt)}">${escapeHtml(prompt)}</button>`).join('')}
+      <div class="magic-layout">
+        <aside class="today-context card">
+          <p class="eyebrow">Today's context</p>
+          <dl><div><dt>Calendar</dt><dd><span class="context-dot${state.user.googleCalendarConnected ? ' connected' : ''}"></span>${state.user.googleCalendarConnected ? 'Connected' : 'Not connected'}</dd></div><div><dt>Available time today</dt><dd>${availableLabel}</dd></div><div><dt>Upcoming commitments</dt><dd>${upcomingCount}</dd></div><div><dt>Active capability</dt><dd>Scheduling</dd></div></dl>
+        </aside>
+        <div class="magic-main">
+          <section class="magic-intro"><p class="eyebrow">Life, coordinated.</p><h1>What would you like to coordinate today?</h1><p>Describe what you want to happen. Orbit will coordinate a clear way forward.</p></section>
+          <section class="magic-composer card"><form id="orbitHomeForm"><label class="sr-only" for="orbitHomeIntent">What would you like to coordinate today?</label><textarea id="orbitHomeIntent" name="intent" rows="3" maxlength="2000" placeholder="For example, organise dinner with friends next week" required></textarea><button class="lime-btn" type="submit" data-orbit-home-submit>Coordinate</button></form><div class="magic-prompts" aria-label="Example coordination intents">${prompts.map(prompt => `<button type="button" data-orbit-home-prompt="${escapeHtml(prompt)}">${escapeHtml(prompt)}</button>`).join('')}</div></section>
+          <section id="orbitHomeResult" class="magic-result" aria-live="polite" hidden></section>
+          <section id="orbitHomeRecent" class="magic-recent${recent.length ? '' : ' is-empty'}"><div><p class="eyebrow">Recent coordinations</p><span>Continue from a previous intent</span></div><div>${recent.map(item => `<button type="button" data-orbit-home-prompt="${escapeHtml(item.intent)}"><strong>${escapeHtml(item.intent)}</strong><span>${escapeHtml(item.plan)}</span></button>`).join('')}</div></section>
         </div>
-      </section>
-      <section id="orbitHomeResult" class="magic-result" aria-live="polite" hidden></section>
-      <section id="orbitHomeRecent" class="magic-recent${recent.length ? '' : ' is-empty'}">
-        <div><p class="eyebrow">Recent coordinations</p><span>Continue from a previous intent</span></div>
-        <div>${recent.map(item => `<button type="button" data-orbit-home-prompt="${escapeHtml(item.intent)}"><strong>${escapeHtml(item.intent)}</strong><span>${escapeHtml(item.plan)}</span></button>`).join('')}</div>
-      </section>
-      <footer class="magic-capabilities"><span>Scheduling available now</span><span>Family · planned</span><span>Travel · planned</span><span>Health · planned</span><button type="button" data-beta-feedback>Share feedback</button></footer>
+      </div>
+      <footer class="magic-capabilities"><div><small>Available now</small><strong>Scheduling</strong></div><div><small>Coming soon</small><span>Family</span><span>Travel</span><span>Health</span></div><button type="button" data-beta-feedback>Share feedback</button></footer>
     </div>`);
+}
+
+function homeCoordinationCopy(intent) {
+  const domain = intent.classification?.domain || intent.category || 'general';
+  const time = intent.timeHints?.join(', ') || 'Not specified yet';
+  const copy = {
+    social: { intent: 'Social coordination', goal: /dinner/i.test(intent.goal) ? 'Organise dinner' : 'Coordinate a social plan', title: `I'd coordinate a shared time ${time === 'Not specified yet' ? 'that works for everyone' : time}.`, reason: 'Why this works: it keeps the plan simple while leaving room to confirm people and timing.', actions: ['Check availability with participants', 'Suggest two time windows', 'Confirm the preferred option', 'Prepare a calendar invite', 'Share a venue suggestion'] },
+    focus: { intent: 'Focus time', goal: 'Find focus time', title: `I'd protect an uninterrupted block ${time === 'Not specified yet' ? 'in your schedule' : time}.`, reason: 'Why this works: it prioritises a continuous window and avoids known commitments.', actions: ['Find an uninterrupted time block', 'Avoid existing commitments', 'Protect the calendar slot', 'Mark it as focus time'] },
+    travel: { intent: 'Travel', goal: /holiday|vacation/i.test(intent.goal) ? 'Plan a holiday' : 'Plan travel', title: `I'd start with one balanced travel plan for ${time === 'Not specified yet' ? 'your preferred dates' : time}.`, reason: 'Why this works: it narrows the decision while keeping timing, cost, and convenience visible.', actions: ['Confirm dates and travellers', 'Compare practical travel options', 'Shortlist accommodation', 'Prepare one recommended itinerary'] },
+    health: { intent: 'Health', goal: 'Book an appointment', title: `I'd find the earliest suitable appointment ${time === 'Not specified yet' ? '' : time}.`.trim(), reason: 'Why this works: it protects the required time while accounting for family availability and travel.', actions: ['Find a suitable morning slot', 'Check family availability', 'Add a travel buffer', 'Prepare an appointment reminder'] },
+    family: { intent: 'Family', goal: 'Coordinate a family plan', title: `I'd align the family around one clear option ${time === 'Not specified yet' ? '' : time}.`.trim(), reason: 'Why this works: it reduces back-and-forth and keeps shared constraints visible.', actions: ['Check family availability', 'Suggest two practical options', 'Confirm responsibilities', 'Prepare shared reminders'] },
+    scheduling: { intent: 'Scheduling', goal: 'Schedule time together', title: `I'd propose the clearest available time ${time === 'Not specified yet' ? '' : time}.`.trim(), reason: 'Why this works: it uses available time windows and keeps participant coordination simple.', actions: ['Check participant availability', 'Avoid existing commitments', 'Suggest two time windows', 'Prepare the meeting invite'] }
+  };
+  return copy[domain] || { intent: 'Personal', goal: 'Coordinate a personal plan', title: 'I’d recommend one clear next step.', reason: 'Why this works: it keeps the plan manageable while the remaining details are confirmed.', actions: ['Review the known context', 'Clarify missing details', 'Suggest a practical option', 'Prepare the next action'] };
 }
 
 function renderHomeCoordinationResult(result) {
@@ -1377,32 +1395,29 @@ function renderHomeCoordinationResult(result) {
   const options = Array.isArray(result.options) ? result.options : [];
   const recommended = result.decision?.selectedOption || options.find(option => option.id === result.decision?.recommendedOptionId) || options[0];
   const alternatives = options.filter(option => option.id !== recommended?.id);
-  const actions = Array.isArray(result.recommendedPlan?.actions) ? result.recommendedPlan.actions : [];
-  const details = [
-    ...(intent.participants || []).map(value => `People: ${value}`),
-    ...(intent.timeHints || []).map(value => `Time: ${value}`),
-    ...(intent.constraints || []).map(item => `Constraint: ${item.value || item.kind || item}`),
-    ...(intent.preferences || []).map(item => `Preference: ${item.value || item.kind || item}`)
-  ];
+  const presentation = homeCoordinationCopy(intent);
+  const fieldValue = values => values?.length ? values.join(', ') : 'Not specified yet';
+  const constraintValues = (intent.constraints || []).map(item => item.value || item.kind || String(item));
+  const preferenceValues = (intent.preferences || []).map(item => item.value || item.kind || String(item));
   const leadingPattern = [...(result.memory?.patterns || [])].sort((a, b) => b.count - a.count)[0];
   return `
     <div class="magic-result-top"><span class="preview-pill">Preview · no actions will be taken</span><button type="button" class="text-btn" data-orbit-home-reset>New coordination</button></div>
     <section class="magic-understood card">
-      <p class="eyebrow">What Orbit understood</p>
-      <h2>${escapeHtml(intent.goal || 'Your coordination intent')}</h2>
-      <div class="magic-details">${details.length ? details.map(detail => `<span>${escapeHtml(detail)}</span>`).join('') : '<span>Flexible details</span>'}</div>
+      <p class="eyebrow">Orbit's understanding</p>
+      <div class="understanding-grid"><div><span>Intent</span><strong>${escapeHtml(presentation.intent)}</strong></div><div><span>Goal</span><strong>${escapeHtml(presentation.goal)}</strong></div><div><span>People</span><strong>${escapeHtml(fieldValue(intent.participants))}</strong></div><div><span>Time</span><strong>${escapeHtml(fieldValue(intent.timeHints))}</strong></div><div><span>Constraints</span><strong>${escapeHtml(fieldValue(constraintValues))}</strong></div><div><span>Preferences</span><strong>${escapeHtml(fieldValue(preferenceValues))}</strong></div></div>
       ${leadingPattern?.count > 1 ? `<p class="magic-memory-insight">Orbit remembers that ${escapeHtml(leadingPattern.category)} coordination is a recurring pattern for you.</p>` : ''}
     </section>
     <section class="magic-recommendation card">
       <div class="magic-plan-label"><span>${I.check}</span><p class="eyebrow">Recommended plan</p></div>
-      <h2>${escapeHtml(recommended?.title || 'A clear next step')}</h2>
-      <p>${escapeHtml(recommended?.reasoning || 'This plan best fits what Orbit currently understands.')}</p>
+      <h2>${escapeHtml(presentation.title)}</h2>
+      <p>${escapeHtml(presentation.reason)}</p>
+      <small class="context-reasoning">Based on your current availability and the constraints detected. Details remain subject to confirmation.</small>
       <div class="magic-actions">
         <h3>Actions Orbit would take</h3>
-        <ol>${actions.map(action => `<li><span>${action.order || ''}</span><div><strong>${escapeHtml(action.title || 'Planned action')}</strong><small>Prepared for your approval</small></div></li>`).join('') || '<li><div><strong>Clarify the next step</strong><small>Prepared for your approval</small></div></li>'}</ol>
+        <ol>${presentation.actions.map((action, index) => `<li><span>${index + 1}</span><div><strong>${escapeHtml(action)}</strong><small>Prepared for your approval</small></div></li>`).join('')}</ol>
       </div>
     </section>
-    ${alternatives.length ? `<section class="magic-alternatives"><div><p class="eyebrow">Other possible plans</p><h2>Alternatives</h2></div><div>${alternatives.map(option => `<article class="card"><h3>${escapeHtml(option.title)}</h3><p>${escapeHtml(option.reasoning)}</p></article>`).join('')}</div></section>` : ''}`;
+    ${alternatives.length ? `<section class="magic-alternatives"><div><p class="eyebrow">Other possible plans</p><h2>Alternatives</h2></div><div>${alternatives.map((option, index) => `<article class="card"><h3>${index === 0 ? 'A lower-effort option' : 'Confirm details before deciding'}</h3><p>${escapeHtml(option.tradeOffs?.benefits?.join(' · ') || option.reasoning)}</p></article>`).join('')}</div></section>` : ''}`;
 }
 
 async function submitHomeCoordination(event) {
@@ -1424,7 +1439,7 @@ async function submitHomeCoordination(event) {
     const result = await api('/api/orbit-core/coordinate', { method: 'POST', body: { intent } });
     const recent = (() => { try { return JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]'); } catch { return []; } })();
     localStorage.setItem('orbit_recent_coordinations', JSON.stringify([
-      { intent, plan: result.decision?.selectedOption?.title || 'Coordination plan', createdAt: result.createdAt },
+      { intent, plan: homeCoordinationCopy(result.intent || {}).title, createdAt: result.createdAt },
       ...recent.filter(item => item.intent !== intent)
     ].slice(0, 5)));
     panel.innerHTML = renderHomeCoordinationResult(result);

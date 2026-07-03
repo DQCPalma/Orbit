@@ -135,9 +135,15 @@ try {
   await page.click('[data-orbit-home-prompt="I want to organise dinner with friends next week"]');
   assert.equal(await page.locator('#orbitHomeIntent').inputValue(), 'I want to organise dinner with friends next week');
   await page.click('[data-orbit-home-submit]');
-  await assertVisible('text=What Orbit understood');
+  await assertVisible("text=Orbit's understanding");
+  await assertVisible('text=Social coordination');
+  await assertVisible('text=Organise dinner');
+  await assertVisible('text=Not specified yet');
   await assertVisible('text=Recommended plan');
   await assertVisible('text=Actions Orbit would take');
+  await assertVisible('text=Check availability with participants');
+  await assertVisible('text=Suggest two time windows');
+  assert.equal(await page.getByText('Best shared evening', { exact: true }).count(), 0, 'Home avoids generic runtime plan titles');
   await assertVisible('text=Preview · no actions will be taken');
   await assertVisible('text=Other possible plans');
   assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]')))[0].intent, 'I want to organise dinner with friends next week');
