@@ -140,6 +140,7 @@ try {
   await assertVisible('text=Actions Orbit would take');
   await assertVisible('text=Preview · no actions will be taken');
   await assertVisible('text=Other possible plans');
+  assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]')))[0].intent, 'I want to organise dinner with friends next week');
   assert.equal(await page.locator('#orbitHomeResult').getAttribute('aria-busy'), null);
   assert.equal(await page.getByText('Confidence', { exact: false }).count(), 0, 'Home does not expose technical confidence scores');
   await page.click('[data-orbit-home-reset]');

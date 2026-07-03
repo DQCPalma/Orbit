@@ -1336,6 +1336,8 @@ function home() {
     'I need to book a pediatric appointment',
     'Coordinate my pilot roster week'
   ];
+  let recent = [];
+  try { recent = JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]').slice(0, 3); } catch {}
   shell(`
     <div class="page magic-home">
       <section class="magic-intro">
@@ -1354,6 +1356,10 @@ function home() {
         </div>
       </section>
       <section id="orbitHomeResult" class="magic-result" aria-live="polite" hidden></section>
+      <section id="orbitHomeRecent" class="magic-recent${recent.length ? '' : ' is-empty'}">
+        <div><p class="eyebrow">Recent coordinations</p><span>Continue from a previous intent</span></div>
+        <div>${recent.map(item => `<button type="button" data-orbit-home-prompt="${escapeHtml(item.intent)}"><strong>${escapeHtml(item.intent)}</strong><span>${escapeHtml(item.plan)}</span></button>`).join('')}</div>
+      </section>
       <footer class="magic-capabilities"><span>Scheduling available now</span><span>Family · planned</span><span>Travel · planned</span><span>Health · planned</span></footer>
     </div>`);
 }
@@ -1370,12 +1376,14 @@ function renderHomeCoordinationResult(result) {
     ...(intent.constraints || []).map(item => `Constraint: ${item.value || item.kind || item}`),
     ...(intent.preferences || []).map(item => `Preference: ${item.value || item.kind || item}`)
   ];
+  const leadingPattern = [...(result.memory?.patterns || [])].sort((a, b) => b.count - a.count)[0];
   return `
     <div class="magic-result-top"><span class="preview-pill">Preview · no actions will be taken</span><button type="button" class="text-btn" data-orbit-home-reset>New coordination</button></div>
     <section class="magic-understood card">
       <p class="eyebrow">What Orbit understood</p>
       <h2>${escapeHtml(intent.goal || 'Your coordination intent')}</h2>
       <div class="magic-details">${details.length ? details.map(detail => `<span>${escapeHtml(detail)}</span>`).join('') : '<span>Flexible details</span>'}</div>
+      ${leadingPattern?.count > 1 ? `<p class="magic-memory-insight">Orbit remembers that ${escapeHtml(leadingPattern.category)} coordination is a recurring pattern for you.</p>` : ''}
     </section>
     <section class="magic-recommendation card">
       <div class="magic-plan-label"><span>${I.check}</span><p class="eyebrow">Recommended plan</p></div>
@@ -1404,6 +1412,11 @@ async function submitHomeCoordination(event) {
   panel.innerHTML = `<div class="magic-loading card"><span class="spinner"></span><div><strong>Building your plan</strong><p>Understanding the people, timing and constraints…</p></div></div>`;
   try {
     const result = await api('/api/orbit-core/coordinate', { method: 'POST', body: { intent } });
+    const recent = (() => { try { return JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]'); } catch { return []; } })();
+    localStorage.setItem('orbit_recent_coordinations', JSON.stringify([
+      { intent, plan: result.decision?.selectedOption?.title || 'Coordination plan', createdAt: result.createdAt },
+      ...recent.filter(item => item.intent !== intent)
+    ].slice(0, 5)));
     panel.innerHTML = renderHomeCoordinationResult(result);
     panel.querySelector('[data-orbit-home-reset]')?.addEventListener('click', () => {
       panel.hidden = true;
