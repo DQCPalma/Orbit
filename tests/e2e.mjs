@@ -130,6 +130,13 @@ try {
   assert.ok(finishButtonBox.width < 240 && finishButtonBox.height < 64);
   await page.click('text=Finish setup');
   await assertVisible('text=Workspace ready');
+  await assertVisible('text=Life, coordinated.');
+  await assertVisible('text=What Orbit coordinates');
+  await assertVisible('text=Family');
+  await assertVisible('text=Travel');
+  await assertVisible('text=Health');
+  assert.equal(await page.locator('.capability-card.is-available').count(), 1, 'Scheduling is the only active platform capability');
+  await page.click('[data-nav="scheduling"]');
   await assertVisible('text=Schedule command center');
   await assertVisible('text=Launch readiness');
   await assertVisible('text=core checks');
@@ -236,7 +243,7 @@ try {
   assert.equal(await page.evaluate(() => document.body.dataset.theme), 'light');
   await page.selectOption('select[name="language"]', { label: 'Portuguese' });
   await assertVisible('text=Guardar definições');
-  await assertVisible('text=Painel');
+  await assertVisible('text=Início');
   await assertVisible('text=Preferências do workspace');
   await assertVisible('text=Política de reservas');
   await assertVisible('text=Enviar confirmações por email');
@@ -244,7 +251,7 @@ try {
   await assertVisible('text=Guardar perfil');
   await assertVisible('text=Detalhes da conta');
   await assertVisible('text=Mensagem de boas-vindas');
-  await page.click('[data-nav="home"]');
+  await page.click('[data-nav="scheduling"]');
   await assertVisible('text=Centro de comando da agenda');
   await assertVisible('text=A tua página de reservas');
   await page.click('[data-nav="integrations"]');
@@ -322,15 +329,15 @@ try {
   await assertVisible('text=Paid Design Review');
   await assertVisible('.et-card:has-text("Paid Design Review") .et-meta:has-text("Round robin")');
 
-  await page.click('[data-nav="home"]');
+  await page.click('[data-nav="scheduling"]');
   await assertVisible('text=Your booking page');
   assert.equal(await page.locator('.bp-row[data-open-public]').count(), 1);
   await page.locator('.bp-row', { hasText: 'Customize page' }).click();
   await assertVisible('text=Profile');
-  await page.click('[data-nav="home"]');
+  await page.click('[data-nav="scheduling"]');
   await page.locator('.bp-row', { hasText: 'Booking form' }).click();
   await assertVisible('.page-title:text-is("Event Types")');
-  await page.click('[data-nav="home"]');
+  await page.click('[data-nav="scheduling"]');
   await page.locator('.bp-row', { hasText: 'Notifications & reminders' }).click();
   await assertVisible('text=Settings');
   await assertVisible('text=Notifications');

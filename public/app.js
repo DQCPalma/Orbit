@@ -480,6 +480,8 @@ function displayQuestion(question = '') {
 
 Object.assign(i18n.Portuguese, {
   Workspace: 'Workspace',
+  Home: 'Início',
+  Scheduling: 'Agenda',
   'Log out': 'Terminar sessão',
   'Schedule command center': 'Centro de comando da agenda',
   'Everything you need to run your schedule, in one place.': 'Tudo o que precisas para gerir a tua agenda, num só lugar.',
@@ -955,13 +957,13 @@ function canManageWorkspace() {
 
 function allowedPages() {
   if (showFutureFeatures) {
-    if (workspaceRole() === 'Member') return ['home', 'bookings', 'calls', 'contacts', 'team', 'guest', 'orbit-core'];
-    if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'settings', 'orbit-core'];
-    return ['home', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings', 'orbit-core'];
+    if (workspaceRole() === 'Member') return ['home', 'scheduling', 'bookings', 'calls', 'contacts', 'team', 'guest', 'orbit-core'];
+    if (workspaceRole() === 'Admin') return ['home', 'scheduling', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'settings', 'orbit-core'];
+    return ['home', 'scheduling', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings', 'orbit-core'];
   }
-  if (workspaceRole() === 'Member') return ['home', 'bookings', 'guest', 'orbit-core'];
-  if (workspaceRole() === 'Admin') return ['home', 'events', 'bookings', 'availability', 'integrations', 'guest', 'settings', 'orbit-core'];
-  return ['home', 'events', 'bookings', 'availability', 'integrations', 'guest', 'profile', 'settings', 'orbit-core'];
+  if (workspaceRole() === 'Member') return ['home', 'scheduling', 'bookings', 'guest', 'orbit-core'];
+  if (workspaceRole() === 'Admin') return ['home', 'scheduling', 'events', 'bookings', 'availability', 'integrations', 'guest', 'settings', 'orbit-core'];
+  return ['home', 'scheduling', 'events', 'bookings', 'availability', 'integrations', 'guest', 'profile', 'settings', 'orbit-core'];
 }
 
 function logo() {
@@ -1078,7 +1080,8 @@ function openCreateOption(key) {
 
 function sidebar() {
   const nav = [
-    ['home', 'Dashboard', I.home],
+    ['home', 'Home', I.home],
+    ['scheduling', 'Scheduling', I.cal],
     ['events', 'Event Types', I.events],
     ['bookings', 'Bookings', I.book],
     ['calls', 'Calls', I.video],
@@ -1143,7 +1146,7 @@ function mobileHeader() {
 function mobileNav() {
   const items = [
     ['home', 'Home', I.home],
-    ['events', 'Events', I.events],
+    ['scheduling', 'Scheduling', I.cal],
     ['bookings', 'Bookings', I.book],
     ['availability', 'Hours', I.avail]
   ].filter(item => allowedPages().includes(item[0]));
@@ -1319,6 +1322,46 @@ function launchReadiness() {
 }
 
 function home() {
+  const upcoming = state.bookings.filter(booking => booking.status === 'upcoming');
+  const capabilities = [
+    { name: 'Scheduling', description: 'Coordinate availability, bookings and meetings.', icon: I.cal, status: 'Available', route: 'scheduling' },
+    { name: 'Family', description: 'Coordinate shared plans, responsibilities and time.', icon: I.users, status: 'Future' },
+    { name: 'Travel', description: 'Coordinate itineraries, decisions and reservations.', icon: I.globe, status: 'Future' },
+    { name: 'Health', description: 'Coordinate appointments, care and follow-through.', icon: I.check, status: 'Future' },
+    { name: 'AI', description: 'Coordinate work between people and intelligent agents.', icon: I.spark, status: 'Future' }
+  ];
+  shell(`
+    <div class="page platform-home">
+      <section class="platform-hero">
+        <p class="eyebrow">Orbit Coordination OS</p>
+        <h1>Life, coordinated.</h1>
+        <p>Bring intentions, people, time and decisions into one calm place. Start with scheduling; more areas of coordination will follow.</p>
+        <button class="lime-btn" data-nav="scheduling">Open Scheduling ${I.chevR}</button>
+      </section>
+      <section class="platform-overview" aria-label="Orbit overview">
+        <div><span>Available now</span><strong>Scheduling</strong></div>
+        <div><span>Upcoming meetings</span><strong>${upcoming.length}</strong></div>
+        <div><span>Active capabilities</span><strong>1</strong></div>
+      </section>
+      <section class="platform-capabilities">
+        <div class="platform-section-head"><div><p class="eyebrow">Capabilities</p><h2>What Orbit coordinates</h2></div><p>Each capability uses the same foundation while remaining focused on its domain.</p></div>
+        <div class="capability-grid">
+          ${capabilities.map(capability => `
+            <article class="capability-card${capability.route ? ' is-available' : ' is-future'}">
+              <div class="capability-icon">${capability.icon}</div>
+              <div class="capability-copy"><div><h3>${capability.name}</h3><span>${capability.status}</span></div><p>${capability.description}</p></div>
+              ${capability.route ? `<button class="capability-open" data-nav="${capability.route}" aria-label="Open ${capability.name}">${I.chevR}</button>` : '<span class="capability-soon">Planned</span>'}
+            </article>`).join('')}
+        </div>
+      </section>
+      <section class="platform-principle card">
+        <div class="capability-icon">${I.trend}</div>
+        <div><p class="eyebrow">One platform</p><h2>Coordination is the product.</h2><p>Calendar events are one output. Orbit begins with what you intend to accomplish and keeps the surrounding context connected.</p></div>
+      </section>
+    </div>`);
+}
+
+function schedulingHome() {
   const upcoming = state.bookings.filter(b => b.status === 'upcoming');
   const activeEvents = state.eventTypes.filter(event => event.active !== false).length;
   shell(`
@@ -5106,6 +5149,7 @@ function render() {
   }
   if (page === 'onboarding') return onboarding();
   if (page === 'home') return home();
+  if (page === 'scheduling') return schedulingHome();
   if (page === 'events') return events();
   if (page === 'bookings') return bookings();
   if (page === 'calls') return calls();
