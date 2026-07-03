@@ -98,6 +98,9 @@ assert.deepEqual(temporal.intent.temporal.range, { start: '2026-07-04', end: '20
 assert.equal(temporal.intent.temporal.durationMinutes, 120);
 assert.equal(temporal.intent.temporal.preferredPeriod.label, 'morning');
 assert.equal(temporal.context.feasibleWindows[0].start, '09:00');
+assert.equal(temporal.options[0].recommendedWindow.start, '09:00');
+assert.ok(temporal.options[0].evidence.includes('no known calendar conflict'));
+assert.match(temporal.decision.explanation, /currently free/);
 
 const blockedExecution = await executeConfirmedPlan(response.recommendedPlan);
 assert.equal(blockedExecution.status, 'confirmation-required');

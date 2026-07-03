@@ -27,23 +27,34 @@ const ACTIONS = {
 export function runCoordinationEngine(intent, context) {
   const strategies = STRATEGIES[intent.category] || STRATEGIES.general;
   const baseConfidence = intent.confidence - context.gaps.length * 0.06;
+  const windows = context.feasibleWindows || [];
+  const rememberedPatterns = context.history?.patterns || [];
+  const categoryPattern = rememberedPatterns.find(item => item.category === (intent.classification?.category || intent.category));
+  const memoryBoost = Math.min(0.05, Number(categoryPattern?.count || 0) * 0.01);
   const hardConstraints = context.constraints.filter(item => (item.strength || 'hard') === 'hard');
   const conflicts = (context.calendar?.busyBlocks || []).length && intent.timeHints.length
     ? [{ kind: 'calendar', severity: 'medium', message: 'Known busy time may constrain the requested window.' }]
     : [];
-  return strategies.map((title, index) => ({
+  return strategies.map((strategyTitle, index) => {
+    const window = windows[index] || (index === 0 ? windows[0] : null);
+    const title = window ? `${window.date} at ${window.start}` : strategyTitle;
+    const fit = baseConfidence - index * 0.08 + (window ? 0.08 : 0) + memoryBoost;
+    return ({
     id: createId('option'),
     intentId: intent.id,
     title,
     strategy: index === 0 ? 'best-fit' : index === 1 ? 'lowest-friction' : 'clarify-or-fallback',
     rank: index + 1,
-    reasoning: index === 0
-      ? `Best current fit for the ${intent.category} goal while respecting known constraints.`
+    reasoning: window
+      ? `This window fits the requested range, required duration, current availability, and known busy time.`
+      : index === 0
+      ? `Best current fit for the ${intent.category} goal while respecting known constraints${categoryPattern ? ' and a repeated coordination pattern' : ''}.`
       : index === strategies.length - 1 && context.gaps.length
         ? `Reduces risk by resolving ${context.gaps.length} missing context item(s) before commitment.`
         : 'Provides a viable trade-off when the recommended option is unavailable or undesirable.',
-    confidence: clampConfidence(baseConfidence - index * 0.08),
-    score: clampConfidence(baseConfidence - index * 0.08 - conflicts.length * (index === 0 ? 0.03 : 0.01)),
+    confidence: clampConfidence(fit),
+    score: clampConfidence(fit - conflicts.length * (index === 0 ? 0.03 : 0.01)),
+    recommendedWindow: window,
     requiredActions: ACTIONS[intent.category] || ACTIONS.general,
     constraintsConsidered: context.constraints.map(constraint => constraint.kind || String(constraint)),
     assumptions: context.gaps.map(gap => `Pending: ${gap}`),
@@ -53,6 +64,12 @@ export function runCoordinationEngine(intent, context) {
     },
     conflicts,
     priorityResolution: hardConstraints.length ? 'Hard constraints take precedence; preferences break ties.' : 'Known preferences break ties between feasible plans.',
-    explanation: `Ranked ${index + 1} using feasibility, known constraints, preferences, and coordination effort.`
-  }));
+    evidence: [
+      ...(window ? ['available time window', 'no known calendar conflict'] : []),
+      ...(context.preferences.length ? ['expressed preferences'] : []),
+      ...(categoryPattern ? [`repeated ${intent.classification?.category || intent.category} pattern`] : [])
+    ],
+    explanation: `Ranked ${index + 1} using feasibility, known constraints, preferences, memory, and coordination effort.`
+  });
+  });
 }

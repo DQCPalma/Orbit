@@ -1376,9 +1376,11 @@ function home() {
     </div>`);
 }
 
-function homeCoordinationCopy(intent) {
+function homeCoordinationCopy(intent, context = {}) {
   const domain = intent.classification?.domain || intent.category || 'general';
   const time = intent.timeHints?.join(', ') || 'Not specified yet';
+  const window = context.feasibleWindows?.[0];
+  const windowLabel = window ? `${new Date(`${window.date}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' })} at ${fmtTime(window.start)}` : '';
   const copy = {
     social: { intent: 'Social coordination', goal: /dinner/i.test(intent.goal) ? 'Organise dinner' : 'Coordinate a social plan', title: `I'd coordinate a shared time ${time === 'Not specified yet' ? 'that works for everyone' : time}.`, reason: 'Why this works: it keeps the plan simple while leaving room to confirm people and timing.', actions: ['Check availability with participants', 'Suggest two time windows', 'Confirm the preferred option', 'Prepare a calendar invite', 'Share a venue suggestion'] },
     focus: { intent: 'Focus time', goal: 'Find focus time', title: `I'd protect an uninterrupted block ${time === 'Not specified yet' ? 'in your schedule' : time}.`, reason: 'Why this works: it prioritises a continuous window and avoids known commitments.', actions: ['Find an uninterrupted time block', 'Avoid existing commitments', 'Protect the calendar slot', 'Mark it as focus time'] },
@@ -1387,7 +1389,12 @@ function homeCoordinationCopy(intent) {
     family: { intent: 'Family', goal: 'Coordinate a family plan', title: `I'd align the family around one clear option ${time === 'Not specified yet' ? '' : time}.`.trim(), reason: 'Why this works: it reduces back-and-forth and keeps shared constraints visible.', actions: ['Check family availability', 'Suggest two practical options', 'Confirm responsibilities', 'Prepare shared reminders'] },
     scheduling: { intent: 'Scheduling', goal: 'Schedule time together', title: `I'd propose the clearest available time ${time === 'Not specified yet' ? '' : time}.`.trim(), reason: 'Why this works: it uses available time windows and keeps participant coordination simple.', actions: ['Check participant availability', 'Avoid existing commitments', 'Suggest two time windows', 'Prepare the meeting invite'] }
   };
-  return copy[domain] || { intent: 'Personal', goal: 'Coordinate a personal plan', title: 'I’d recommend one clear next step.', reason: 'Why this works: it keeps the plan manageable while the remaining details are confirmed.', actions: ['Review the known context', 'Clarify missing details', 'Suggest a practical option', 'Prepare the next action'] };
+  const selected = copy[domain] || { intent: 'Personal', goal: 'Coordinate a personal plan', title: 'I’d recommend one clear next step.', reason: 'Why this works: it keeps the plan manageable while the remaining details are confirmed.', actions: ['Review the known context', 'Clarify missing details', 'Suggest a practical option', 'Prepare the next action'] };
+  if (windowLabel && ['focus', 'scheduling', 'health'].includes(domain)) {
+    selected.title = `I'd recommend ${windowLabel}.`;
+    selected.reason = `Why this works: the ${window.durationMinutes}-minute window is available and avoids the commitments Orbit currently knows about.`;
+  }
+  return selected;
 }
 
 function renderHomeCoordinationResult(result) {
@@ -1395,7 +1402,7 @@ function renderHomeCoordinationResult(result) {
   const options = Array.isArray(result.options) ? result.options : [];
   const recommended = result.decision?.selectedOption || options.find(option => option.id === result.decision?.recommendedOptionId) || options[0];
   const alternatives = options.filter(option => option.id !== recommended?.id);
-  const presentation = homeCoordinationCopy(intent);
+  const presentation = homeCoordinationCopy(intent, result.context);
   const fieldValue = values => values?.length ? values.join(', ') : 'Not specified yet';
   const constraintValues = (intent.constraints || []).map(item => item.value || item.kind || String(item));
   const preferenceValues = (intent.preferences || []).map(item => item.value || item.kind || String(item));
@@ -1411,7 +1418,7 @@ function renderHomeCoordinationResult(result) {
       <div class="magic-plan-label"><span>${I.check}</span><p class="eyebrow">Recommended plan</p></div>
       <h2>${escapeHtml(presentation.title)}</h2>
       <p>${escapeHtml(presentation.reason)}</p>
-      <small class="context-reasoning">Based on your current availability and the constraints detected. Details remain subject to confirmation.</small>
+      <small class="context-reasoning">${result.context?.feasibleWindows?.length ? `Compared ${result.context.feasibleWindows.length} available time windows using your current calendar context.` : 'Based on your current availability and the constraints detected.'} Details remain subject to confirmation.</small>
       <div class="magic-actions">
         <h3>Actions Orbit would take</h3>
         <ol>${presentation.actions.map((action, index) => `<li><span>${index + 1}</span><div><strong>${escapeHtml(action)}</strong><small>Prepared for your approval</small></div></li>`).join('')}</ol>
@@ -1439,7 +1446,7 @@ async function submitHomeCoordination(event) {
     const result = await api('/api/orbit-core/coordinate', { method: 'POST', body: { intent } });
     const recent = (() => { try { return JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]'); } catch { return []; } })();
     localStorage.setItem('orbit_recent_coordinations', JSON.stringify([
-      { intent, plan: homeCoordinationCopy(result.intent || {}).title, createdAt: result.createdAt },
+      { intent, plan: homeCoordinationCopy(result.intent || {}, result.context || {}).title, createdAt: result.createdAt },
       ...recent.filter(item => item.intent !== intent)
     ].slice(0, 5)));
     panel.innerHTML = renderHomeCoordinationResult(result);

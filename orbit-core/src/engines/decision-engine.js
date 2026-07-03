@@ -10,7 +10,9 @@ export function runDecisionEngine(intent, options) {
     selectedOption: recommended,
     alternatives: rankedOptions.slice(1).map(option => option.id),
     status: 'recommended',
-    explanation: `${recommended.title} offers the best balance of feasibility, constraints, preferences, and coordination effort.`,
+    explanation: recommended.recommendedWindow
+      ? `${recommended.title} is currently free, fits the requested duration, and avoids known commitments.`
+      : `${recommended.title} offers the best balance of feasibility, constraints, preferences, memory, and coordination effort.`,
     decidedBy: 'deterministic-decision-policy',
     requiresHumanApproval: true,
     decidedAt: new Date().toISOString()
