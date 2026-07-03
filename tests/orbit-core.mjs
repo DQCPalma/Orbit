@@ -15,6 +15,11 @@ assert.deepEqual(response.intent.participants, ['Ana']);
 assert.ok(response.intent.timeHints.includes('30 minute'));
 assert.ok(response.intent.timeHints.includes('next week'));
 assert.ok(response.options.length >= 1);
+assert.deepEqual(response.options.map(option => option.rank), [1, 2, 3]);
+assert.equal(response.options[0].strategy, 'best-fit');
+assert.ok(response.options[0].tradeOffs.benefits.length);
+assert.ok(response.options[0].priorityResolution);
+assert.equal(response.decision.alternatives.length, 2);
 assert.ok(response.decision.recommendedOptionId);
 assert.ok(response.decision.explanation);
 assert.ok(response.recommendedPlan.actions.length >= 1);
@@ -52,6 +57,7 @@ const contextual = coordinate({
 });
 assert.equal(contextual.context.timezone.timezone, 'Europe/Lisbon');
 assert.equal(contextual.context.calendar.busyBlocks.length, 1);
+assert.equal(contextual.options[0].conflicts[0].kind, 'calendar');
 assert.equal(contextual.context.history.coordinations.length, 1);
 
 assert.throws(() => coordinate(''), /non-empty request/);

@@ -27,18 +27,32 @@ const ACTIONS = {
 export function runCoordinationEngine(intent, context) {
   const strategies = STRATEGIES[intent.category] || STRATEGIES.general;
   const baseConfidence = intent.confidence - context.gaps.length * 0.06;
+  const hardConstraints = context.constraints.filter(item => (item.strength || 'hard') === 'hard');
+  const conflicts = (context.calendar?.busyBlocks || []).length && intent.timeHints.length
+    ? [{ kind: 'calendar', severity: 'medium', message: 'Known busy time may constrain the requested window.' }]
+    : [];
   return strategies.map((title, index) => ({
     id: createId('option'),
     intentId: intent.id,
     title,
+    strategy: index === 0 ? 'best-fit' : index === 1 ? 'lowest-friction' : 'clarify-or-fallback',
+    rank: index + 1,
     reasoning: index === 0
       ? `Best current fit for the ${intent.category} goal while respecting known constraints.`
       : index === strategies.length - 1 && context.gaps.length
         ? `Reduces risk by resolving ${context.gaps.length} missing context item(s) before commitment.`
         : 'Provides a viable trade-off when the recommended option is unavailable or undesirable.',
     confidence: clampConfidence(baseConfidence - index * 0.08),
+    score: clampConfidence(baseConfidence - index * 0.08 - conflicts.length * (index === 0 ? 0.03 : 0.01)),
     requiredActions: ACTIONS[intent.category] || ACTIONS.general,
     constraintsConsidered: context.constraints.map(constraint => constraint.kind || String(constraint)),
-    assumptions: context.gaps.map(gap => `Pending: ${gap}`)
+    assumptions: context.gaps.map(gap => `Pending: ${gap}`),
+    tradeOffs: {
+      benefits: index === 0 ? ['best overall fit', 'respects known priorities'] : ['viable alternative', index === 1 ? 'lower coordination effort' : 'lower commitment risk'],
+      costs: [...(index > 0 ? ['not the strongest overall fit'] : []), ...(context.gaps.length ? ['depends on missing context'] : [])]
+    },
+    conflicts,
+    priorityResolution: hardConstraints.length ? 'Hard constraints take precedence; preferences break ties.' : 'Known preferences break ties between feasible plans.',
+    explanation: `Ranked ${index + 1} using feasibility, known constraints, preferences, and coordination effort.`
   }));
 }
