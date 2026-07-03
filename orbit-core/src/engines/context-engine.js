@@ -1,4 +1,5 @@
 import { createId } from '../models/types.js';
+import { collectContext, defaultContextProviders } from '../context/context-providers.js';
 
 const MOCK_RESOURCES = {
   scheduling: ['calendar availability', 'meeting location'],
@@ -14,11 +15,20 @@ const MOCK_RESOURCES = {
 
 export function runContextEngine(intent, request) {
   const supplied = request.context && typeof request.context === 'object' ? request.context : {};
+  const providers = request.contextProviders || defaultContextProviders;
+  const providerContext = collectContext(providers, { intent, request });
   return {
     id: createId('context'),
     revision: 1,
     intentId: intent.id,
-    source: 'mock-context',
+    source: 'provider-context',
+    providers: providers.map(provider => provider.id),
+    time: { ...providerContext.time, hints: intent.timeHints },
+    timezone: providerContext.timezone,
+    calendar: providerContext.calendar,
+    location: providerContext.location,
+    history: providerContext.history,
+    preferenceContext: providerContext.preferences,
     actor: { id: intent.actorId, authority: request.authority || 'recommend-only' },
     participants: intent.participants.map((name, index) => ({ id: `participant_${index + 1}`, name, availability: 'unknown' })),
     timeHints: intent.timeHints,

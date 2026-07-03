@@ -21,6 +21,9 @@ assert.ok(response.recommendedPlan.actions.length >= 1);
 assert.equal(response.recommendedPlan.mode, 'dry-run');
 assert.equal(response.recommendedPlan.actions.every(action => action.sideEffectExecuted === false), true);
 assert.equal(response.learningSignal.persistence, 'none');
+assert.deepEqual(response.context.providers, ['time', 'timezone', 'calendar', 'location', 'history', 'preferences']);
+assert.equal(response.context.timezone.timezone, 'UTC');
+assert.equal(response.context.calendar.mode, 'mock');
 
 const structured = coordinate({
   goal: 'Organise dinner with Ana and Bruno next Friday evening.',
@@ -41,6 +44,15 @@ assert.equal(family.intent.entities.location, 'Lisbon');
 
 const incomplete = coordinate('Plan a family dinner.');
 assert.ok(incomplete.intent.missingInformation.some(item => item.field === 'time'));
+
+const contextual = coordinate({
+  intent: 'Find focus time tomorrow',
+  timezone: 'Europe/Lisbon',
+  context: { busyBlocks: [{ start: '10:00', end: '11:00' }], location: 'Lisbon', history: [{ category: 'focus' }], savedPreferences: ['morning'] }
+});
+assert.equal(contextual.context.timezone.timezone, 'Europe/Lisbon');
+assert.equal(contextual.context.calendar.busyBlocks.length, 1);
+assert.equal(contextual.context.history.coordinations.length, 1);
 
 assert.throws(() => coordinate(''), /non-empty request/);
 assert.throws(() => coordinate({}), /requires text, intent, or goal/);
