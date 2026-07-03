@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { coordinate, COORDINATION_CATEGORIES } from '../orbit-core/src/index.js';
+import { coordinate, COORDINATION_CATEGORIES, MemoryService } from '../orbit-core/src/index.js';
 import { EXAMPLES, runExamples } from '../orbit-core/src/examples/run-examples.js';
 
 const response = coordinate('Schedule a 30 minute meeting with Ana next week.');
@@ -25,7 +25,7 @@ assert.ok(response.decision.explanation);
 assert.ok(response.recommendedPlan.actions.length >= 1);
 assert.equal(response.recommendedPlan.mode, 'dry-run');
 assert.equal(response.recommendedPlan.actions.every(action => action.sideEffectExecuted === false), true);
-assert.equal(response.learningSignal.persistence, 'none');
+assert.equal(response.learningSignal.persistence, 'memory-service');
 assert.deepEqual(response.context.providers, ['time', 'timezone', 'calendar', 'location', 'history', 'preferences']);
 assert.equal(response.context.timezone.timezone, 'UTC');
 assert.equal(response.context.calendar.mode, 'mock');
@@ -59,6 +59,14 @@ assert.equal(contextual.context.timezone.timezone, 'Europe/Lisbon');
 assert.equal(contextual.context.calendar.busyBlocks.length, 1);
 assert.equal(contextual.options[0].conflicts[0].kind, 'calendar');
 assert.equal(contextual.context.history.coordinations.length, 1);
+
+const memoryService = new MemoryService();
+const rememberedFirst = coordinate({ intent: 'Plan dinner tomorrow evening', actorId: 'memory_user', memoryService });
+const rememberedSecond = coordinate({ intent: 'Plan lunch next week', actorId: 'memory_user', memoryService });
+assert.equal(rememberedFirst.memory.history.length, 1);
+assert.equal(rememberedSecond.context.history.coordinations.length, 1);
+assert.equal(rememberedSecond.memory.history.length, 2);
+assert.ok(rememberedSecond.memory.patterns.some(pattern => pattern.count >= 2));
 
 assert.throws(() => coordinate(''), /non-empty request/);
 assert.throws(() => coordinate({}), /requires text, intent, or goal/);

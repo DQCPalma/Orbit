@@ -8,7 +8,7 @@ export function runLearningEngine(intent, decision, plan) {
     planId: plan.id,
     kind: 'prototype-placeholder',
     signals: [],
-    persistence: 'none',
-    message: 'Capture explicit feedback and execution outcomes after an approved plan runs.'
+    persistence: 'memory-service',
+    message: 'Coordination patterns are retained in the active memory service; explicit outcomes can refine future plans.'
   };
 }
