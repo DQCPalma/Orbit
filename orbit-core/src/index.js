@@ -10,3 +10,4 @@ export { defaultContextProviders, collectContext } from './context/context-provi
 export { buildCalendarContext } from './context/calendar-context.js';
 export { MemoryService, defaultMemoryService } from './memory/memory-service.js';
 export { DeterministicReasoner, OpenAIReasoner, AnthropicReasoner, GeminiReasoner, reasonWithFallback } from './reasoning/reasoning-service.js';
+export { createExecutionPlan, executeConfirmedPlan } from './execution/execution-service.js';

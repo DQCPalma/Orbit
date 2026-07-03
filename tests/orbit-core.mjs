@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { coordinate, COORDINATION_CATEGORIES, MemoryService, buildCalendarContext, DeterministicReasoner, OpenAIReasoner, reasonWithFallback } from '../orbit-core/src/index.js';
+import { coordinate, COORDINATION_CATEGORIES, MemoryService, buildCalendarContext, DeterministicReasoner, OpenAIReasoner, reasonWithFallback, executeConfirmedPlan } from '../orbit-core/src/index.js';
 import { EXAMPLES, runExamples } from '../orbit-core/src/examples/run-examples.js';
 
 const response = coordinate('Schedule a 30 minute meeting with Ana next week.');
@@ -25,6 +25,7 @@ assert.ok(response.decision.explanation);
 assert.ok(response.recommendedPlan.actions.length >= 1);
 assert.equal(response.recommendedPlan.mode, 'dry-run');
 assert.equal(response.recommendedPlan.actions.every(action => action.sideEffectExecuted === false), true);
+assert.equal(response.recommendedPlan.confirmation.status, 'pending');
 assert.equal(response.learningSignal.persistence, 'memory-service');
 assert.deepEqual(response.context.providers, ['time', 'timezone', 'calendar', 'location', 'history', 'preferences']);
 assert.equal(response.context.timezone.timezone, 'UTC');
@@ -87,6 +88,13 @@ const failingProvider = new OpenAIReasoner({ apiKey: 'test', fetchImpl: async ()
 const fallbackReasoning = await reasonWithFallback({ intent: response.intent, options: response.options }, [failingProvider], new DeterministicReasoner());
 assert.equal(fallbackReasoning.provider, 'deterministic');
 assert.equal(fallbackReasoning.failures[0].provider, 'openai');
+
+const blockedExecution = await executeConfirmedPlan(response.recommendedPlan);
+assert.equal(blockedExecution.status, 'confirmation-required');
+let calendarWrites = 0;
+const confirmedExecution = await executeConfirmedPlan(response.recommendedPlan, { confirmed: true, adapters: { 'calendar.create': async () => { calendarWrites += 1; return { id: 'calendar_event' }; } } });
+assert.equal(confirmedExecution.status, 'executed');
+assert.equal(calendarWrites, 1);
 
 assert.throws(() => coordinate(''), /non-empty request/);
 assert.throws(() => coordinate({}), /requires text, intent, or goal/);
