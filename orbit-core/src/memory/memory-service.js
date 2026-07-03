@@ -41,6 +41,16 @@ export class MemoryService {
     this.profile(actorId).feedback.push({ ...signal, recordedAt: new Date().toISOString() });
   }
 
+  hydrate(actorId, snapshot = {}) {
+    const profile = this.profile(actorId);
+    profile.preferences = [...new Set(snapshot.preferences || [])];
+    profile.history = (snapshot.history || []).slice(0, this.maxHistory).map(item => ({ ...item }));
+    profile.favourites = [...new Set(snapshot.favourites || [])];
+    profile.patterns = { ...(snapshot.patterns || {}) };
+    profile.feedback = (snapshot.feedback || []).map(item => ({ ...item }));
+    return this;
+  }
+
   clear(actorId) { this.users.delete(actorId); }
 }
 

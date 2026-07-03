@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import { coordinate } from './orbit-core/src/index.js';
+import { coordinate, MemoryService } from './orbit-core/src/index.js';
 import { buildCalendarContext } from './orbit-core/src/context/calendar-context.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -3710,10 +3710,26 @@ async function api(req, res, url) {
     const intent = String(payload.intent || '').trim();
     if (!intent) return send(res, 400, { error: 'Describe what you would like to coordinate.' });
     if (intent.length > 2000) return send(res, 400, { error: 'Keep the coordination request under 2,000 characters.' });
-    return send(res, 200, coordinate({
+    const persistedMemory = databaseProvider === 'supabase'
+      ? await optionalSupabaseRequest('coordination_memory', { query: `?owner_user_id=eq.${userId}&select=*&order=created_at.desc&limit=50` }) || []
+      : (db.coordinationMemory || []).filter(item => item.ownerUserId === userId).slice(-50).reverse();
+    const patterns = {};
+    const preferences = [];
+    for (const item of persistedMemory) {
+      const category = item.category || 'personal';
+      patterns[category] = (patterns[category] || 0) + 1;
+      for (const preference of item.preferences || []) if (!preferences.includes(preference)) preferences.push(preference);
+    }
+    const memoryService = new MemoryService().hydrate(actorUserId || userId, {
+      preferences,
+      patterns,
+      history: persistedMemory.map(item => ({ id: item.coordination_id || item.coordinationId, category: item.category, goal: item.goal, option: item.selected_option || item.selectedOption, createdAt: item.created_at || item.createdAt }))
+    });
+    const result = coordinate({
       intent,
       actorId: actorUserId || userId,
       requestedMode: 'advise',
+      memoryService,
       timezone: db.availability?.timezone,
       context: {
         timezone: db.availability?.timezone,
@@ -3728,7 +3744,25 @@ async function api(req, res, url) {
           ]
         })
       }
-    }));
+    });
+    const memoryRow = {
+      coordination_id: result.id,
+      owner_user_id: userId,
+      category: result.intent.classification?.category || result.intent.category,
+      goal: result.intent.goal,
+      selected_option: result.decision.selectedOption.title,
+      preferences: result.intent.preferences.map(item => item.value || String(item)),
+      created_at: result.createdAt
+    };
+    if (databaseProvider === 'supabase') {
+      await optionalSupabaseRequest('coordination_memory', { method: 'POST', body: memoryRow });
+    } else {
+      db.coordinationMemory ||= [];
+      db.coordinationMemory.push({ coordinationId: memoryRow.coordination_id, ownerUserId: userId, category: memoryRow.category, goal: memoryRow.goal, selectedOption: memoryRow.selected_option, preferences: memoryRow.preferences, createdAt: memoryRow.created_at });
+      db.coordinationMemory = db.coordinationMemory.slice(-250);
+      await writeDb(db);
+    }
+    return send(res, 200, result);
   }
 
   if (method === 'POST' && url.pathname === '/api/beta/feedback') {

@@ -68,6 +68,10 @@ assert.equal(rememberedFirst.memory.history.length, 1);
 assert.equal(rememberedSecond.context.history.coordinations.length, 1);
 assert.equal(rememberedSecond.memory.history.length, 2);
 assert.ok(rememberedSecond.memory.patterns.some(pattern => pattern.count >= 2));
+const hydratedMemory = new MemoryService().hydrate('memory_user', { preferences: ['morning'], patterns: { personal: 3 }, history: [{ id: 'old', category: 'personal', goal: 'Focus', option: 'Morning', createdAt: '2026-07-01' }] });
+const hydratedResult = coordinate({ intent: 'Find focus time tomorrow', actorId: 'memory_user', memoryService: hydratedMemory });
+assert.equal(hydratedResult.context.history.coordinations[0].goal, 'Focus');
+assert.ok(hydratedResult.memory.patterns.find(pattern => pattern.category === 'personal').count >= 4);
 
 const realCalendar = buildCalendarContext({
   bookings: [{ id: 'booking_1', eventTypeId: 'meeting', date: '2026-07-06', time: '10:00', status: 'upcoming', googleCalendarEventId: 'google_1' }],
