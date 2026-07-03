@@ -89,6 +89,12 @@ const fallbackReasoning = await reasonWithFallback({ intent: response.intent, op
 assert.equal(fallbackReasoning.provider, 'deterministic');
 assert.equal(fallbackReasoning.failures[0].provider, 'openai');
 
+const temporal = coordinate({ intent: 'Find two hours of focus time tomorrow morning', timezone: 'Europe/Lisbon', context: { now: '2026-07-03T09:00:00.000Z', calendar: { availability: { weekly: [{ day: 6, enabled: true, ranges: [['08:00', '13:00']] }] }, busyBlocks: [{ date: '2026-07-04', start: '08:00', durationMinutes: 60 }] } } });
+assert.deepEqual(temporal.intent.temporal.range, { start: '2026-07-04', end: '2026-07-04' });
+assert.equal(temporal.intent.temporal.durationMinutes, 120);
+assert.equal(temporal.intent.temporal.preferredPeriod.label, 'morning');
+assert.equal(temporal.context.feasibleWindows[0].start, '09:00');
+
 const blockedExecution = await executeConfirmedPlan(response.recommendedPlan);
 assert.equal(blockedExecution.status, 'confirmation-required');
 let calendarWrites = 0;

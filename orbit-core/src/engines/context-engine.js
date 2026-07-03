@@ -1,5 +1,6 @@
 import { createId } from '../models/types.js';
 import { collectContext, defaultContextProviders } from '../context/context-providers.js';
+import { findFeasibleWindows } from '../time/temporal-engine.js';
 
 const MOCK_RESOURCES = {
   scheduling: ['calendar availability', 'meeting location'],
@@ -26,6 +27,7 @@ export function runContextEngine(intent, request) {
     time: { ...providerContext.time, hints: intent.timeHints },
     timezone: providerContext.timezone,
     calendar: providerContext.calendar,
+    feasibleWindows: findFeasibleWindows(intent.temporal, providerContext.calendar),
     location: providerContext.location,
     history: providerContext.history,
     preferenceContext: providerContext.preferences,

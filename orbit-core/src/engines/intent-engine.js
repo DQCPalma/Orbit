@@ -1,4 +1,5 @@
 import { clampConfidence, createId } from '../models/types.js';
+import { resolveTemporalIntent } from '../time/temporal-engine.js';
 
 const CATEGORY_RULES = [
   ['health', /\b(pediatric|paediatric|doctor|clinic|appointment|medical|health)\b/i],
@@ -82,6 +83,7 @@ export function runIntentEngine(request) {
   ];
   const confidence = clampConfidence(0.55 + extractedSignals * 0.12 - missingInformation.length * 0.04);
   const entities = extractEntities(request.text, participants, timeHints);
+  const temporal = resolveTemporalIntent(request.text, { now: request.context?.now, timezone: request.context?.timezone || request.timezone || 'UTC' });
 
   return {
     id: createId('intent'),
@@ -94,6 +96,7 @@ export function runIntentEngine(request) {
     constraints: [...(request.constraints || []), ...constraints],
     preferences: [...(request.preferences || []), ...preferences],
     entities,
+    temporal,
     missingInformation,
     ambiguity: missingInformation.map(item => item.question),
     confidence,
