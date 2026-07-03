@@ -5,6 +5,11 @@ import { EXAMPLES, runExamples } from '../orbit-core/src/examples/run-examples.j
 const response = coordinate('Schedule a 30 minute meeting with Ana next week.');
 assert.equal(response.status, 'planned');
 assert.equal(response.intent.category, 'scheduling');
+assert.equal(response.intent.classification.category, 'scheduling');
+assert.equal(response.intent.entities.duration, '30 minute');
+assert.equal(response.intent.missingInformation.length, 0);
+assert.ok(response.intent.explanation);
+assert.ok(response.intent.confidence > 0 && response.intent.confidence <= 1);
 assert.equal(response.intent.goal, 'Schedule a 30 minute meeting with Ana next week');
 assert.deepEqual(response.intent.participants, ['Ana']);
 assert.ok(response.intent.timeHints.includes('30 minute'));
@@ -25,8 +30,17 @@ const structured = coordinate({
 });
 assert.equal(structured.intent.actorId, 'actor_test');
 assert.equal(structured.intent.category, 'social');
+assert.equal(structured.intent.classification.category, 'personal');
 assert.deepEqual(structured.intent.participants, ['Ana', 'Bruno']);
 assert.ok(structured.context.constraints.some(constraint => constraint.kind === 'budget'));
+
+const family = coordinate('Plan a family day with my child next month near Lisbon.');
+assert.equal(family.intent.category, 'family');
+assert.equal(family.intent.classification.category, 'family');
+assert.equal(family.intent.entities.location, 'Lisbon');
+
+const incomplete = coordinate('Plan a family dinner.');
+assert.ok(incomplete.intent.missingInformation.some(item => item.field === 'time'));
 
 assert.throws(() => coordinate(''), /non-empty request/);
 assert.throws(() => coordinate({}), /requires text, intent, or goal/);

@@ -2,6 +2,8 @@ import { createId } from '../models/types.js';
 
 const MOCK_RESOURCES = {
   scheduling: ['calendar availability', 'meeting location'],
+  family: ['family availability', 'shared responsibilities'],
+  personal: ['personal availability', 'personal commitments'],
   social: ['participant availability', 'venue availability'],
   travel: ['transport options', 'accommodation options'],
   health: ['guardian authority', 'clinic availability'],
@@ -22,7 +24,7 @@ export function runContextEngine(intent, request) {
     timeHints: intent.timeHints,
     constraints: intent.constraints,
     preferences: intent.preferences,
-    resources: supplied.resources || MOCK_RESOURCES[intent.category],
+    resources: supplied.resources || MOCK_RESOURCES[intent.category] || MOCK_RESOURCES.general,
     facts: supplied.facts || [],
     gaps: intent.ambiguity,
     assembledAt: new Date().toISOString()

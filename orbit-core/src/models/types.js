@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 export const COORDINATION_CATEGORIES = Object.freeze([
   'scheduling',
+  'family',
+  'personal',
   'social',
   'travel',
   'health',

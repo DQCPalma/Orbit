@@ -4,10 +4,16 @@ const CATEGORY_RULES = [
   ['health', /\b(pediatric|paediatric|doctor|clinic|appointment|medical|health)\b/i],
   ['workforce', /\b(pilot|roster|shift|crew|coverage|duty)\b/i],
   ['travel', /\b(holiday|vacation|trip|travel|flight|hotel)\b/i],
+  ['family', /\b(family|children|child|school|household|parents?)\b/i],
   ['focus', /\b(focus|deep work|uninterrupted|protect time)\b/i],
   ['social', /\b(dinner|lunch|friends|restaurant|party)\b/i],
   ['scheduling', /\b(meeting|meet|call|schedule|calendar)\b/i]
 ];
+
+const PRIMARY_CATEGORY = {
+  scheduling: 'scheduling', workforce: 'scheduling', family: 'family', travel: 'travel',
+  health: 'health', focus: 'personal', social: 'personal', general: 'personal'
+};
 
 const TIME_RULES = [
   /\b(today|tomorrow|tonight)\b/gi,
@@ -51,6 +57,13 @@ function extractParticipants(text, structuredParticipants = []) {
   return [...participants];
 }
 
+function extractEntities(text, participants, timeHints) {
+  const duration = text.match(/\b\d+\s*(?:minutes?|mins?|hours?|hrs?|days?|weeks?)\b/i)?.[0] || null;
+  const budget = text.match(/\b(?:under|maximum|max|budget)\s*(?:of\s*)?[€$£]?\s*\d+/i)?.[0] || null;
+  const location = text.match(/\b(?:in|near|from)\s+([A-Z][\p{L}-]+)/u)?.[1] || null;
+  return { participants, time: timeHints, duration, budget, location };
+}
+
 export function runIntentEngine(request) {
   const category = CATEGORY_RULES.find(([, pattern]) => pattern.test(request.text))?.[0] || 'general';
   const timeHints = collectMatches(request.text, TIME_RULES);
@@ -62,21 +75,29 @@ export function runIntentEngine(request) {
     .map(([kind, pattern]) => ({ kind, value: request.text.match(pattern)?.[0] || kind, weight: 0.6 }));
   const participants = extractParticipants(request.text, request.participants || []);
   const extractedSignals = Number(category !== 'general') + Number(participants.length > 0) + Number(timeHints.length > 0);
+  const missingInformation = [
+    ...(participants.length || ['focus', 'personal'].includes(category) ? [] : [{ field: 'participants', question: 'Who should be involved?' }]),
+    ...(timeHints.length ? [] : [{ field: 'time', question: 'When should this happen?' }]),
+    ...(category === 'travel' && !request.text.match(/\b(?:to|in)\s+[A-Z][\p{L}-]+/u) ? [{ field: 'destination', question: 'Where would you like to go?' }] : [])
+  ];
+  const confidence = clampConfidence(0.55 + extractedSignals * 0.12 - missingInformation.length * 0.04);
+  const entities = extractEntities(request.text, participants, timeHints);
 
   return {
     id: createId('intent'),
     category,
+    classification: { category: PRIMARY_CATEGORY[category], domain: category },
     goal: request.text.replace(/[.!?]+$/, ''),
     actorId: request.actorId,
     participants,
     timeHints,
     constraints: [...(request.constraints || []), ...constraints],
     preferences: [...(request.preferences || []), ...preferences],
-    ambiguity: [
-      ...(participants.length ? [] : ['Participants are not explicit.']),
-      ...(timeHints.length ? [] : ['Timing is not explicit.'])
-    ],
-    confidence: clampConfidence(0.55 + extractedSignals * 0.12),
+    entities,
+    missingInformation,
+    ambiguity: missingInformation.map(item => item.question),
+    confidence,
+    explanation: `Orbit classified this as ${PRIMARY_CATEGORY[category]} coordination${category !== PRIMARY_CATEGORY[category] ? ` (${category})` : ''} from the stated goal${timeHints.length ? ', timing' : ''}${participants.length ? ', and participants' : ''}.`,
     source: 'deterministic-rules',
     createdAt: new Date().toISOString()
   };
