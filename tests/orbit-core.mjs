@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { coordinate, COORDINATION_CATEGORIES, MemoryService, buildCalendarContext } from '../orbit-core/src/index.js';
+import { coordinate, COORDINATION_CATEGORIES, MemoryService, buildCalendarContext, DeterministicReasoner, OpenAIReasoner, reasonWithFallback } from '../orbit-core/src/index.js';
 import { EXAMPLES, runExamples } from '../orbit-core/src/examples/run-examples.js';
 
 const response = coordinate('Schedule a 30 minute meeting with Ana next week.');
@@ -78,6 +78,15 @@ assert.equal(realCalendar.mode, 'read-only');
 assert.equal(realCalendar.events[0].durationMinutes, 45);
 assert.equal(realCalendar.busyBlocks[0].source, 'google-calendar');
 assert.equal(realCalendar.timezone, 'Europe/Lisbon');
+
+const deterministicReasoning = await reasonWithFallback({ intent: response.intent, options: response.options });
+assert.equal(deterministicReasoning.provider, 'deterministic');
+assert.equal(deterministicReasoning.fallback, true);
+assert.equal(deterministicReasoning.advisoryOnly, true);
+const failingProvider = new OpenAIReasoner({ apiKey: 'test', fetchImpl: async () => ({ ok: false, status: 503 }) });
+const fallbackReasoning = await reasonWithFallback({ intent: response.intent, options: response.options }, [failingProvider], new DeterministicReasoner());
+assert.equal(fallbackReasoning.provider, 'deterministic');
+assert.equal(fallbackReasoning.failures[0].provider, 'openai');
 
 assert.throws(() => coordinate(''), /non-empty request/);
 assert.throws(() => coordinate({}), /requires text, intent, or goal/);
