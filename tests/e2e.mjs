@@ -165,6 +165,7 @@ try {
   });
   assert.equal(orbitCoreApi.status, 200);
   assert.equal(orbitCoreApi.body.intent.category, 'social');
+  assert.ok(['live', 'fallback', 'not-connected', 'unavailable'].includes(orbitCoreApi.body.context.calendar.liveStatus));
   assert.ok(orbitCoreApi.body.context.history.coordinations.length >= 1, 'coordination memory persists between requests');
   assert.ok(orbitCoreApi.body.options.length >= 1);
   assert.ok(orbitCoreApi.body.recommendedPlan.actions.length >= 1);

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import { coordinate, MemoryService } from './orbit-core/src/index.js';
+import { coordinate, MemoryService, resolveTemporalIntent } from './orbit-core/src/index.js';
 import { buildCalendarContext } from './orbit-core/src/context/calendar-context.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -2646,6 +2646,38 @@ async function refreshGoogleAccessToken(db, kind = 'calendar') {
   return stored.accessToken;
 }
 
+function localCalendarPart(value, timezone) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(value));
+  const part = type => parts.find(item => item.type === type)?.value;
+  return { date: `${part('year')}-${part('month')}-${part('day')}`, time: `${part('hour')}:${part('minute')}` };
+}
+
+async function googleFreeBusyContext(db, temporal) {
+  if (!db.user.googleCalendarConnected || !temporal?.range) return { status: 'not-connected', busyBlocks: [] };
+  try {
+    const accessToken = await refreshGoogleAccessToken(db, 'calendar');
+    if (!accessToken) return { status: 'unavailable', busyBlocks: [] };
+    const endExclusive = new Date(`${temporal.range.end}T00:00:00Z`);
+    endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+    const response = await fetch('https://www.googleapis.com/calendar/v3/freeBusy', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ timeMin: `${temporal.range.start}T00:00:00Z`, timeMax: endExclusive.toISOString(), timeZone: temporal.timezone, items: [{ id: 'primary' }] }),
+      signal: AbortSignal.timeout(5000)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error?.message || `Google free/busy failed (${response.status}).`);
+    const busyBlocks = (data.calendars?.primary?.busy || []).map(block => {
+      const start = localCalendarPart(block.start, temporal.timezone);
+      return { date: start.date, start: start.time, durationMinutes: Math.max(1, Math.round((new Date(block.end) - new Date(block.start)) / 60000)), source: 'google-calendar-live' };
+    });
+    return { status: 'live', busyBlocks };
+  } catch (error) {
+    console.error('Google free/busy context unavailable:', error.message);
+    return { status: 'fallback', busyBlocks: [], error: 'Live calendar availability is temporarily unavailable.' };
+  }
+}
+
 async function googleCalendarRequest(db, pathName, options = {}) {
   const accessToken = await refreshGoogleAccessToken(db, 'calendar');
   if (!accessToken) throw new Error('Google Calendar is not connected.');
@@ -3732,6 +3764,21 @@ async function api(req, res, url) {
       patterns,
       history: persistedMemory.map(item => ({ id: item.coordination_id || item.coordinationId, category: item.category, goal: item.goal, option: item.selected_option || item.selectedOption, createdAt: item.created_at || item.createdAt }))
     });
+    const temporal = resolveTemporalIntent(intent, { timezone: db.availability?.timezone || 'UTC' });
+    const localCalendar = buildCalendarContext({
+      bookings: db.bookings,
+      eventTypes: db.eventTypes,
+      availability: db.availability,
+      providers: [
+        ...(db.user.googleCalendarConnected ? ['google-calendar'] : []),
+        ...(db.integrations.some(item => item.id === 'outlook' && item.connected) ? ['microsoft-calendar'] : []),
+        'orbit'
+      ]
+    });
+    const liveCalendar = await googleFreeBusyContext(db, temporal);
+    localCalendar.busyBlocks = [...localCalendar.busyBlocks, ...liveCalendar.busyBlocks];
+    localCalendar.liveStatus = liveCalendar.status;
+    localCalendar.fallbackMessage = liveCalendar.error || null;
     const result = coordinate({
       intent,
       actorId: actorUserId || userId,
@@ -3740,16 +3787,7 @@ async function api(req, res, url) {
       timezone: db.availability?.timezone,
       context: {
         timezone: db.availability?.timezone,
-        calendar: buildCalendarContext({
-          bookings: db.bookings,
-          eventTypes: db.eventTypes,
-          availability: db.availability,
-          providers: [
-            ...(db.user.googleCalendarConnected ? ['google-calendar'] : []),
-            ...(db.integrations.some(item => item.id === 'outlook' && item.connected) ? ['microsoft-calendar'] : []),
-            'orbit'
-          ]
-        })
+        calendar: localCalendar
       }
     });
     result.originalIntent = originalIntent;
