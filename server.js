@@ -3597,6 +3597,7 @@ function workspaceMutationAllowed(db, method, pathname) {
   if (access.isOwner) return true;
   if (pathname === '/api/auth/logout' || pathname === '/api/workspaces/switch') return true;
   if (pathname === '/api/orbit-core/coordinate') return true;
+  if (pathname === '/api/beta/feedback') return true;
   const ownerOnly = [
     '/api/profile',
     '/api/account',
@@ -3728,6 +3729,17 @@ async function api(req, res, url) {
         })
       }
     }));
+  }
+
+  if (method === 'POST' && url.pathname === '/api/beta/feedback') {
+    const input = await body(req);
+    const message = String(input.message || '').trim();
+    if (message.length < 3) return send(res, 400, { error: 'Tell us a little more about your experience.' });
+    await saveSupportRequest({
+      id: crypto.randomUUID(), source: 'private_beta', topic: String(input.topic || 'Product feedback').slice(0, 80),
+      message: message.slice(0, 2000), rating: Number(input.rating || 0), ownerUserId: userId, createdAt: new Date().toISOString()
+    });
+    return send(res, 201, { ok: true, message: 'Feedback received. Thank you.' });
   }
 
   if (method === 'POST' && url.pathname === '/api/orbit-video/token') {

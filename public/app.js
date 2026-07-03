@@ -17,8 +17,16 @@ let networkIndicatorTimer = null;
 let pendingAiEventDraft = null;
 let pendingAiBookingDraft = null;
 let createMenuOpen = false;
+const productEvents = [];
 let sidebarCollapsed = localStorage.getItem('orbit_sidebar_collapsed') === 'true';
 const showFutureFeatures = localStorage.getItem('orbit_e2e_full_product') === 'true';
+
+function trackProductEvent(name, detail = {}) {
+  const event = { name, detail, at: new Date().toISOString() };
+  productEvents.push(event);
+  if (productEvents.length > 100) productEvents.shift();
+  window.dispatchEvent(new CustomEvent('orbit:analytics', { detail: event }));
+}
 
 const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>',
@@ -1360,7 +1368,7 @@ function home() {
         <div><p class="eyebrow">Recent coordinations</p><span>Continue from a previous intent</span></div>
         <div>${recent.map(item => `<button type="button" data-orbit-home-prompt="${escapeHtml(item.intent)}"><strong>${escapeHtml(item.intent)}</strong><span>${escapeHtml(item.plan)}</span></button>`).join('')}</div>
       </section>
-      <footer class="magic-capabilities"><span>Scheduling available now</span><span>Family · planned</span><span>Travel · planned</span><span>Health · planned</span></footer>
+      <footer class="magic-capabilities"><span>Scheduling available now</span><span>Family · planned</span><span>Travel · planned</span><span>Health · planned</span><button type="button" data-beta-feedback>Share feedback</button></footer>
     </div>`);
 }
 
@@ -1410,6 +1418,8 @@ async function submitHomeCoordination(event) {
   panel.hidden = false;
   panel.setAttribute('aria-busy', 'true');
   panel.innerHTML = `<div class="magic-loading card"><span class="spinner"></span><div><strong>Building your plan</strong><p>Understanding the people, timing and constraints…</p></div></div>`;
+  const startedAt = performance.now();
+  trackProductEvent('coordination_started', { length: intent.length });
   try {
     const result = await api('/api/orbit-core/coordinate', { method: 'POST', body: { intent } });
     const recent = (() => { try { return JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]'); } catch { return []; } })();
@@ -1418,6 +1428,7 @@ async function submitHomeCoordination(event) {
       ...recent.filter(item => item.intent !== intent)
     ].slice(0, 5)));
     panel.innerHTML = renderHomeCoordinationResult(result);
+    trackProductEvent('coordination_completed', { category: result.intent?.classification?.category, durationMs: Math.round(performance.now() - startedAt) });
     panel.querySelector('[data-orbit-home-reset]')?.addEventListener('click', () => {
       panel.hidden = true;
       panel.innerHTML = '';
@@ -1426,12 +1437,31 @@ async function submitHomeCoordination(event) {
     });
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
+    trackProductEvent('coordination_failed', { message: error.message, durationMs: Math.round(performance.now() - startedAt) });
     panel.innerHTML = `<div class="magic-loading card"><div><strong>Orbit could not build this plan</strong><p>${escapeHtml(error.message || 'Please try again.')}</p></div></div>`;
   } finally {
     panel.removeAttribute('aria-busy');
     button.disabled = false;
     button.textContent = 'Coordinate';
   }
+}
+
+function betaFeedbackModal() {
+  modal = `<div class="modal-backdrop" data-close-modal><section class="modal" role="dialog" aria-modal="true" aria-label="Private beta feedback" data-stop-propagation>
+    <div class="modal-head"><div><p class="eyebrow">Private beta</p><h2>Share feedback</h2></div><button class="icon-btn" data-close-modal aria-label="Close">${I.x}</button></div>
+    <form id="betaFeedbackForm" class="form-stack"><label>How useful was this experience?<select name="rating" class="form-input"><option value="5">Very useful</option><option value="4">Useful</option><option value="3">Neutral</option><option value="2">Not useful yet</option></select></label><label>What should Orbit improve?<textarea name="message" class="form-textarea" required minlength="3" maxlength="2000"></textarea></label><button class="lime-btn" type="submit">Send feedback</button></form>
+  </section></div>`;
+  render();
+}
+
+async function submitBetaFeedback(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const result = await withBusy(form.querySelector('button[type="submit"]'), 'Sending…', () => api('/api/beta/feedback', { method: 'POST', body: Object.fromEntries(new FormData(form)) }));
+  modal = '';
+  trackProductEvent('beta_feedback_submitted', { rating: Number(form.elements.rating.value) });
+  toast(result.message);
+  render();
 }
 
 function schedulingHome() {
@@ -4956,6 +4986,9 @@ function handleProfilePhoto(input) {
 }
 
 function bind() {
+  document.querySelectorAll('[data-beta-feedback]').forEach(button => { button.onclick = betaFeedbackModal; });
+  const betaFeedbackForm = $('#betaFeedbackForm');
+  if (betaFeedbackForm) betaFeedbackForm.onsubmit = submitBetaFeedback;
   document.querySelectorAll('[data-orbit-home-prompt]').forEach(button => {
     button.onclick = () => {
       const input = $('#orbitHomeIntent');
@@ -5279,6 +5312,8 @@ window.addEventListener('appinstalled', () => {
 
 window.addEventListener('online', () => document.body.classList.remove('is-offline'));
 window.addEventListener('offline', () => document.body.classList.add('is-offline'));
+window.addEventListener('error', event => trackProductEvent('client_error', { message: String(event.message || 'Unknown client error').slice(0, 240) }));
+window.addEventListener('unhandledrejection', event => trackProductEvent('client_error', { message: String(event.reason?.message || 'Unhandled request failure').slice(0, 240) }));
 document.body.classList.toggle('is-offline', !navigator.onLine);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

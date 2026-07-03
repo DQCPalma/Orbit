@@ -84,6 +84,7 @@
 .magic-loading { padding: 24px; display: flex; align-items: center; gap: 13px; }
 .magic-loading p { margin: 4px 0 0; color: var(--muted); }
 .magic-capabilities { margin: 36px auto 0; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 20px; color: var(--faint); font-size: 11px; }
+.magic-capabilities button { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }
 .magic-recent { max-width: 820px; margin: 30px auto 0; padding-top: 20px; display: grid; grid-template-columns: 190px 1fr; gap: 20px; border-top: 1px solid var(--border); }
 .magic-recent.is-empty { display: none; }
 .magic-recent > div:first-child span { color: var(--muted); font-size: 12px; }
