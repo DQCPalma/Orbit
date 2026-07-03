@@ -1079,9 +1079,11 @@ function openCreateOption(key) {
 }
 
 function sidebar() {
-  const nav = [
+  const platformNav = [
     ['home', 'Home', I.home],
     ['scheduling', 'Scheduling', I.cal],
+  ];
+  const productNav = [
     ['events', 'Event Types', I.events],
     ['bookings', 'Bookings', I.book],
     ['calls', 'Calls', I.video],
@@ -1091,9 +1093,10 @@ function sidebar() {
     ['ai', 'AI Assistant', I.spark],
     ['integrations', 'Integrations', I.integ],
     ['extensions', 'Extensions', I.ext],
-    ['profile', 'Profile', I.edit],
-    ['settings', 'Settings', I.settings],
-  ].filter(item => allowedPages().includes(item[0]));
+    ['profile', 'Profile', I.edit]
+  ];
+  const nav = [...platformNav, ...(showFutureFeatures ? productNav : []), ['settings', 'Settings', I.settings]]
+    .filter(item => allowedPages().includes(item[0]));
   const workspaces = state.workspaces || [];
   return `
     <nav class="sidebar${sidebarCollapsed ? ' collapsed' : ''}">
@@ -1144,21 +1147,25 @@ function mobileHeader() {
 }
 
 function mobileNav() {
-  const items = [
+  const items = (showFutureFeatures ? [
     ['home', 'Home', I.home],
     ['scheduling', 'Scheduling', I.cal],
     ['bookings', 'Bookings', I.book],
     ['availability', 'Hours', I.avail]
-  ].filter(item => allowedPages().includes(item[0]));
+  ] : [
+    ['home', 'Home', I.home],
+    ['scheduling', 'Scheduling', I.cal],
+    ['settings', 'Settings', I.settings]
+  ]).filter(item => allowedPages().includes(item[0]));
   return `
     <nav class="mobile-bottom-nav" aria-label="Primary navigation">
       ${items.map(item => `
         <button data-nav="${item[0]}" class="mobile-nav-item${page === item[0] ? ' active' : ''}">
           <span>${item[2]}</span><small>${t(item[1])}</small>
         </button>`).join('')}
-      <button data-mobile-more class="mobile-nav-item${['calls', 'team', 'contacts', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings'].includes(page) ? ' active' : ''}">
+      ${showFutureFeatures ? `<button data-mobile-more class="mobile-nav-item${['calls', 'team', 'contacts', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings'].includes(page) ? ' active' : ''}">
         <span>${I.dots}</span><small>More</small>
-      </button>
+      </button>` : ''}
     </nav>`;
 }
 
@@ -1322,43 +1329,96 @@ function launchReadiness() {
 }
 
 function home() {
-  const upcoming = state.bookings.filter(booking => booking.status === 'upcoming');
-  const capabilities = [
-    { name: 'Scheduling', description: 'Coordinate availability, bookings and meetings.', icon: I.cal, status: 'Available', route: 'scheduling' },
-    { name: 'Family', description: 'Coordinate shared plans, responsibilities and time.', icon: I.users, status: 'Future' },
-    { name: 'Travel', description: 'Coordinate itineraries, decisions and reservations.', icon: I.globe, status: 'Future' },
-    { name: 'Health', description: 'Coordinate appointments, care and follow-through.', icon: I.check, status: 'Future' },
-    { name: 'AI', description: 'Coordinate work between people and intelligent agents.', icon: I.spark, status: 'Future' }
+  const prompts = [
+    'I want to organise dinner with friends next week',
+    'I need two hours of focus time tomorrow',
+    'I want to plan a family holiday in August',
+    'I need to book a pediatric appointment',
+    'Coordinate my pilot roster week'
   ];
   shell(`
-    <div class="page platform-home">
-      <section class="platform-hero">
-        <p class="eyebrow">Orbit Coordination OS</p>
-        <h1>Life, coordinated.</h1>
-        <p>Bring intentions, people, time and decisions into one calm place. Start with scheduling; more areas of coordination will follow.</p>
-        <button class="lime-btn" data-nav="scheduling">Open Scheduling ${I.chevR}</button>
+    <div class="page magic-home">
+      <section class="magic-intro">
+        <p class="eyebrow">Life, coordinated.</p>
+        <h1>What would you like to coordinate today?</h1>
+        <p>Describe what you want to happen. Orbit will turn your intent into a clear plan.</p>
       </section>
-      <section class="platform-overview" aria-label="Orbit overview">
-        <div><span>Available now</span><strong>Scheduling</strong></div>
-        <div><span>Upcoming meetings</span><strong>${upcoming.length}</strong></div>
-        <div><span>Active capabilities</span><strong>1</strong></div>
-      </section>
-      <section class="platform-capabilities">
-        <div class="platform-section-head"><div><p class="eyebrow">Capabilities</p><h2>What Orbit coordinates</h2></div><p>Each capability uses the same foundation while remaining focused on its domain.</p></div>
-        <div class="capability-grid">
-          ${capabilities.map(capability => `
-            <article class="capability-card${capability.route ? ' is-available' : ' is-future'}">
-              <div class="capability-icon">${capability.icon}</div>
-              <div class="capability-copy"><div><h3>${capability.name}</h3><span>${capability.status}</span></div><p>${capability.description}</p></div>
-              ${capability.route ? `<button class="capability-open" data-nav="${capability.route}" aria-label="Open ${capability.name}">${I.chevR}</button>` : '<span class="capability-soon">Planned</span>'}
-            </article>`).join('')}
+      <section class="magic-composer card">
+        <form id="orbitHomeForm">
+          <label class="sr-only" for="orbitHomeIntent">What would you like to coordinate today?</label>
+          <textarea id="orbitHomeIntent" name="intent" rows="3" maxlength="2000" placeholder="For example, organise dinner with friends next week" required></textarea>
+          <button class="lime-btn" type="submit" data-orbit-home-submit>Coordinate</button>
+        </form>
+        <div class="magic-prompts" aria-label="Example coordination intents">
+          ${prompts.map(prompt => `<button type="button" data-orbit-home-prompt="${escapeHtml(prompt)}">${escapeHtml(prompt)}</button>`).join('')}
         </div>
       </section>
-      <section class="platform-principle card">
-        <div class="capability-icon">${I.trend}</div>
-        <div><p class="eyebrow">One platform</p><h2>Coordination is the product.</h2><p>Calendar events are one output. Orbit begins with what you intend to accomplish and keeps the surrounding context connected.</p></div>
-      </section>
+      <section id="orbitHomeResult" class="magic-result" aria-live="polite" hidden></section>
+      <footer class="magic-capabilities"><span>Scheduling available now</span><span>Family · planned</span><span>Travel · planned</span><span>Health · planned</span></footer>
     </div>`);
+}
+
+function renderHomeCoordinationResult(result) {
+  const intent = result.intent || {};
+  const options = Array.isArray(result.options) ? result.options : [];
+  const recommended = result.decision?.selectedOption || options.find(option => option.id === result.decision?.recommendedOptionId) || options[0];
+  const alternatives = options.filter(option => option.id !== recommended?.id);
+  const actions = Array.isArray(result.recommendedPlan?.actions) ? result.recommendedPlan.actions : [];
+  const details = [
+    ...(intent.participants || []).map(value => `People: ${value}`),
+    ...(intent.timeHints || []).map(value => `Time: ${value}`),
+    ...(intent.constraints || []).map(item => `Constraint: ${item.value || item.kind || item}`),
+    ...(intent.preferences || []).map(item => `Preference: ${item.value || item.kind || item}`)
+  ];
+  return `
+    <div class="magic-result-top"><span class="preview-pill">Preview · no actions will be taken</span><button type="button" class="text-btn" data-orbit-home-reset>New coordination</button></div>
+    <section class="magic-understood card">
+      <p class="eyebrow">What Orbit understood</p>
+      <h2>${escapeHtml(intent.goal || 'Your coordination intent')}</h2>
+      <div class="magic-details">${details.length ? details.map(detail => `<span>${escapeHtml(detail)}</span>`).join('') : '<span>Flexible details</span>'}</div>
+    </section>
+    <section class="magic-recommendation card">
+      <div class="magic-plan-label"><span>${I.check}</span><p class="eyebrow">Recommended plan</p></div>
+      <h2>${escapeHtml(recommended?.title || 'A clear next step')}</h2>
+      <p>${escapeHtml(recommended?.reasoning || 'This plan best fits what Orbit currently understands.')}</p>
+      <div class="magic-actions">
+        <h3>Actions Orbit would take</h3>
+        <ol>${actions.map(action => `<li><span>${action.order || ''}</span><div><strong>${escapeHtml(action.title || 'Planned action')}</strong><small>Prepared for your approval</small></div></li>`).join('') || '<li><div><strong>Clarify the next step</strong><small>Prepared for your approval</small></div></li>'}</ol>
+      </div>
+    </section>
+    ${alternatives.length ? `<section class="magic-alternatives"><div><p class="eyebrow">Other possible plans</p><h2>Alternatives</h2></div><div>${alternatives.map(option => `<article class="card"><h3>${escapeHtml(option.title)}</h3><p>${escapeHtml(option.reasoning)}</p></article>`).join('')}</div></section>` : ''}`;
+}
+
+async function submitHomeCoordination(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const input = form.elements.intent;
+  const button = form.querySelector('[data-orbit-home-submit]');
+  const panel = $('#orbitHomeResult');
+  const intent = input.value.trim();
+  if (!intent) return input.focus();
+  button.disabled = true;
+  button.textContent = 'Coordinating…';
+  panel.hidden = false;
+  panel.setAttribute('aria-busy', 'true');
+  panel.innerHTML = `<div class="magic-loading card"><span class="spinner"></span><div><strong>Building your plan</strong><p>Understanding the people, timing and constraints…</p></div></div>`;
+  try {
+    const result = await api('/api/orbit-core/coordinate', { method: 'POST', body: { intent } });
+    panel.innerHTML = renderHomeCoordinationResult(result);
+    panel.querySelector('[data-orbit-home-reset]')?.addEventListener('click', () => {
+      panel.hidden = true;
+      panel.innerHTML = '';
+      input.value = '';
+      input.focus();
+    });
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    panel.innerHTML = `<div class="magic-loading card"><div><strong>Orbit could not build this plan</strong><p>${escapeHtml(error.message || 'Please try again.')}</p></div></div>`;
+  } finally {
+    panel.removeAttribute('aria-busy');
+    button.disabled = false;
+    button.textContent = 'Coordinate';
+  }
 }
 
 function schedulingHome() {
@@ -1367,6 +1427,9 @@ function schedulingHome() {
   shell(`
     <div class="page">
       ${pageHead('Schedule command center', 'Everything you need to run your schedule, in one place.')}
+      <nav class="scheduling-shortcuts" aria-label="Scheduling sections">
+        <button data-nav="events">Event types</button><button data-nav="bookings">Bookings</button><button data-nav="availability">Availability</button><button data-nav="integrations">Integrations</button>
+      </nav>
       <div class="stat-row">
         ${statCard('Upcoming', upcoming.length, 'Meetings', I.cal)}
         ${statCard('Bookings this month', state.bookings.length, 'Confirmed', I.trend)}
@@ -4880,6 +4943,15 @@ function handleProfilePhoto(input) {
 }
 
 function bind() {
+  document.querySelectorAll('[data-orbit-home-prompt]').forEach(button => {
+    button.onclick = () => {
+      const input = $('#orbitHomeIntent');
+      input.value = button.dataset.orbitHomePrompt;
+      input.focus();
+    };
+  });
+  const orbitHomeForm = $('#orbitHomeForm');
+  if (orbitHomeForm) orbitHomeForm.onsubmit = submitHomeCoordination;
   document.querySelectorAll('[data-orbit-core-prompt]').forEach(button => {
     button.onclick = () => {
       const input = $('#orbitCoreIntent');
