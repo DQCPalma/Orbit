@@ -1423,6 +1423,7 @@ function renderHomeCoordinationResult(result) {
         <h3>Actions Orbit would take</h3>
         <ol>${presentation.actions.map((action, index) => `<li><span>${index + 1}</span><div><strong>${escapeHtml(action)}</strong><small>Prepared for your approval</small></div></li>`).join('')}</ol>
       </div>
+      ${result.execution?.available ? `<div class="coordination-execution"><div><p class="eyebrow">Ready when you are</p><strong>${escapeHtml(result.execution.action)}</strong><small>Orbit will show the exact action before anything happens.</small></div><button type="button" class="lime-btn" data-review-execution>Review and confirm</button></div><div data-execution-host></div>` : ''}
     </section>
     ${alternatives.length ? `<section class="magic-alternatives"><div><p class="eyebrow">Other possible plans</p><h2>Alternatives</h2></div><div>${alternatives.map((option, index) => `<article class="card"><h3>${index === 0 ? 'A lower-effort option' : 'Confirm details before deciding'}</h3><p>${escapeHtml(option.tradeOffs?.benefits?.join(' · ') || option.reasoning)}</p></article>`).join('')}</div></section>` : ''}`;
 }
@@ -1466,6 +1467,28 @@ function bindHomeResult(panel, intent, result) {
   });
   const recent = (() => { try { return JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]'); } catch { return []; } })();
   localStorage.setItem('orbit_recent_coordinations', JSON.stringify([{ intent, plan: homeCoordinationCopy(result.intent || {}, result.context || {}).title, createdAt: result.createdAt }, ...recent.filter(item => item.intent !== intent)].slice(0, 5)));
+  panel.querySelector('[data-review-execution]')?.addEventListener('click', () => {
+    const host = panel.querySelector('[data-execution-host]');
+    const window = result.execution.window;
+    host.innerHTML = `<section class="execution-confirmation" aria-label="Confirm coordination action"><p class="eyebrow">Confirm this action</p><h3>${escapeHtml(result.execution.action)}</h3><p>${escapeHtml(window.date)} · ${escapeHtml(window.start)}–${escapeHtml(window.end)}</p><small>Nothing happens until you confirm. Orbit will only perform this approved action.</small><div><button type="button" class="secondary-btn" data-cancel-execution>Cancel</button><button type="button" class="lime-btn" data-confirm-execution>Confirm and coordinate</button></div></section>`;
+    host.querySelector('[data-cancel-execution]').onclick = () => { host.innerHTML = ''; };
+    host.querySelector('[data-confirm-execution]').onclick = async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      button.textContent = 'Coordinating…';
+      try {
+        const response = await api('/api/orbit-core/execute', { method: 'POST', body: { executionToken: result.execution.token, confirmed: true } });
+        const destination = response.result.provider === 'google-calendar' ? 'Added to your Google Calendar.' : 'Saved in Orbit.';
+        host.innerHTML = `<section class="execution-success" role="status"><span>${I.check}</span><div><p class="eyebrow">Coordinated</p><h3>${escapeHtml(response.result.action)}</h3><p>${escapeHtml(destination)} Orbit will remember this outcome for future plans.</p></div></section>`;
+        trackProductEvent('coordination_executed', { provider: response.result.provider, category: result.intent?.category });
+      } catch (error) {
+        button.disabled = false;
+        button.textContent = 'Confirm and coordinate';
+        host.insertAdjacentHTML('beforeend', `<p class="form-error" role="alert">${escapeHtml(error.message || 'Orbit could not complete this action.')}</p>`);
+      }
+    };
+    host.querySelector('[data-confirm-execution]').focus();
+  });
 }
 
 async function submitHomeCoordination(event) {

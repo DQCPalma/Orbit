@@ -88,6 +88,19 @@
 .magic-actions li > span { width: 25px; height: 25px; display: grid; place-items: center; border: 1px solid var(--border-2); border-radius: 50%; color: var(--muted); font-size: 10px; flex: none; }
 .magic-actions strong, .magic-actions small { display: block; }
 .magic-actions small { margin-top: 2px; color: var(--muted); }
+.coordination-execution { margin-top: 22px; padding: 18px; display: flex; align-items: center; justify-content: space-between; gap: 18px; border: 1px solid var(--border-lime); border-radius: 14px; background: var(--surface-2); }
+.coordination-execution strong, .coordination-execution small { display: block; }
+.coordination-execution small { margin-top: 4px; color: var(--muted); }
+.execution-confirmation { margin-top: 12px; padding: 18px; border: 1px solid var(--border-2); border-radius: 14px; background: var(--surface); }
+.execution-confirmation h3 { margin: 5px 0; }
+.execution-confirmation > p:not(.eyebrow), .execution-confirmation > small { color: var(--muted); }
+.execution-confirmation > small { display: block; }
+.execution-confirmation > div { margin-top: 16px; display: flex; gap: 9px; }
+.execution-success { margin-top: 12px; padding: 18px; display: flex; gap: 12px; border: 1px solid var(--border-lime); border-radius: 14px; background: var(--lime-soft); }
+.execution-success > span { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--lime); color: #101407; flex: none; }
+.execution-success svg { width: 16px; height: 16px; }
+.execution-success h3 { margin: 4px 0; }
+.execution-success p:last-child { margin: 0; color: var(--text-2); }
 .magic-alternatives { margin-top: 28px; }
 .magic-alternatives > div:first-child h2 { margin: 3px 0 14px; }
 .magic-alternatives > div:last-child { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
@@ -165,6 +178,7 @@
   .magic-recent button { align-items: flex-start; flex-direction: column; gap: 4px; }
   .magic-result-top { align-items: flex-start; }
   .magic-understood, .magic-recommendation { padding: 20px; }
+  .coordination-execution { align-items: stretch; flex-direction: column; }
   .understanding-grid { grid-template-columns: 1fr; }
   .magic-alternatives > div:last-child { grid-template-columns: 1fr; }
   .magic-capabilities { margin-left: 0; align-items: flex-start; flex-direction: column; }

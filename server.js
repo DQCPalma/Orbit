@@ -2678,6 +2678,52 @@ async function googleFreeBusyContext(db, temporal) {
   }
 }
 
+function coordinationEventTitle(category, goal) {
+  if (category === 'focus') return 'Focus time';
+  if (category === 'health') return 'Appointment';
+  if (category === 'social') return goal || 'Social plan';
+  if (category === 'scheduling') return goal || 'Meeting';
+  return goal || 'Coordinated plan';
+}
+
+function coordinationAttendees(intent) {
+  return [...new Set(String(intent || '').match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [])].slice(0, 20);
+}
+
+async function executeCoordinationCalendarAction(db, execution) {
+  if (googleOAuthMode === 'mock') {
+    return {
+      provider: 'google-calendar',
+      eventId: `mock_${crypto.randomUUID()}`,
+      htmlLink: '',
+      notificationsSent: execution.attendees.length > 0
+    };
+  }
+  const event = {
+    summary: execution.title,
+    description: 'Coordinated by Orbit after explicit user confirmation.',
+    start: { dateTime: `${execution.window.date}T${execution.window.start}:00`, timeZone: execution.timezone },
+    end: { dateTime: `${execution.window.date}T${execution.window.end}:00`, timeZone: execution.timezone },
+    visibility: 'private',
+    transparency: 'opaque',
+    reminders: { useDefault: true },
+    extendedProperties: { private: { orbitCoordinationId: execution.coordinationId } }
+  };
+  if (execution.attendees.length) event.attendees = execution.attendees.map(email => ({ email }));
+  const sendUpdates = execution.attendees.length ? 'all' : 'none';
+  const created = await googleCalendarRequest(db, `/calendars/primary/events?sendUpdates=${sendUpdates}`, {
+    method: 'POST',
+    body: JSON.stringify(event),
+    signal: AbortSignal.timeout(8000)
+  });
+  return {
+    provider: 'google-calendar',
+    eventId: created.id,
+    htmlLink: created.htmlLink || '',
+    notificationsSent: execution.attendees.length > 0
+  };
+}
+
 async function googleCalendarRequest(db, pathName, options = {}) {
   const accessToken = await refreshGoogleAccessToken(db, 'calendar');
   if (!accessToken) throw new Error('Google Calendar is not connected.');
@@ -3629,6 +3675,7 @@ function workspaceMutationAllowed(db, method, pathname) {
   if (access.isOwner) return true;
   if (pathname === '/api/auth/logout' || pathname === '/api/workspaces/switch') return true;
   if (pathname === '/api/orbit-core/coordinate') return true;
+  if (pathname === '/api/orbit-core/execute') return true;
   if (pathname === '/api/beta/feedback') return true;
   const ownerOnly = [
     '/api/profile',
@@ -3756,13 +3803,14 @@ async function api(req, res, url) {
     const preferences = [];
     for (const item of persistedMemory) {
       const category = item.category || 'personal';
-      patterns[category] = (patterns[category] || 0) + 1;
+      const wasExecuted = (item.execution_status || item.executionStatus) === 'executed';
+      patterns[category] = (patterns[category] || 0) + (wasExecuted ? 2 : 1);
       for (const preference of item.preferences || []) if (!preferences.includes(preference)) preferences.push(preference);
     }
     const memoryService = new MemoryService().hydrate(actorUserId || userId, {
       preferences,
       patterns,
-      history: persistedMemory.map(item => ({ id: item.coordination_id || item.coordinationId, category: item.category, goal: item.goal, option: item.selected_option || item.selectedOption, createdAt: item.created_at || item.createdAt }))
+      history: persistedMemory.map(item => ({ id: item.coordination_id || item.coordinationId, category: item.category, goal: item.goal, option: item.selected_option || item.selectedOption, executionStatus: item.execution_status || item.executionStatus || 'planned', outcome: item.execution_result || item.executionResult || null, createdAt: item.created_at || item.createdAt }))
     });
     const temporal = resolveTemporalIntent(intent, { timezone: db.availability?.timezone || 'UTC' });
     const localCalendar = buildCalendarContext({
@@ -3796,6 +3844,31 @@ async function api(req, res, url) {
       questions: result.intent.missingInformation.slice(0, 3)
     };
     if (result.clarification.required) result.status = 'needs-clarification';
+    const selectedWindow = result.decision?.selectedOption?.recommendedWindow;
+    const category = result.intent.classification?.category || result.intent.category;
+    if (!result.clarification.required && selectedWindow?.date && selectedWindow?.start && selectedWindow?.end) {
+      const executionPayload = {
+        purpose: 'coordination-execution',
+        coordinationId: result.id,
+        ownerUserId: userId,
+        category,
+        title: coordinationEventTitle(category, result.intent.goal),
+        timezone: result.context.timezone || db.availability?.timezone || 'UTC',
+        window: { date: selectedWindow.date, start: selectedWindow.start, end: selectedWindow.end },
+        attendees: coordinationAttendees(intent),
+        exp: Math.floor(Date.now() / 1000) + 15 * 60
+      };
+      result.execution = {
+        available: true,
+        action: db.user.googleCalendarConnected ? 'Create this calendar commitment' : 'Save this coordination result',
+        requiresConfirmation: true,
+        provider: db.user.googleCalendarConnected ? 'google-calendar' : 'orbit',
+        window: executionPayload.window,
+        token: signedJsonToken(executionPayload)
+      };
+    } else {
+      result.execution = { available: false, requiresConfirmation: true, reason: result.clarification.required ? 'Clarification is required first.' : 'No executable time window is available yet.' };
+    }
     const memoryRow = {
       coordination_id: result.id,
       owner_user_id: userId,
@@ -3814,6 +3887,58 @@ async function api(req, res, url) {
       await writeDb(db);
     }
     return send(res, 200, result);
+  }
+
+  if (method === 'POST' && url.pathname === '/api/orbit-core/execute') {
+    if (!allowRequest(req, 'orbit-core-execute', 30)) {
+      res.setHeader('Retry-After', '60');
+      return send(res, 429, { error: 'Too many execution requests. Please wait a minute and try again.' });
+    }
+    const input = await body(req);
+    if (input.confirmed !== true) return send(res, 400, { error: 'Explicit confirmation is required before Orbit can take this action.' });
+    const execution = verifySignedJsonToken(input.executionToken);
+    if (!execution || execution.purpose !== 'coordination-execution' || execution.ownerUserId !== userId) {
+      return send(res, 400, { error: 'This confirmation has expired or is not valid. Build the plan again.' });
+    }
+
+    let memory;
+    if (databaseProvider === 'supabase') {
+      memory = (await optionalSupabaseRequest('coordination_memory', { query: `?coordination_id=eq.${encodeURIComponent(execution.coordinationId)}&owner_user_id=eq.${userId}&select=*&limit=1` }) || [])[0];
+    } else {
+      memory = (db.coordinationMemory || []).find(item => item.coordinationId === execution.coordinationId && item.ownerUserId === userId);
+    }
+    if (!memory) return send(res, 404, { error: 'This coordination plan is no longer available. Build it again.' });
+    const previousResult = memory.execution_result || memory.executionResult;
+    if ((memory.execution_status || memory.executionStatus) === 'executed' && previousResult) {
+      return send(res, 200, { status: 'executed', result: previousResult, learned: true, idempotent: true });
+    }
+
+    try {
+      const result = db.user.googleCalendarConnected
+        ? await executeCoordinationCalendarAction(db, execution)
+        : { provider: 'orbit', saved: true, notificationsSent: false };
+      const executedAt = new Date().toISOString();
+      const executionResult = { ...result, action: execution.title, window: execution.window, executedAt };
+      if (databaseProvider === 'supabase') {
+        await optionalSupabaseRequest('coordination_memory', {
+          method: 'PATCH',
+          query: `?coordination_id=eq.${encodeURIComponent(execution.coordinationId)}&owner_user_id=eq.${userId}`,
+          body: { execution_status: 'executed', execution_result: executionResult, updated_at: executedAt }
+        });
+      } else {
+        memory.executionStatus = 'executed';
+        memory.executionResult = executionResult;
+        memory.updatedAt = executedAt;
+        db.coordinationExecutions ||= [];
+        db.coordinationExecutions.push({ coordinationId: execution.coordinationId, ownerUserId: userId, ...executionResult });
+        db.coordinationExecutions = db.coordinationExecutions.slice(-250);
+        await writeDb(db);
+      }
+      return send(res, 200, { status: 'executed', result: executionResult, learned: true, idempotent: false });
+    } catch (error) {
+      console.error('Orbit Core execution failed:', error.message);
+      return send(res, 502, { error: `Orbit could not complete the approved action: ${error.message}` });
+    }
   }
 
   if (method === 'POST' && url.pathname === '/api/beta/feedback') {

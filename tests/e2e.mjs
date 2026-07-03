@@ -146,6 +146,13 @@ try {
   assert.equal(await page.getByText('Best shared evening', { exact: true }).count(), 0, 'Home avoids generic runtime plan titles');
   await assertVisible('text=Preview · no actions will be taken');
   await assertVisible('text=Other possible plans');
+  await assertVisible('text=Review and confirm');
+  await page.click('[data-review-execution]');
+  await assertVisible('text=Confirm this action');
+  await assertVisible('text=Nothing happens until you confirm.');
+  await page.click('[data-confirm-execution]');
+  await assertVisible('text=Coordinated');
+  await assertVisible('text=Orbit will remember this outcome');
   assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('orbit_recent_coordinations') || '[]')))[0].intent, 'I want to organise dinner with friends next week');
   assert.equal(await page.locator('#orbitHomeResult').getAttribute('aria-busy'), null);
   assert.equal(await page.getByText('Confidence', { exact: false }).count(), 0, 'Home does not expose technical confidence scores');
@@ -169,6 +176,18 @@ try {
   assert.ok(orbitCoreApi.body.context.history.coordinations.length >= 1, 'coordination memory persists between requests');
   assert.ok(orbitCoreApi.body.options.length >= 1);
   assert.ok(orbitCoreApi.body.recommendedPlan.actions.length >= 1);
+  assert.equal(orbitCoreApi.body.execution.requiresConfirmation, true);
+  const executionApi = await page.evaluate(async executionToken => {
+    const rejectedResponse = await fetch('/api/orbit-core/execute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ executionToken, confirmed: false }) });
+    const confirmedResponse = await fetch('/api/orbit-core/execute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ executionToken, confirmed: true }) });
+    const repeatedResponse = await fetch('/api/orbit-core/execute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ executionToken, confirmed: true }) });
+    return { rejected: { status: rejectedResponse.status, body: await rejectedResponse.json() }, confirmed: { status: confirmedResponse.status, body: await confirmedResponse.json() }, repeated: { status: repeatedResponse.status, body: await repeatedResponse.json() } };
+  }, orbitCoreApi.body.execution.token);
+  assert.equal(executionApi.rejected.status, 400);
+  assert.match(executionApi.rejected.body.error, /confirmation/i);
+  assert.equal(executionApi.confirmed.status, 200);
+  assert.equal(executionApi.confirmed.body.learned, true);
+  assert.equal(executionApi.repeated.body.idempotent, true);
   const clarificationApi = await page.evaluate(async () => {
     const first = await fetch('/api/orbit-core/coordinate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intent: 'Book a pediatric appointment' }) }).then(response => response.json());
     const resolved = await fetch('/api/orbit-core/coordinate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intent: 'Book a pediatric appointment', clarificationAnswers: { participants: 'my child', time: 'tomorrow morning' } }) }).then(response => response.json());
