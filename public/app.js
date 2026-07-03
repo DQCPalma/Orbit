@@ -1456,8 +1456,8 @@ function renderHomeCoordinationResult(result) {
     </section>
     <section class="magic-recommendation card">
       <div class="magic-plan-label"><span>${I.check}</span><p class="eyebrow">Recommended plan</p></div>
-      <h2>${escapeHtml(evidenceTitle || presentation.title)}</h2>
-      <p>${escapeHtml(selectedWindow ? `I checked ${result.context.feasibleWindows.length} possible windows and ranked this one first because it fits the requested duration, timing, and known commitments.` : presentation.reason)}</p>
+      <h2>${escapeHtml(evidenceTitle || result.response?.answer || presentation.title)}</h2>
+      <p>${escapeHtml(selectedWindow ? `I checked ${result.context.feasibleWindows.length} possible windows and ranked this one first because it fits the requested duration, timing, and known commitments.` : result.response?.why || presentation.reason)}</p>
       <small class="context-reasoning">${selectedWindow ? `${result.context.calendar?.liveStatus === 'live' ? 'Checked against live Google Calendar availability.' : 'Checked against Orbit availability and known commitments.'} Nothing will be changed without confirmation.` : 'More context may be needed before Orbit can identify an exact time.'}</small>
       ${result.context?.intelligence ? `<details class="coordination-reasoning"><summary>What I considered</summary><div><p>${escapeHtml(result.context.intelligence.consequenceSummary)}</p><ul>${result.context.intelligence.impactsConsidered.slice(0, 5).map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>${result.context.intelligence.risks.length ? `<strong>Needs attention</strong><ul>${result.context.intelligence.risks.map(risk => `<li>${escapeHtml(risk.message)}</li>`).join('')}</ul>` : ''}</div></details>` : ''}
       <div class="magic-actions">

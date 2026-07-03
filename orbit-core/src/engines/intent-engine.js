@@ -49,7 +49,7 @@ function collectMatches(text, patterns) {
 
 function extractParticipants(text, structuredParticipants = []) {
   const participants = new Set(structuredParticipants.map(String));
-  const withMatch = text.match(/\bwith\s+([^,.]+?)(?:\s+(?:today|tomorrow|this|next|before|by|at|in)\b|$)/i);
+  const withMatch = text.match(/\bwith\s+([^,.]+?)(?=,|\.|$|\s+(?:today|tomorrow|this|next|before|by|at|in)\b)/i);
   if (withMatch) {
     withMatch[1].split(/\s*(?:,|\band\b)\s*/i).filter(Boolean).forEach(name => participants.add(name.trim()));
   }

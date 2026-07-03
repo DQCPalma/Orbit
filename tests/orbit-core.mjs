@@ -27,6 +27,10 @@ assert.equal(response.recommendedPlan.mode, 'dry-run');
 assert.equal(response.recommendedPlan.actions.every(action => action.sideEffectExecuted === false), true);
 assert.equal(response.recommendedPlan.confirmation.status, 'pending');
 assert.equal(response.learningSignal.persistence, 'memory-service');
+assert.equal(response.learningSignal.commitOn, 'successful-confirmed-execution');
+assert.equal(response.learningSignal.minimumObservations, 2);
+assert.equal(response.response.status, 'ready-for-confirmation');
+assert.match(response.response.answer, /practical time/);
 assert.deepEqual(response.context.providers, ['time', 'timezone', 'calendar', 'location', 'history', 'preferences']);
 assert.equal(response.context.timezone.timezone, 'UTC');
 assert.equal(response.context.calendar.mode, 'mock');
@@ -60,6 +64,7 @@ assert.deepEqual(focusClarification.intent.missingInformation.find(item => item.
 const familyCoordination = coordinate('Coordinate school pickup for my children tomorrow afternoon.');
 assert.equal(familyCoordination.intent.category, 'family');
 assert.equal(familyCoordination.context.intelligence.type, 'family-logistics');
+assert.match(familyCoordination.response.answer, /family plan/);
 assert.ok(familyCoordination.context.intelligence.impactsConsidered.includes('care coverage'));
 assert.ok(familyCoordination.context.intelligence.risks.some(risk => risk.kind === 'care-coverage'));
 
@@ -67,14 +72,16 @@ const workCoordination = coordinate('Protect two hours for the project deadline 
 assert.equal(workCoordination.intent.category, 'work');
 assert.ok(workCoordination.context.intelligence.impactsConsidered.includes('context switching'));
 
-const travelCoordination = coordinate('Plan a family flight to Paris in August with a layover.');
+const travelCoordination = coordinate('Plan a flight to Paris in August with Ana and Bruno, including a layover.');
 assert.equal(travelCoordination.intent.category, 'travel');
 assert.equal(travelCoordination.context.intelligence.type, 'door-to-door-travel');
+assert.match(travelCoordination.response.answer, /door-to-door travel plan/);
 assert.ok(travelCoordination.context.intelligence.risks.some(risk => risk.kind === 'connection-risk'));
 
 const pilotCoordination = coordinate('Coordinate my pilot standby roster next week with a night duty and commute.');
 assert.equal(pilotCoordination.intent.category, 'workforce');
 assert.equal(pilotCoordination.context.intelligence.type, 'aviation-operations');
+assert.match(pilotCoordination.response.answer, /operational coordination plan/);
 assert.equal(pilotCoordination.context.intelligence.authority, 'explicit-human-confirmation');
 assert.ok(pilotCoordination.context.intelligence.risks.some(risk => risk.kind === 'fatigue-review'));
 
@@ -126,6 +133,7 @@ assert.equal(temporal.intent.temporal.durationMinutes, 120);
 assert.equal(temporal.intent.temporal.preferredPeriod.label, 'morning');
 assert.equal(temporal.context.feasibleWindows[0].start, '09:00');
 assert.equal(temporal.options[0].recommendedWindow.start, '09:00');
+assert.match(temporal.response.answer, /I found a 2-hour window on 2026-07-04 from 09:00 to 11:00/);
 assert.ok(temporal.options[0].evidence.includes('no known calendar conflict'));
 assert.match(temporal.decision.explanation, /currently free/);
 

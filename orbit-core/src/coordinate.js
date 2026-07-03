@@ -5,6 +5,7 @@ import { runCoordinationEngine } from './engines/coordination-engine.js';
 import { runDecisionEngine } from './engines/decision-engine.js';
 import { runExecutionEngine } from './engines/execution-engine.js';
 import { runLearningEngine } from './engines/learning-engine.js';
+import { runResponseEngine } from './engines/response-engine.js';
 import { defaultMemoryService } from './memory/memory-service.js';
 
 export function coordinate(input) {
@@ -19,6 +20,7 @@ export function coordinate(input) {
   const decision = assertEngineResult(runDecisionEngine(intent, options), 'Decision Engine');
   const plan = assertEngineResult(runExecutionEngine(decision), 'Execution Engine');
   const learningSignal = assertEngineResult(runLearningEngine(intent, decision, plan), 'Learning Engine');
+  const responseMessage = assertEngineResult(runResponseEngine(intent, context, decision), 'Response Engine');
 
   const response = {
     id: createId('coordination'),
@@ -34,6 +36,7 @@ export function coordinate(input) {
     decision,
     recommendedPlan: plan,
     learningSignal,
+    response: responseMessage,
     createdAt: new Date().toISOString()
   };
   response.memory = memoryService.remember(request.actorId, response);
