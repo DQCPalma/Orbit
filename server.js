@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { coordinate } from './orbit-core/src/index.js';
+import { buildCalendarContext } from './orbit-core/src/context/calendar-context.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, 'public');
@@ -3595,6 +3596,7 @@ function workspaceMutationAllowed(db, method, pathname) {
   const access = db.access || { role: 'Owner', isOwner: true, canManage: true };
   if (access.isOwner) return true;
   if (pathname === '/api/auth/logout' || pathname === '/api/workspaces/switch') return true;
+  if (pathname === '/api/orbit-core/coordinate') return true;
   const ownerOnly = [
     '/api/profile',
     '/api/account',
@@ -3669,7 +3671,6 @@ async function api(req, res, url) {
     url.pathname === '/api/health' ||
     url.pathname === '/api/cron/reminders' ||
     url.pathname === '/api/orbit-video/token' ||
-    url.pathname === '/api/orbit-core/coordinate' ||
     url.pathname.startsWith('/api/public/') ||
     url.pathname === '/api/support/contact' ||
     url.pathname === '/api/oauth/google/status' ||
@@ -3711,7 +3712,21 @@ async function api(req, res, url) {
     return send(res, 200, coordinate({
       intent,
       actorId: actorUserId || userId,
-      requestedMode: 'advise'
+      requestedMode: 'advise',
+      timezone: db.availability?.timezone,
+      context: {
+        timezone: db.availability?.timezone,
+        calendar: buildCalendarContext({
+          bookings: db.bookings,
+          eventTypes: db.eventTypes,
+          availability: db.availability,
+          providers: [
+            ...(db.user.googleCalendarConnected ? ['google-calendar'] : []),
+            ...(db.integrations.some(item => item.id === 'outlook' && item.connected) ? ['microsoft-calendar'] : []),
+            'orbit'
+          ]
+        })
+      }
     }));
   }
 

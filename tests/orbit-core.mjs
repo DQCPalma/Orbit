@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { coordinate, COORDINATION_CATEGORIES, MemoryService } from '../orbit-core/src/index.js';
+import { coordinate, COORDINATION_CATEGORIES, MemoryService, buildCalendarContext } from '../orbit-core/src/index.js';
 import { EXAMPLES, runExamples } from '../orbit-core/src/examples/run-examples.js';
 
 const response = coordinate('Schedule a 30 minute meeting with Ana next week.');
@@ -67,6 +67,17 @@ assert.equal(rememberedFirst.memory.history.length, 1);
 assert.equal(rememberedSecond.context.history.coordinations.length, 1);
 assert.equal(rememberedSecond.memory.history.length, 2);
 assert.ok(rememberedSecond.memory.patterns.some(pattern => pattern.count >= 2));
+
+const realCalendar = buildCalendarContext({
+  bookings: [{ id: 'booking_1', eventTypeId: 'meeting', date: '2026-07-06', time: '10:00', status: 'upcoming', googleCalendarEventId: 'google_1' }],
+  eventTypes: [{ id: 'meeting', duration: 45 }],
+  availability: { timezone: 'Europe/Lisbon', weekly: [{ day: 1, enabled: true }] },
+  providers: ['google-calendar']
+});
+assert.equal(realCalendar.mode, 'read-only');
+assert.equal(realCalendar.events[0].durationMinutes, 45);
+assert.equal(realCalendar.busyBlocks[0].source, 'google-calendar');
+assert.equal(realCalendar.timezone, 'Europe/Lisbon');
 
 assert.throws(() => coordinate(''), /non-empty request/);
 assert.throws(() => coordinate({}), /requires text, intent, or goal/);

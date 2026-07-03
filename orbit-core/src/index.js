@@ -7,4 +7,5 @@ export { runDecisionEngine } from './engines/decision-engine.js';
 export { runExecutionEngine } from './engines/execution-engine.js';
 export { runLearningEngine } from './engines/learning-engine.js';
 export { defaultContextProviders, collectContext } from './context/context-providers.js';
+export { buildCalendarContext } from './context/calendar-context.js';
 export { MemoryService, defaultMemoryService } from './memory/memory-service.js';
