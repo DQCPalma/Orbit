@@ -3,6 +3,8 @@
 **Version:** 1.0  
 **Status:** Architectural
 
+For the current public release gates, ownership, and launch decision record, use [Public Launch Readiness](public-launch-readiness.md).
+
 ## Product
 
 Core journey completes without assistance; public booking is clear on desktop and mobile; time zones are explicit; cancellation and rescheduling work; empty, loading, stale, and failure states have recovery.
