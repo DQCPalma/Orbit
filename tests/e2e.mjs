@@ -148,7 +148,7 @@ try {
   await assertVisible('text=Recommended plan');
   await assertVisible('text=I found a');
   await assertVisible('text=between');
-  await assertVisible('text=Actions Orbit would take');
+  await assertVisible('text=How Orbit would coordinate this');
   await assertVisible('text=Check availability with participants');
   await assertVisible('text=Suggest two time windows');
   assert.equal(await page.getByText('Best shared evening', { exact: true }).count(), 0, 'Home avoids generic runtime plan titles');
@@ -195,11 +195,15 @@ try {
   assert.match(executionApi.rejected.body.error, /confirmation/i);
   assert.equal(executionApi.confirmed.status, 200);
   assert.equal(executionApi.confirmed.body.learned, true);
+  assert.match(executionApi.confirmed.body.message, /Done|Saved/);
   assert.equal(executionApi.repeated.body.idempotent, true);
   const memoryInsightApi = await page.evaluate(async () => {
     const coordinate = intent => fetch('/api/orbit-core/coordinate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intent }) }).then(response => response.json());
-    await coordinate('Find two hours of focus time next Monday morning');
-    await coordinate('Find two hours of focus time next Monday morning');
+    const execute = token => fetch('/api/orbit-core/execute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ executionToken: token, confirmed: true }) }).then(response => response.json());
+    const first = await coordinate('Find two hours of focus time next Monday morning');
+    await execute(first.execution.token);
+    const second = await coordinate('Find two hours of focus time next Monday morning');
+    await execute(second.execution.token);
     return coordinate('Find two hours of focus time next Monday morning');
   });
   assert.ok(memoryInsightApi.memory.insights.some(insight => /usually schedule focus work in the morning/i.test(insight)));

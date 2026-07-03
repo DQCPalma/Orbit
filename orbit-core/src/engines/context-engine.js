@@ -1,6 +1,7 @@
 import { createId } from '../models/types.js';
 import { collectContext, defaultContextProviders } from '../context/context-providers.js';
 import { findFeasibleWindows } from '../time/temporal-engine.js';
+import { buildDomainIntelligence } from '../intelligence/domain-intelligence.js';
 
 const MOCK_RESOURCES = {
   scheduling: ['calendar availability', 'meeting location'],
@@ -10,6 +11,7 @@ const MOCK_RESOURCES = {
   travel: ['transport options', 'accommodation options'],
   health: ['guardian authority', 'clinic availability'],
   focus: ['personal calendar', 'focus block'],
+  work: ['work calendar', 'project commitments', 'focus capacity'],
   workforce: ['qualified participants', 'roster slots'],
   general: ['participant availability']
 };
@@ -18,7 +20,7 @@ export function runContextEngine(intent, request) {
   const supplied = request.context && typeof request.context === 'object' ? request.context : {};
   const providers = request.contextProviders || defaultContextProviders;
   const providerContext = collectContext(providers, { intent, request });
-  return {
+  const context = {
     id: createId('context'),
     revision: 1,
     intentId: intent.id,
@@ -41,4 +43,6 @@ export function runContextEngine(intent, request) {
     gaps: intent.ambiguity,
     assembledAt: new Date().toISOString()
   };
+  context.intelligence = buildDomainIntelligence(intent, context);
+  return context;
 }

@@ -8,6 +8,7 @@ export const COORDINATION_CATEGORIES = Object.freeze([
   'travel',
   'health',
   'focus',
+  'work',
   'workforce',
   'general'
 ]);

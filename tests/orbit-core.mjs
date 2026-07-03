@@ -55,6 +55,28 @@ assert.deepEqual(socialClarification.intent.missingInformation.map(item => item.
 assert.match(socialClarification.intent.missingInformation[0].question, /Which friends/);
 const focusClarification = coordinate('Find focus time tomorrow.');
 assert.ok(focusClarification.intent.missingInformation.some(item => item.field === 'duration'));
+assert.deepEqual(focusClarification.intent.missingInformation.find(item => item.field === 'duration').options, ['30 minutes', '1 hour', '2 hours']);
+
+const familyCoordination = coordinate('Coordinate school pickup for my children tomorrow afternoon.');
+assert.equal(familyCoordination.intent.category, 'family');
+assert.equal(familyCoordination.context.intelligence.type, 'family-logistics');
+assert.ok(familyCoordination.context.intelligence.impactsConsidered.includes('care coverage'));
+assert.ok(familyCoordination.context.intelligence.risks.some(risk => risk.kind === 'care-coverage'));
+
+const workCoordination = coordinate('Protect two hours for the project deadline tomorrow morning.');
+assert.equal(workCoordination.intent.category, 'work');
+assert.ok(workCoordination.context.intelligence.impactsConsidered.includes('context switching'));
+
+const travelCoordination = coordinate('Plan a family flight to Paris in August with a layover.');
+assert.equal(travelCoordination.intent.category, 'travel');
+assert.equal(travelCoordination.context.intelligence.type, 'door-to-door-travel');
+assert.ok(travelCoordination.context.intelligence.risks.some(risk => risk.kind === 'connection-risk'));
+
+const pilotCoordination = coordinate('Coordinate my pilot standby roster next week with a night duty and commute.');
+assert.equal(pilotCoordination.intent.category, 'workforce');
+assert.equal(pilotCoordination.context.intelligence.type, 'aviation-operations');
+assert.equal(pilotCoordination.context.intelligence.authority, 'explicit-human-confirmation');
+assert.ok(pilotCoordination.context.intelligence.risks.some(risk => risk.kind === 'fatigue-review'));
 
 const contextual = coordinate({
   intent: 'Find focus time tomorrow',

@@ -12,3 +12,4 @@ export { MemoryService, defaultMemoryService } from './memory/memory-service.js'
 export { DeterministicReasoner, OpenAIReasoner, AnthropicReasoner, GeminiReasoner, reasonWithFallback } from './reasoning/reasoning-service.js';
 export { createExecutionPlan, executeConfirmedPlan } from './execution/execution-service.js';
 export { resolveTemporalIntent, findFeasibleWindows } from './time/temporal-engine.js';
+export { buildDomainIntelligence, coordinationType, completionMessage } from './intelligence/domain-intelligence.js';

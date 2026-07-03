@@ -1404,6 +1404,8 @@ function homeCoordinationCopy(intent, context = {}) {
     travel: { intent: 'Travel', goal: /holiday|vacation/i.test(intent.goal) ? 'Plan a holiday' : 'Plan travel', title: `I'd start with one balanced travel plan for ${time === 'Not specified yet' ? 'your preferred dates' : time}.`, reason: 'Why this works: it narrows the decision while keeping timing, cost, and convenience visible.', actions: ['Confirm dates and travellers', 'Compare practical travel options', 'Shortlist accommodation', 'Prepare one recommended itinerary'] },
     health: { intent: 'Health', goal: 'Book an appointment', title: `I'd find the earliest suitable appointment ${time === 'Not specified yet' ? '' : time}.`.trim(), reason: 'Why this works: it protects the required time while accounting for family availability and travel.', actions: ['Find a suitable morning slot', 'Check family availability', 'Add a travel buffer', 'Prepare an appointment reminder'] },
     family: { intent: 'Family', goal: 'Coordinate a family plan', title: `I'd align the family around one clear option ${time === 'Not specified yet' ? '' : time}.`.trim(), reason: 'Why this works: it reduces back-and-forth and keeps shared constraints visible.', actions: ['Check family availability', 'Suggest two practical options', 'Confirm responsibilities', 'Prepare shared reminders'] },
+    work: { intent: 'Work coordination', goal: 'Protect the priority', title: `I'd protect the highest-value work ${time === 'Not specified yet' ? 'before adding anything else' : time}.`, reason: 'Why this works: it preserves focus, sequences dependencies, and reduces context switching.', actions: ['Identify the true priority', 'Protect a workable time block', 'Sequence dependencies', 'Prepare a concise stakeholder update'] },
+    workforce: { intent: 'Aviation coordination', goal: 'Coordinate operational duty', title: 'I’d build the roster plan around duty coverage, protected rest, and operational authority.', reason: 'Why this works: it keeps fatigue, standby, commute, training, and crew constraints visible without pretending to determine legality.', actions: ['Load the authoritative roster', 'Check duty and qualification constraints', 'Review rest and fatigue exposure', 'Confirm commute and positioning', 'Request operational approval'] },
     scheduling: { intent: 'Scheduling', goal: 'Schedule time together', title: `I'd propose the clearest available time ${time === 'Not specified yet' ? '' : time}.`.trim(), reason: 'Why this works: it uses available time windows and keeps participant coordination simple.', actions: ['Check participant availability', 'Avoid existing commitments', 'Suggest two time windows', 'Prepare the meeting invite'] }
   };
   const selected = copy[domain] || { intent: 'Personal', goal: 'Coordinate a personal plan', title: 'I’d recommend one clear next step.', reason: 'Why this works: it keeps the plan manageable while the remaining details are confirmed.', actions: ['Review the known context', 'Clarify missing details', 'Suggest a practical option', 'Prepare the next action'] };
@@ -1437,12 +1439,14 @@ function renderHomeCoordinationResult(result) {
   const recommended = result.decision?.selectedOption || options.find(option => option.id === result.decision?.recommendedOptionId) || options[0];
   const alternatives = options.filter(option => option.id !== recommended?.id);
   const presentation = homeCoordinationCopy(intent, result.context);
-  const selectedWindow = recommended?.recommendedWindow || result.context?.feasibleWindows?.[0];
+  const slotDomain = intent.classification?.domain || intent.category;
+  const selectedWindow = ['focus', 'scheduling', 'health', 'social', 'family', 'work'].includes(slotDomain) ? recommended?.recommendedWindow || result.context?.feasibleWindows?.[0] : null;
   const evidenceTitle = coordinationWindowCopy(selectedWindow, result.context || {}, intent.classification?.domain || intent.category);
   const fieldValue = values => values?.length ? values.join(', ') : 'Not specified yet';
   const constraintValues = (intent.constraints || []).map(item => item.value || item.kind || String(item));
   const preferenceValues = (intent.preferences || []).map(item => item.value || item.kind || String(item));
   const memoryInsights = result.memory?.insights || [];
+  const coordinatedActions = result.context?.intelligence?.planSteps?.length ? result.context.intelligence.planSteps : presentation.actions;
   return `
     <div class="magic-result-top"><span class="preview-pill">Preview · no actions will be taken</span><button type="button" class="text-btn" data-orbit-home-reset>New coordination</button></div>
     <section class="magic-understood card">
@@ -1455,9 +1459,10 @@ function renderHomeCoordinationResult(result) {
       <h2>${escapeHtml(evidenceTitle || presentation.title)}</h2>
       <p>${escapeHtml(selectedWindow ? `I checked ${result.context.feasibleWindows.length} possible windows and ranked this one first because it fits the requested duration, timing, and known commitments.` : presentation.reason)}</p>
       <small class="context-reasoning">${selectedWindow ? `${result.context.calendar?.liveStatus === 'live' ? 'Checked against live Google Calendar availability.' : 'Checked against Orbit availability and known commitments.'} Nothing will be changed without confirmation.` : 'More context may be needed before Orbit can identify an exact time.'}</small>
+      ${result.context?.intelligence ? `<details class="coordination-reasoning"><summary>What I considered</summary><div><p>${escapeHtml(result.context.intelligence.consequenceSummary)}</p><ul>${result.context.intelligence.impactsConsidered.slice(0, 5).map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>${result.context.intelligence.risks.length ? `<strong>Needs attention</strong><ul>${result.context.intelligence.risks.map(risk => `<li>${escapeHtml(risk.message)}</li>`).join('')}</ul>` : ''}</div></details>` : ''}
       <div class="magic-actions">
-        <h3>Actions Orbit would take</h3>
-        <ol>${presentation.actions.map((action, index) => `<li><span>${index + 1}</span><div><strong>${escapeHtml(action)}</strong><small>Prepared for your approval</small></div></li>`).join('')}</ol>
+        <h3>How Orbit would coordinate this</h3>
+        <ol>${coordinatedActions.map((action, index) => `<li><span>${index + 1}</span><div><strong>${escapeHtml(action)}</strong><small>${index === coordinatedActions.length - 1 ? 'Outcome check' : 'Prepared in sequence'}</small></div></li>`).join('')}</ol>
       </div>
       ${result.execution?.available ? `<div class="coordination-execution"><div><p class="eyebrow">Ready when you are</p><strong>${escapeHtml(result.execution.action)}</strong><small>Orbit will show the exact action before anything happens.</small></div><button type="button" class="lime-btn" data-review-execution>Review and confirm</button></div><div data-execution-host></div>` : ''}
     </section>
@@ -1466,7 +1471,18 @@ function renderHomeCoordinationResult(result) {
 
 function renderClarification(result, originalIntent) {
   const questions = result.clarification?.questions || [];
-  return `<section class="magic-clarification card"><p class="eyebrow">Before I coordinate this</p><h2>${questions.length === 1 ? escapeHtml(questions[0].question) : 'A few details will make this plan much better.'}</h2><p>Orbit will use your answers to find a specific plan, not fill the gaps with guesses.</p><form id="orbitClarificationForm"><input type="hidden" name="originalIntent" value="${escapeHtml(originalIntent)}">${questions.map(question => `<label><span class="${questions.length === 1 ? 'sr-only' : ''}">${escapeHtml(question.question)}</span><input class="form-input" name="${escapeHtml(question.field)}" placeholder="${questions.length === 1 ? escapeHtml(question.question) : ''}" required maxlength="160" autocomplete="off"></label>`).join('')}<button class="lime-btn" type="submit">Find the best plan</button></form></section>`;
+  return `<section class="magic-clarification card"><p class="eyebrow">Before I coordinate this</p><h2>${questions.length === 1 ? escapeHtml(questions[0].question) : 'A few details will make this plan much better.'}</h2><p>Orbit will use your answers to find a specific plan, not fill the gaps with guesses.</p><form id="orbitClarificationForm"><input type="hidden" name="originalIntent" value="${escapeHtml(originalIntent)}">${questions.map(question => `<label><span class="${questions.length === 1 ? 'sr-only' : ''}">${escapeHtml(question.question)}</span><input class="form-input" name="${escapeHtml(question.field)}" placeholder="${questions.length === 1 ? escapeHtml(question.question) : ''}" required maxlength="160" autocomplete="off">${question.options?.length ? `<span class="clarification-options">${question.options.map(option => `<button type="button" data-clarification-field="${escapeHtml(question.field)}" data-clarification-value="${escapeHtml(option)}">${escapeHtml(option)}</button>`).join('')}</span>` : ''}</label>`).join('')}<button class="lime-btn" type="submit">Find the best plan</button></form></section>`;
+}
+
+function bindClarification(panel) {
+  const form = panel.querySelector('#orbitClarificationForm');
+  if (!form) return;
+  form.onsubmit = submitHomeClarification;
+  form.querySelectorAll('[data-clarification-field]').forEach(button => button.onclick = () => {
+    const input = form.elements[button.dataset.clarificationField];
+    if (input) input.value = button.dataset.clarificationValue;
+    button.parentElement.querySelectorAll('button').forEach(option => option.classList.toggle('active', option === button));
+  });
 }
 
 async function submitHomeClarification(event) {
@@ -1483,7 +1499,7 @@ async function submitHomeClarification(event) {
     const result = await api('/api/orbit-core/coordinate', { method: 'POST', body: { intent: originalIntent, clarificationAnswers: data } });
     if (result.clarification?.required) {
       panel.innerHTML = renderClarification(result, originalIntent);
-      panel.querySelector('#orbitClarificationForm').onsubmit = submitHomeClarification;
+      bindClarification(panel);
     } else {
       panel.innerHTML = renderHomeCoordinationResult(result);
       bindHomeResult(panel, originalIntent, result);
@@ -1506,7 +1522,7 @@ function bindHomeResult(panel, intent, result) {
   panel.querySelector('[data-review-execution]')?.addEventListener('click', () => {
     const host = panel.querySelector('[data-execution-host]');
     const window = result.execution.window;
-    host.innerHTML = `<section class="execution-confirmation" aria-label="Confirm coordination action"><p class="eyebrow">Confirm this action</p><h3>${escapeHtml(result.execution.action)}</h3><p>${escapeHtml(window.date)} · ${escapeHtml(window.start)}–${escapeHtml(window.end)}</p><small>Nothing happens until you confirm. Orbit will only perform this approved action.</small><div><button type="button" class="secondary-btn" data-cancel-execution>Cancel</button><button type="button" class="lime-btn" data-confirm-execution>Confirm and coordinate</button></div></section>`;
+    host.innerHTML = `<section class="execution-confirmation" aria-label="Confirm coordination action"><p class="eyebrow">Confirm this action</p><h3>${escapeHtml(result.execution.action)}</h3><p>${escapeHtml(window.date)} · ${escapeHtml(window.start)}–${escapeHtml(window.end)}</p>${result.execution.warning ? `<p class="execution-warning">${escapeHtml(result.execution.warning)}</p>` : ''}<small>Nothing happens until you confirm. Orbit will only perform this approved action.</small><div><button type="button" class="secondary-btn" data-cancel-execution>Cancel</button><button type="button" class="lime-btn" data-confirm-execution>Confirm and coordinate</button></div></section>`;
     host.querySelector('[data-cancel-execution]').onclick = () => { host.innerHTML = ''; };
     host.querySelector('[data-confirm-execution]').onclick = async event => {
       const button = event.currentTarget;
@@ -1515,7 +1531,7 @@ function bindHomeResult(panel, intent, result) {
       try {
         const response = await api('/api/orbit-core/execute', { method: 'POST', body: { executionToken: result.execution.token, confirmed: true } });
         const destination = response.result.provider === 'google-calendar' ? 'Added to your Google Calendar.' : 'Saved in Orbit.';
-        host.innerHTML = `<section class="execution-success" role="status"><span>${I.check}</span><div><p class="eyebrow">Coordinated</p><h3>${escapeHtml(response.result.action)}</h3><p>${escapeHtml(destination)} Orbit will remember this outcome for future plans.</p></div></section>`;
+        host.innerHTML = `<section class="execution-success" role="status"><span>${I.check}</span><div><p class="eyebrow">Coordinated</p><h3>${escapeHtml(response.message || response.result.action)}</h3><p>${escapeHtml(destination)} Orbit will remember this outcome for future plans.</p></div></section>`;
         loadTodayContext();
         trackProductEvent('coordination_executed', { provider: response.result.provider, category: result.intent?.category });
       } catch (error) {
@@ -1547,7 +1563,7 @@ async function submitHomeCoordination(event) {
     const result = await api('/api/orbit-core/coordinate', { method: 'POST', body: { intent } });
     panel.innerHTML = result.clarification?.required ? renderClarification(result, intent) : renderHomeCoordinationResult(result);
     trackProductEvent('coordination_completed', { category: result.intent?.classification?.category, durationMs: Math.round(performance.now() - startedAt) });
-    if (result.clarification?.required) panel.querySelector('#orbitClarificationForm').onsubmit = submitHomeClarification;
+    if (result.clarification?.required) bindClarification(panel);
     else bindHomeResult(panel, intent, result);
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {

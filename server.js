@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import { coordinate, MemoryService, resolveTemporalIntent } from './orbit-core/src/index.js';
+import { coordinate, MemoryService, resolveTemporalIntent, completionMessage } from './orbit-core/src/index.js';
 import { buildCalendarContext } from './orbit-core/src/context/calendar-context.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -2764,7 +2764,8 @@ function memoryWindow(item) {
 }
 
 function coordinationMemoryInsights(items, domain) {
-  const relevant = items.filter(item => {
+  const successful = items.filter(item => (item.execution_status || item.executionStatus) === 'executed');
+  const relevant = successful.filter(item => {
     const goal = String(item.goal || '').toLowerCase();
     if (domain === 'focus') return goal.includes('focus') || goal.includes('deep work');
     return item.category === domain || goal.includes(domain);
@@ -2772,9 +2773,9 @@ function coordinationMemoryInsights(items, domain) {
   if (!relevant.length) return [];
   const windows = relevant.map(memoryWindow).filter(Boolean);
   const insights = [];
-  if (domain === 'focus' && windows.length >= 2) {
+  if (['focus', 'work'].includes(domain) && windows.length >= 2) {
     const morning = windows.filter(window => clockMinutes(window.start) < 12 * 60).length;
-    if (morning / windows.length >= 0.6) insights.push('You usually schedule focus work in the morning.');
+    if (morning / windows.length >= 0.6) insights.push(domain === 'focus' ? 'You usually schedule focus work in the morning.' : 'You usually protect important work in the morning.');
     const durations = windows.map(window => window.end ? clockMinutes(window.end) - clockMinutes(window.start) : 0).filter(value => value > 0);
     if (durations.length >= 2) {
       const typical = Math.round(durations.reduce((total, value) => total + value, 0) / durations.length / 15) * 15;
@@ -3964,8 +3965,9 @@ async function api(req, res, url) {
     result.memory.insights = coordinationMemoryInsights(persistedMemory, result.intent.classification?.domain || result.intent.category);
     if (result.clarification.required) result.status = 'needs-clarification';
     const selectedWindow = result.decision?.selectedOption?.recommendedWindow;
-    const category = result.intent.classification?.category || result.intent.category;
-    if (!result.clarification.required && selectedWindow?.date && selectedWindow?.start && selectedWindow?.end) {
+    const category = result.intent.classification?.domain || result.intent.category;
+    const executableCalendarDomain = ['focus', 'scheduling', 'health', 'social', 'family', 'work'].includes(category);
+    if (!result.clarification.required && executableCalendarDomain && selectedWindow?.date && selectedWindow?.start && selectedWindow?.end) {
       const executionPayload = {
         purpose: 'coordination-execution',
         coordinationId: result.id,
@@ -3982,6 +3984,7 @@ async function api(req, res, url) {
         action: db.user.googleCalendarConnected ? 'Create this calendar commitment' : 'Save this coordination result',
         requiresConfirmation: true,
         provider: db.user.googleCalendarConnected ? 'google-calendar' : 'orbit',
+        warning: result.context.intelligence?.risks?.find(risk => risk.severity === 'high')?.message || '',
         window: executionPayload.window,
         token: signedJsonToken(executionPayload)
       };
@@ -3998,7 +4001,8 @@ async function api(req, res, url) {
       coordination_context: {
         window: selectedWindow || null,
         timezone: result.context.timezone || db.availability?.timezone || 'UTC',
-        timePreference: result.intent.temporal?.preferredPeriod?.label || null
+        timePreference: result.intent.temporal?.preferredPeriod?.label || null,
+        participants: result.intent.participants
       },
       created_at: result.createdAt
     };
@@ -4034,7 +4038,7 @@ async function api(req, res, url) {
     if (!memory) return send(res, 404, { error: 'This coordination plan is no longer available. Build it again.' });
     const previousResult = memory.execution_result || memory.executionResult;
     if ((memory.execution_status || memory.executionStatus) === 'executed' && previousResult) {
-      return send(res, 200, { status: 'executed', result: previousResult, learned: true, idempotent: true });
+      return send(res, 200, { status: 'executed', result: previousResult, message: completionMessage(execution), learned: true, idempotent: true });
     }
 
     try {
@@ -4058,7 +4062,7 @@ async function api(req, res, url) {
         db.coordinationExecutions = db.coordinationExecutions.slice(-250);
         await writeDb(db);
       }
-      return send(res, 200, { status: 'executed', result: executionResult, learned: true, idempotent: false });
+      return send(res, 200, { status: 'executed', result: executionResult, message: completionMessage(execution), learned: true, idempotent: false });
     } catch (error) {
       console.error('Orbit Core execution failed:', error.message);
       return send(res, 502, { error: `Orbit could not complete the approved action: ${error.message}` });

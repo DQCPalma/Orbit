@@ -8,6 +8,7 @@ const STRATEGIES = {
   travel: ['Best overall itinerary', 'Lower-cost alternative', 'Lower-travel-time alternative'],
   health: ['Earliest eligible appointment', 'Preferred clinic option', 'Request missing clinical context'],
   focus: ['Protect the earliest block', 'Protect the least disrupted block', 'Split only with approval'],
+  work: ['Protect the highest-value work', 'Sequence dependencies first', 'Reduce context switching'],
   workforce: ['Coverage-first roster', 'Balanced-duty roster', 'Resilience-first roster'],
   general: ['Direct coordination plan', 'Lower-effort alternative', 'Clarify before planning']
 };
@@ -20,6 +21,7 @@ const ACTIONS = {
   travel: ['compare transport', 'compare accommodation', 'request approval', 'book selected itinerary'],
   health: ['verify authority', 'check eligible provider', 'request selection', 'book appointment'],
   focus: ['inspect commitments', 'rank free blocks', 'request approval if needed', 'create focus block'],
+  work: ['identify the true priority', 'protect working time', 'sequence dependencies', 'prepare stakeholder update'],
   workforce: ['load qualifications', 'validate duty constraints', 'request dispatcher approval', 'publish roster'],
   general: ['resolve context gaps', 'present candidate', 'request decision', 'record outcome']
 };
@@ -27,7 +29,8 @@ const ACTIONS = {
 export function runCoordinationEngine(intent, context) {
   const strategies = STRATEGIES[intent.category] || STRATEGIES.general;
   const baseConfidence = intent.confidence - context.gaps.length * 0.06;
-  const windows = context.feasibleWindows || [];
+  const usesCalendarWindows = ['scheduling', 'family', 'social', 'health', 'focus', 'work'].includes(intent.category);
+  const windows = usesCalendarWindows ? context.feasibleWindows || [] : [];
   const rememberedPatterns = context.history?.patterns || [];
   const categoryPattern = rememberedPatterns.find(item => item.category === (intent.classification?.category || intent.category));
   const memoryBoost = Math.min(0.05, Number(categoryPattern?.count || 0) * 0.01);
@@ -62,13 +65,15 @@ export function runCoordinationEngine(intent, context) {
       benefits: index === 0 ? ['best overall fit', 'respects known priorities'] : ['viable alternative', index === 1 ? 'lower coordination effort' : 'lower commitment risk'],
       costs: [...(index > 0 ? ['not the strongest overall fit'] : []), ...(context.gaps.length ? ['depends on missing context'] : [])]
     },
-    conflicts,
+    conflicts: [...conflicts, ...(context.intelligence?.risks || [])],
     priorityResolution: hardConstraints.length ? 'Hard constraints take precedence; preferences break ties.' : 'Known preferences break ties between feasible plans.',
     evidence: [
       ...(window ? ['available time window', 'no known calendar conflict'] : []),
       ...(context.preferences.length ? ['expressed preferences'] : []),
-      ...(categoryPattern ? [`repeated ${intent.classification?.category || intent.category} pattern`] : [])
+      ...(categoryPattern ? [`repeated ${intent.classification?.category || intent.category} pattern`] : []),
+      ...(context.intelligence?.impactsConsidered || []).map(impact => `${impact} impact considered`)
     ],
+    consequences: context.intelligence,
     explanation: `Ranked ${index + 1} using feasibility, known constraints, preferences, memory, and coordination effort.`
   });
   });

@@ -5,14 +5,15 @@ const CATEGORY_RULES = [
   ['health', /\b(pediatric|paediatric|doctor|clinic|appointment|medical|health)\b/i],
   ['workforce', /\b(pilot|roster|shift|crew|coverage|duty)\b/i],
   ['travel', /\b(holiday|vacation|trip|travel|flight|hotel)\b/i],
-  ['family', /\b(family|children|child|school|household|parents?)\b/i],
+  ['family', /\b(family|children|child|school|household|parents?|grandparents?|babysitter|birthday|pickup|pick up|drop[- ]?off)\b/i],
   ['focus', /\b(focus|deep work|uninterrupted|protect time)\b/i],
+  ['work', /\b(project|deadline|deliverable|workshop|decision|client work|context switch|workday)\b/i],
   ['social', /\b(dinner|lunch|friends|restaurant|party)\b/i],
   ['scheduling', /\b(meeting|meet|call|schedule|calendar)\b/i]
 ];
 
 const PRIMARY_CATEGORY = {
-  scheduling: 'scheduling', workforce: 'scheduling', family: 'family', travel: 'travel',
+  scheduling: 'scheduling', workforce: 'scheduling', work: 'work', family: 'family', travel: 'travel',
   health: 'health', focus: 'personal', social: 'personal', general: 'personal'
 };
 
@@ -53,6 +54,9 @@ function extractParticipants(text, structuredParticipants = []) {
     withMatch[1].split(/\s*(?:,|\band\b)\s*/i).filter(Boolean).forEach(name => participants.add(name.trim()));
   }
   if (/\bmy child\b/i.test(text)) participants.add('my child');
+  for (const relation of ['children', 'family', 'parents', 'grandparents', 'babysitter']) {
+    if (new RegExp(`\\b${relation}\\b`, 'i').test(text)) participants.add(relation);
+  }
   const countMatch = text.match(/\b(?:for|with)\s+(\d+)\s+(friends|people|pilots|guests)\b/i);
   if (countMatch) participants.add(`${countMatch[1]} ${countMatch[2].toLowerCase()}`);
   return [...participants];
@@ -84,10 +88,10 @@ export function runIntentEngine(request) {
   const genericParticipants = participants.length > 0 && participants.every(participant => /^(friends|family|team|colleagues|people)$/i.test(participant));
   const broadTimeRange = ['week', 'month'].includes(temporal.precision) && !temporal.preferredPeriod;
   const missingInformation = [
-    ...(participants.length && !genericParticipants || ['focus', 'personal'].includes(category) ? [] : [{ field: 'participants', question: category === 'social' ? 'Which friends should be involved?' : 'Who should be involved?' }]),
+    ...(participants.length && !genericParticipants || ['focus', 'personal', 'work'].includes(category) ? [] : [{ field: 'participants', question: category === 'social' ? 'Which friends should be involved?' : category === 'travel' ? 'Who is travelling?' : category === 'family' ? 'Who in the family needs to be included?' : 'Who should be involved?' }]),
     ...(timeHints.length || temporal.resolved ? [] : [{ field: 'time', question: 'When should this happen?' }]),
-    ...(broadTimeRange && category === 'social' ? [{ field: 'timePreference', question: 'Do you prefer a weekday evening or the weekend?' }] : []),
-    ...(category === 'focus' && !temporal.durationMinutes ? [{ field: 'duration', question: 'How much uninterrupted time do you need?' }] : []),
+    ...(broadTimeRange && category === 'social' ? [{ field: 'timePreference', question: 'Do you prefer a weekday evening or the weekend?', options: ['Weekday evening', 'Weekend'] }] : []),
+    ...(category === 'focus' && !temporal.durationMinutes ? [{ field: 'duration', question: 'How much uninterrupted time do you need?', options: ['30 minutes', '1 hour', '2 hours'] }] : []),
     ...(category === 'travel' && !request.text.match(/\b(?:to|in)\s+[A-Z][\p{L}-]+/u) ? [{ field: 'destination', question: 'Where would you like to go?' }] : [])
   ].slice(0, 3);
   const confidence = clampConfidence(0.55 + extractedSignals * 0.12 - missingInformation.length * 0.04);
