@@ -818,7 +818,7 @@ function decorateIntegrations(db) {
     const provider = integration.id;
     const connection = connections[provider];
     const connected = provider === 'google-calendar' || provider === 'google-meet'
-      ? Boolean(db.user.googleCalendarConnected && db.googleTokens?.calendar?.accessToken)
+      ? Boolean(db.user.googleCalendarConnected && (googleOAuthMode === 'mock' || db.googleTokens?.calendar?.accessToken))
       : provider === 'orbit-video'
         ? integrationConfiguration(provider)
       : provider === 'stripe'

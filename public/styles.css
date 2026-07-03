@@ -1192,6 +1192,10 @@ body.is-offline::before {
 .it-actions .it-btn { flex: 1; margin-top: 0; }
 .it-actions button:disabled { cursor: not-allowed; opacity: .48; }
 .integrations-command { margin-bottom: 20px; padding: 24px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 22px; align-items: center; overflow: hidden; }
+.beta-integration-notice { margin-bottom: 14px; padding: 15px 18px; display: flex; align-items: flex-start; gap: 12px; border: 1px solid var(--border-lime); border-radius: 14px; background: var(--lime-soft); }
+.beta-integration-notice > svg { width: 18px; height: 18px; color: var(--lime); flex: none; margin-top: 2px; }
+.beta-integration-notice p, .beta-integration-notice strong, .beta-integration-notice span { display: block; margin: 0; }
+.beta-integration-notice span { margin-top: 3px; color: var(--text-2); font-size: 13px; line-height: 1.45; }
 .integration-score { width: 112px; aspect-ratio: 1; border-radius: 24px; display: grid; place-items: center; align-content: center; border: 1px solid var(--border-lime); background: radial-gradient(circle at 50% 30%, var(--lime-soft), var(--surface-2)); color: var(--lime); }
 .integration-score strong, .integration-score span { display: block; text-align: center; }
 .integration-score strong { font-size: 30px; line-height: 1; }
@@ -1215,6 +1219,7 @@ body.is-offline::before {
 .it-badge.warn { color: #facc15; border-color: rgba(250, 204, 21, .28); }
 .it-badge.info { color: var(--lime); border-color: var(--border-lime); }
 .it-badge.neutral { color: var(--text-2); }
+.it-badge.muted { color: var(--muted); }
 .it-verb { margin: 6px 0 8px; color: var(--text); font-size: 20px; font-weight: 750; letter-spacing: 0; }
 .it-account.empty { color: var(--faint); }
 .integration-checklist { display: grid; gap: 8px; margin: 16px 0; }

@@ -397,6 +397,12 @@ try {
   await page.click('[data-nav="integrations"]');
   await assertVisible('text=Integrations');
   await assertVisible('text=Connection command center');
+  await assertVisible('text=During private beta, Google Calendar is required for real coordination. Other integrations are being prepared.');
+  await assertVisible('[data-integration-id="google-calendar"]');
+  await assertVisible('[data-integration-id="google-calendar"] >> text=Available now');
+  await assertVisible('[data-integration-id="zoom"] >> text=Beta');
+  await assertVisible('[data-integration-id="slack"] >> text=Coming soon');
+  assert.equal(await page.locator('[data-integration-id="slack"] button:enabled').count(), 0, 'Coming-soon integrations cannot start broken flows');
   await assertVisible('text=Wispr Flow');
   await Promise.all([
     page.waitForNavigation({ waitUntil: 'networkidle' }),

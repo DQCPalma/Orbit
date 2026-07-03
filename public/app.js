@@ -1103,7 +1103,8 @@ function sidebar() {
     ['extensions', 'Extensions', I.ext],
     ['profile', 'Profile', I.edit]
   ];
-  const nav = [...platformNav, ...(showFutureFeatures ? productNav : []), ['settings', 'Settings', I.settings]]
+  const betaNav = showFutureFeatures ? productNav : [['integrations', 'Integrations', I.integ]];
+  const nav = [...platformNav, ...betaNav, ['settings', 'Settings', I.settings]]
     .filter(item => allowedPages().includes(item[0]));
   const workspaces = state.workspaces || [];
   return `
@@ -1167,6 +1168,7 @@ function mobileNav() {
   ] : [
     ['home', 'Home', I.home],
     ['scheduling', 'Scheduling', I.cal],
+    ['integrations', 'Integrations', I.integ],
     ['settings', 'Settings', I.settings]
   ]).filter(item => allowedPages().includes(item[0]));
   return `
@@ -2027,6 +2029,16 @@ function integrationState(i) {
   return { label: 'Ready to connect', tone: 'neutral' };
 }
 
+function betaIntegrationState(integration) {
+  if (integration.id === 'google-calendar') return { label: `Available now · ${integration.connected ? 'Connected' : 'Not connected yet'}`, tone: 'ok', connectable: true };
+  if (integration.connected) return { label: 'Beta', tone: 'info', connectable: true };
+  if (integration.id === 'google-meet') return { label: 'Beta · Not connected yet', tone: 'info', connectable: false };
+  if (integration.configured && ['zoom', 'teams', 'stripe', 'linkedin'].includes(integration.id)) {
+    return { label: 'Beta · Not connected yet', tone: 'neutral', connectable: true };
+  }
+  return { label: 'Coming soon', tone: 'muted', connectable: false };
+}
+
 function integrations() {
   const cats = ['All', ...new Set(state.integrations.map(i => i.category))];
   const filter = sessionStorage.getItem('integrationFilter') || 'All';
@@ -2058,27 +2070,27 @@ function integrations() {
 }
 
 function integrationsV2() {
-  const mvpIntegrationIds = new Set(['google-calendar', 'google-meet']);
-  const integrations = showFutureFeatures ? state.integrations : state.integrations.filter(i => mvpIntegrationIds.has(i.id));
+  const integrations = state.integrations;
   const cats = ['All', ...new Set(integrations.map(i => i.category))];
   const filter = sessionStorage.getItem('integrationFilter') || 'All';
   const shown = integrations.filter(i => filter === 'All' || i.category === filter);
   const connected = integrations.filter(i => i.connected).length;
-  const configured = integrations.filter(i => i.configured).length;
-  const actionNeeded = integrations.filter(i => !i.connected && !i.configured).length;
+  const available = integrations.filter(i => betaIntegrationState(i).label.startsWith('Available now')).length;
+  const beta = integrations.filter(i => betaIntegrationState(i).label.startsWith('Beta')).length;
   shell(`
     <div class="page">
-      ${pageHead('Integrations', 'Connect the calendar and meeting services required for reliable scheduling.')}
+      ${pageHead('Integrations', 'Connect Orbit to the services involved in your coordination.')}
+      <div class="beta-integration-notice" role="note">${I.cal}<p><strong>Google Calendar powers real coordination during private beta.</strong><span>During private beta, Google Calendar is required for real coordination. Other integrations are being prepared.</span></p></div>
       <section class="integrations-command card">
         <div class="integration-score"><strong>${connected}/${integrations.length}</strong><span>connected</span></div>
         <div class="integration-command-copy">
           <p class="eyebrow">Connection command center</p>
           <h2>Keep every booking system in sync.</h2>
-          <p>Private beta starts with the core Google scheduling flow. More providers will return after validation.</p>
+          <p>Start with Google Calendar. Explore the wider catalog without triggering unfinished connection flows.</p>
         </div>
         <div class="integration-command-metrics">
-          <div><strong>${configured}</strong><span>configured</span></div>
-          <div><strong>${actionNeeded}</strong><span>needs setup</span></div>
+          <div><strong>${available}</strong><span>available now</span></div>
+          <div><strong>${beta}</strong><span>in beta</span></div>
           <div><strong>${integrations.filter(i => i.lastTestedAt).length}</strong><span>tested</span></div>
         </div>
       </section>
@@ -2086,12 +2098,11 @@ function integrationsV2() {
       <div class="it-grid it-grid-polished">
         ${shown.map(i => {
           const managed = i.connectionMode === 'google-calendar' && i.id === 'google-meet';
-          const external = i.id === 'wispr-flow';
           const setupRequired = !i.configured;
           const guide = integrationGuide(i.id);
-          const status = integrationState(i);
+          const status = betaIntegrationState(i);
           return `
-          <div class="card it-card${i.connected ? ' connected' : ''} it-card-polished">
+          <div class="card it-card${i.connected ? ' connected' : ''} it-card-polished" data-integration-id="${escapeHtml(i.id)}">
             <div class="it-top">
               <div class="it-title-lockup">${integrationLogo(i.id, 'large')}<div><h3 class="it-name">${i.name}</h3><div class="it-cat">${i.category}</div></div></div>
               <span class="it-badge ${status.tone}">${i.connected ? '<span class="dot"></span>' : ''} ${status.label}</span>
@@ -2108,7 +2119,7 @@ function integrationsV2() {
             <p class="it-best">Best for: ${escapeHtml(guide.bestFor)}</p>
             <div class="it-actions">
               ${i.connected ? `<button class="ghost-btn it-btn" data-test-integration="${i.id}">Test</button>` : ''}
-              ${external ? `<a class="lime-btn it-btn" href="https://wisprflow.ai/" target="_blank" rel="noopener">Open Wispr Flow</a>` : managed ? `<button class="ghost-btn it-btn" data-connect-integration="google-calendar">Manage calendar</button>` : i.id === 'orbit-video' && i.connected ? `<button class="ghost-btn it-btn" data-nav="calls">Open Calls</button>` : i.connected && !(i.id === 'stripe' && i.connectionMode === 'platform') ? `<button class="ghost-btn it-btn" data-disconnect-integration="${i.id}">Disconnect</button>` : setupRequired && ['orbit-video', 'zoom', 'teams'].includes(i.id) ? `<button class="lime-btn it-btn" data-setup-integration="${i.id}">View setup</button>` : `<button class="lime-btn it-btn" data-connect-integration="${i.id}" ${setupRequired ? 'disabled' : ''}>${setupRequired ? 'Setup required' : i.connected ? 'Reconnect' : 'Connect'}</button>`}
+              ${managed ? `<button class="ghost-btn it-btn" data-connect-integration="google-calendar">Manage calendar</button>` : i.id === 'orbit-video' && i.connected ? `<button class="ghost-btn it-btn" data-nav="calls">Open Calls</button>` : i.connected && !(i.id === 'stripe' && i.connectionMode === 'platform') ? `<button class="ghost-btn it-btn" data-disconnect-integration="${i.id}">Disconnect</button>` : status.connectable ? `<button class="lime-btn it-btn" data-connect-integration="${i.id}" ${setupRequired ? 'disabled' : ''}>${setupRequired ? 'Beta setup required' : 'Connect'}</button>` : `<button class="ghost-btn it-btn" type="button" disabled aria-disabled="true">Coming soon</button>`}
             </div>
           </div>`;
         }).join('')}
