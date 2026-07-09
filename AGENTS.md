@@ -8,8 +8,15 @@ marketing patterns inside the authenticated application.
 
 ## Architecture
 
-- `server.js`: Node HTTP API, authentication, Supabase access, OAuth,
-  scheduling, payments, email, and static serving.
+- `server.js`: HTTP entry point, route dispatch (`api`), and static serving.
+- `src/server/`: domain modules behind `server.js` — `config.js` (env),
+  `seed.js` (default data), `data.js` (JSON/Supabase providers, workspaces,
+  profile), `session.js` (cookies, tokens, encryption), `supabase.js` (REST
+  client), `email.js` (Resend templates), `time.js`, `util.js`, `http.js`,
+  `stripe.js`, `google.js` (Calendar/OAuth), `meetings.js` (Zoom/Teams/
+  integration OAuth), `ai.js`, `livekit.js`, `scheduling.js` (bookings,
+  slots), `coordination.js` (orbit-core glue), `readiness.js`.
+  New server code belongs in the matching domain module, not in `server.js`.
 - `public/app.js`: browser application and UI behavior.
 - `public/styles.css`: shared marketing, dashboard, booking, and mobile styles.
 - `supabase/`: production schema and migrations.
