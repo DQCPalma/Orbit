@@ -36,6 +36,10 @@ import {
   setWebAuthnChallenge, webAuthnChallenge
 } from './src/server/session.js';
 import { orbitVideoConfigured, createLiveKitAccessToken, createOrbitVideoRoom } from './src/server/livekit.js';
+import {
+  minutes, hhmm, addDays, addMinutesToTime, dayMinutesFromDateTime, formatBookingDateTime,
+  localCalendarPart, clockMinutes, clockValue, dateTimePartsInZone, zonedDateTimeToUtc
+} from './src/server/time.js';
 
 export { encryptToken, decryptToken };
 
@@ -1704,44 +1708,6 @@ function verifyStripeSignature(raw, signatureHeader) {
   }
 }
 
-function minutes(t) {
-  const [h, m] = t.split(':').map(Number);
-  return h * 60 + m;
-}
-
-function hhmm(total) {
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-}
-
-function addDays(iso, days) {
-  const d = new Date(`${iso}T00:00:00`);
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
-function addMinutesToTime(time, mins) {
-  return hhmm(minutes(time) + mins);
-}
-
-function dayMinutesFromDateTime(value) {
-  const d = new Date(value);
-  return d.getHours() * 60 + d.getMinutes();
-}
-
-function formatBookingDateTime(booking, db) {
-  const timeZone = db.availability.timezone || db.user.timezone || 'Europe/Lisbon';
-  const date = new Date(`${booking.date}T${booking.time}:00`);
-  return new Intl.DateTimeFormat('en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone
-  }).format(date);
-}
-
 function escapeEmailHtml(value = '') {
   return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c]));
 }
@@ -2226,12 +2192,6 @@ async function refreshGoogleAccessToken(db, kind = 'calendar') {
   return stored.accessToken;
 }
 
-function localCalendarPart(value, timezone) {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(value));
-  const part = type => parts.find(item => item.type === type)?.value;
-  return { date: `${part('year')}-${part('month')}-${part('day')}`, time: `${part('hour')}:${part('minute')}` };
-}
-
 async function googleFreeBusyContext(db, temporal) {
   if (!db.user.googleCalendarConnected || !temporal?.range) return { status: 'not-connected', busyBlocks: [] };
   try {
@@ -2256,15 +2216,6 @@ async function googleFreeBusyContext(db, temporal) {
     console.error('Google free/busy context unavailable:', error.message);
     return { status: 'fallback', busyBlocks: [], error: 'Live calendar availability is temporarily unavailable.' };
   }
-}
-
-function clockMinutes(value) {
-  const [hour, minute] = String(value || '00:00').split(':').map(Number);
-  return hour * 60 + minute;
-}
-
-function clockValue(value) {
-  return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
 }
 
 async function orbitTodayContext(db) {
@@ -2436,15 +2387,6 @@ async function googleCalendarRequest(db, pathName, options = {}) {
   return data;
 }
 
-function dateTimePartsInZone(value, timeZone) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-    hourCycle: 'h23'
-  }).formatToParts(value).map(part => [part.type, part.value]));
-  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
-}
-
 async function refreshIntegrationAccessToken(db, provider) {
   const connection = db.integrationConnections?.[provider];
   if (!connection?.accessToken) throw new Error(`${provider} is not connected.`);
@@ -2487,27 +2429,6 @@ async function refreshIntegrationAccessToken(db, provider) {
   connection.scope = tokens.scope || connection.scope;
   await saveIntegrationConnection(db, provider, connection);
   return connection.accessToken;
-}
-
-function zonedDateTimeToUtc(date, time, timeZone) {
-  const [year, month, day] = date.split('-').map(Number);
-  const [hour, minute] = time.split(':').map(Number);
-  let timestamp = Date.UTC(year, month - 1, day, hour, minute);
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23'
-  });
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const parts = Object.fromEntries(formatter.formatToParts(new Date(timestamp)).map(part => [part.type, part.value]));
-    const rendered = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
-    timestamp += Date.UTC(year, month - 1, day, hour, minute) - rendered;
-  }
-  return new Date(timestamp);
 }
 
 async function createZoomMeeting(db, booking, ev) {
