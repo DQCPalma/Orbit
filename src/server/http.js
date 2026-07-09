@@ -8,11 +8,13 @@ export function send(res, status, body, type = 'application/json', cacheControl 
   }
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': cacheControl });
   res.end(type === 'application/json' ? JSON.stringify(body) : body);
+  return true;
 }
 
 export function redirect(res, location) {
   res.writeHead(302, { Location: location });
   res.end();
+  return true;
 }
 
 export function appRedirect(hash, params = {}) {

@@ -159,3 +159,5 @@ export function webAuthnChallenge(req) {
     return null;
   }
 }
+
+export const oauthStateStore = new Map();
