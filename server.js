@@ -45,12 +45,16 @@ import {
   applyBookingEmailStatus, bookingManageToken, publicBookingManageLink, bookingResponseLines,
   sendEmail, sendBookingEmails, sendBookingUpdateEmails, sendBookingReminder
 } from './src/server/email.js';
+import { isUuid, cents, slugify, schedulingMode, eventFormat, deepMerge, normalizeSettings } from './src/server/util.js';
+import {
+  send, redirect, appRedirect, workspaceRedirect, rawBody, body,
+  requestIp, allowRequest, requestOrigin
+} from './src/server/http.js';
 
 export { encryptToken, decryptToken };
 
 const oauthStateStore = new Map();
 let bookingMeetingColumnsAvailable;
-const requestWindows = new Map();
 
 async function ensureDb() {
   await mkdir(dataDir, { recursive: true });
@@ -203,28 +207,6 @@ async function saveSupportRequest(entry) {
   }
   requests.push(entry);
   await writeFile(supportRequestsPath, JSON.stringify(requests.slice(-250), null, 2));
-}
-
-function requestIp(req) {
-  return String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
-}
-
-function allowRequest(req, bucket, limit, windowMs = 60_000) {
-  const key = `${bucket}:${requestIp(req)}`;
-  const now = Date.now();
-  const current = requestWindows.get(key);
-  if (!current || current.resetAt <= now) {
-    requestWindows.set(key, { count: 1, resetAt: now + windowMs });
-    return true;
-  }
-  if (current.count >= limit) return false;
-  current.count += 1;
-  if (requestWindows.size > 2000) {
-    for (const [entryKey, entry] of requestWindows) {
-      if (entry.resetAt <= now) requestWindows.delete(entryKey);
-    }
-  }
-  return true;
 }
 
 
@@ -621,48 +603,6 @@ function decorateIntegrations(db) {
   });
 }
 
-function isUuid(value) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ''));
-}
-
-function cents(price) {
-  return Math.round(Number(price || 0) * 100);
-}
-
-function slugify(value, fallback = 'user') {
-  const slug = String(value || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
-  return slug || fallback;
-}
-
-function schedulingMode(value) {
-  return ['individual', 'group', 'collective', 'round-robin'].includes(value) ? value : 'individual';
-}
-
-function eventFormat(value, mode = 'individual') {
-  if (['one-on-one', 'group', 'collective', 'round-robin'].includes(value)) return value;
-  if (mode === 'group' || mode === 'collective' || mode === 'round-robin') return mode;
-  return 'one-on-one';
-}
-
-function deepMerge(base, override = {}) {
-  const output = Array.isArray(base) ? [...base] : { ...base };
-  for (const [key, value] of Object.entries(override || {})) {
-    if (value && typeof value === 'object' && !Array.isArray(value) && base?.[key] && typeof base[key] === 'object' && !Array.isArray(base[key])) {
-      output[key] = deepMerge(base[key], value);
-    } else if (value !== undefined) {
-      output[key] = value;
-    }
-  }
-  return output;
-}
-
-function normalizeSettings(settings = {}) {
-  return deepMerge(defaultSettings, settings);
-}
-
 function aiPeriodKeys(now = new Date()) {
   return {
     day: now.toISOString().slice(0, 10),
@@ -876,11 +816,6 @@ async function writeAuditLog(ownerUserId, action, entityType, entityId = null, m
   }).catch(error => console.error('Audit log failed:', error.message));
 }
 
-function requestOrigin(req) {
-  const host = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').split(',')[0].trim();
-  const protocol = String(req?.headers?.['x-forwarded-proto'] || (process.env.VERCEL ? 'https' : 'http')).split(',')[0].trim();
-  return /^[a-z0-9.-]+(?::\d+)?$/i.test(host) && /^(https?|wss?)$/.test(protocol) ? `${protocol}://${host}` : appUrl;
-}
 async function resetSupabaseSeed() {
   await supabaseRequest('payments', { method: 'DELETE', query: '?id=not.is.null' }).catch(() => null);
   await supabaseRequest('bookings', { method: 'DELETE', query: '?id=not.is.null' }).catch(() => null);
@@ -1659,39 +1594,6 @@ async function writeSupabaseDb(db) {
   nextDb.access = db.access;
   nextDb.workspaces = db.workspaces;
   return nextDb;
-}
-
-function send(res, status, body, type = 'application/json', cacheControl = 'no-store') {
-  if (res.orbitStartedAt && !res.headersSent) {
-    res.setHeader('Server-Timing', `app;dur=${(performance.now() - res.orbitStartedAt).toFixed(1)}`);
-  }
-  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': cacheControl });
-  res.end(type === 'application/json' ? JSON.stringify(body) : body);
-}
-
-function redirect(res, location) {
-  res.writeHead(302, { Location: location });
-  res.end();
-}
-
-function appRedirect(hash, params = {}) {
-  const qs = new URLSearchParams(params);
-  return `/${hash ? `#${hash}` : ''}${qs.size ? `?${qs}` : ''}`;
-}
-
-function workspaceRedirect(_userId, hash = 'home') {
-  return `/#${hash}`;
-}
-
-async function rawBody(req) {
-  const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-async function body(req) {
-  const raw = await rawBody(req);
-  return raw ? JSON.parse(raw) : {};
 }
 
 function verifyStripeSignature(raw, signatureHeader) {
