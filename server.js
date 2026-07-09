@@ -418,6 +418,7 @@ async function supabaseRequest(table, { method = 'GET', query = '', body: payloa
 }
 
 async function optionalSupabaseRequest(table, options = {}) {
+  if (!supabaseUrl || !supabaseServiceRoleKey) return null;
   try {
     return await supabaseRequest(table, options);
   } catch (error) {
