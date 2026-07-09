@@ -39,8 +39,13 @@ for (let i = 0; i < 30; i++) {
   await new Promise(r => setTimeout(r, 200));
 }
 
+const chromeDefaults = {
+  win32: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  linux: '/usr/bin/google-chrome'
+};
 const browser = await chromium.launch({
-  executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+  executablePath: process.env.CHROME_PATH || chromeDefaults[process.platform]
 });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await page.addInitScript(() => localStorage.setItem('orbit_e2e_full_product', 'true'));
