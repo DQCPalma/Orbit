@@ -18,6 +18,14 @@ import { supabaseRequest, optionalSupabaseRequest, supabaseAuthRequest } from '.
 
 let bookingMeetingColumnsAvailable;
 
+function isSupabaseSchemaDrift(error) {
+  const message = String(error?.message || '').toLowerCase();
+  return ['42P01', '42703', 'PGRST204', 'PGRST205'].includes(String(error?.code || '')) ||
+    message.includes('could not find') ||
+    message.includes('relation') ||
+    message.includes('column');
+}
+
 export async function ensureDb() {
   await mkdir(dataDir, { recursive: true });
   if (!existsSync(dbPath)) await writeFile(dbPath, JSON.stringify(seed, null, 2));
@@ -1204,23 +1212,29 @@ export async function ensureSupabaseUserResources(userId) {
   ]);
 
   if (!eventTypes.length) {
-    await supabaseRequest('event_types', {
-      method: 'POST',
-      body: seed.eventTypes.map(e => ({
-        owner_user_id: userId,
-        name: e.name,
-        slug: e.slug,
-        duration_minutes: e.duration,
-        price_cents: cents(e.price),
-        active: e.active,
-        location: e.location,
-        color: e.color,
-        description: e.description,
-        questions: e.questions || [],
-        event_format: e.eventFormat || 'one-on-one',
-        capacity: Math.max(1, Number(e.capacity || 1))
-      }))
-    });
+    const eventRows = seed.eventTypes.map(e => ({
+      owner_user_id: userId,
+      name: e.name,
+      slug: e.slug,
+      duration_minutes: e.duration,
+      price_cents: cents(e.price),
+      active: e.active,
+      location: e.location,
+      color: e.color,
+      description: e.description,
+      questions: e.questions || [],
+      event_format: e.eventFormat || 'one-on-one',
+      capacity: Math.max(1, Number(e.capacity || 1))
+    }));
+    try {
+      await supabaseRequest('event_types', { method: 'POST', body: eventRows });
+    } catch (error) {
+      if (!isSupabaseSchemaDrift(error)) throw error;
+      await supabaseRequest('event_types', {
+        method: 'POST',
+        body: eventRows.map(({ event_format, capacity, ...row }) => row)
+      });
+    }
   }
 
   if (!availabilityRows.length) {

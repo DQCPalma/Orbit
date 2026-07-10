@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import {
   googleClientId, googleClientSecret, googleAuthRedirectUri, googleCalendarRedirectUri, googleOAuthMode,
   databaseProvider, supabaseUrl, supabaseServiceRoleKey, appUrl,
@@ -7,7 +6,7 @@ import {
 import {
   packCookie, setCookie, setSession, clearSession, setSupabaseAuthSession, supabaseAccessToken,
   setOAuthState, hasOAuthState, oauthStateContext, setWebAuthnChallenge, webAuthnChallenge,
-  oauthStateStore
+  oauthStateStore, signedJsonToken, verifySignedJsonToken
 } from '../session.js';
 import { supabaseRequest, optionalSupabaseRequest, supabaseAuthRequest } from '../supabase.js';
 import {
@@ -417,8 +416,11 @@ export async function authRoutes(ctx) {
         setSession(res, db.user.id);
         return redirect(res, workspaceRedirect(db.user.id));
       }
-      const stateId = crypto.randomUUID();
-      oauthStateStore.set(stateId, { flow: 'login', intent, createdAt: new Date().toISOString() });
+      const stateId = signedJsonToken({
+        purpose: 'google-login',
+        intent,
+        exp: Math.floor(Date.now() / 1000) + 10 * 60
+      });
       setOAuthState(res, stateId, 'login', intent);
       return redirect(res, googleAuthUrl({
         redirectUri: googleAuthRedirectUri,
@@ -431,10 +433,12 @@ export async function authRoutes(ctx) {
       try {
         const stateId = url.searchParams.get('state');
         const code = url.searchParams.get('code');
+        const signedState = verifySignedJsonToken(stateId);
         const memoryState = oauthStateStore.get(stateId);
-        if (!stateId || !(hasOAuthState(req, stateId, 'login') || memoryState?.flow === 'login')) throw new Error('Invalid OAuth state.');
+        const validSignedState = signedState?.purpose === 'google-login';
+        if (!stateId || !(validSignedState || hasOAuthState(req, stateId, 'login') || memoryState?.flow === 'login')) throw new Error('Invalid OAuth state.');
         if (!code) throw new Error(url.searchParams.get('error') || 'Missing Google authorization code.');
-        const intent = oauthStateContext(req, stateId, 'login') || memoryState?.intent || 'login';
+        const intent = signedState?.intent || oauthStateContext(req, stateId, 'login') || memoryState?.intent || 'login';
         oauthStateStore.delete(stateId);
         const { tokens, profile } = await exchangeGoogleCode({ code, redirectUri: googleAuthRedirectUri });
         // Google verifies the email, so "Continue with Google" is create-or-login:
