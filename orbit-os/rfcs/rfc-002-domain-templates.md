@@ -1,7 +1,7 @@
 # RFC-002: Domain templates and decision kinds
 
-**Status:** Proposed
-**Version:** 0.1
+**Status:** Implemented
+**Version:** 1.0
 **Date:** 2026-07-10
 **References:** `rfc-001-group-coordination.md`, `foundations/north-star.md` ("Platform Before Products")
 
