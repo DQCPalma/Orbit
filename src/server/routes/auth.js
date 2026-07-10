@@ -399,6 +399,7 @@ export async function authRoutes(ctx) {
     if (method === 'GET' && url.pathname === '/api/auth/google') {
       const intent = url.searchParams.get('intent') === 'signup' ? 'signup' : 'login';
       if (googleOAuthMode === 'mock') {
+        db ||= await readDb(userId ? { userId } : {});
         db.user.googleLoggedIn = true;
         setSession(res, db.user.id);
         return redirect(res, workspaceRedirect(db.user.id));
@@ -464,6 +465,7 @@ export async function authRoutes(ctx) {
     }
   
     if (method === 'POST' && url.pathname === '/api/auth/google') {
+      db ||= await readDb(userId ? { userId } : {});
       db.user.googleLoggedIn = true;
       setSession(res, db.user.id);
       return send(res, 200, publicState(await writeDb(db)));

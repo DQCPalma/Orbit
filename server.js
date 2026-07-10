@@ -106,6 +106,8 @@ async function api(req, res, url) {
     url.pathname.startsWith('/api/public/') ||
     url.pathname === '/api/support/contact' ||
     url.pathname === '/api/oauth/google/status' ||
+    url.pathname === '/api/auth/google' ||
+    url.pathname === '/api/auth/google/callback' ||
     publicAuthRoute ||
     url.pathname === '/api/payments/stripe/success' ||
     url.pathname === '/api/payments/stripe/webhook';

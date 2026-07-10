@@ -762,6 +762,33 @@ export async function writeLegacySettingsMirror(userId, settings) {
   }
 }
 
+export async function upsertSupabaseIntegration(ownerUserId, provider, fields = {}) {
+  const now = new Date().toISOString();
+  const body = {
+    owner_user_id: ownerUserId,
+    provider,
+    updated_at: now,
+    ...fields
+  };
+  const existing = await supabaseRequest('integrations', {
+    query: `?owner_user_id=eq.${ownerUserId}&provider=eq.${encodeURIComponent(provider)}&select=id`
+  });
+  if (existing.length) {
+    await supabaseRequest('integrations', {
+      method: 'PATCH',
+      query: `?owner_user_id=eq.${ownerUserId}&provider=eq.${encodeURIComponent(provider)}`,
+      body
+    });
+    return;
+  }
+  await supabaseRequest('integrations', {
+    method: 'POST',
+    query: '?on_conflict=owner_user_id,provider',
+    headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+    body
+  });
+}
+
 export async function writeAuditLog(ownerUserId, action, entityType, entityId = null, metadata = {}) {
   if (databaseProvider !== 'supabase' || !isUuid(ownerUserId)) return;
   const actorUserId = metadata.actor === 'guest' ? null : ownerUserId;
@@ -1142,12 +1169,18 @@ export async function findOrCreateSupabaseGoogleUser(profile, { tokens, calendar
       scope: tokens.scope,
       updated_at: new Date().toISOString()
     };
-    if (existing.length) await supabaseRequest('google_calendar_connections', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body: tokenBody });
-    else await supabaseRequest('google_calendar_connections', { method: 'POST', body: tokenBody });
-    const googleIntegration = (await supabaseRequest('integrations', { query: `?owner_user_id=eq.${user.id}&provider=eq.google-calendar&select=id&limit=1` }))[0];
-    if (googleIntegration) {
-      await supabaseRequest('integrations', { method: 'PATCH', query: `?id=eq.${googleIntegration.id}`, body: { connected: true, updated_at: new Date().toISOString() } });
-    }
+    await supabaseRequest('google_calendar_connections', {
+      method: 'POST',
+      query: '?on_conflict=owner_user_id',
+      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+      body: tokenBody
+    });
+    await upsertSupabaseIntegration(user.id, 'google-calendar', {
+      name: 'Google Calendar',
+      category: 'Calendar',
+      connected: true,
+      description: 'Calendar sync, conflict protection, and event creation.'
+    });
   }
 
   return readSupabaseDb({ userId: user.id });
@@ -1444,14 +1477,11 @@ export async function writeSupabaseDb(db) {
   });
 
   for (const i of db.integrations.filter(item => !['team', 'settings', 'onboarding'].includes(item.id))) {
-    const existing = await supabaseRequest('integrations', { query: `?owner_user_id=eq.${db.user.id}&provider=eq.${encodeURIComponent(i.id)}&select=id&limit=1` });
     const body = { owner_user_id: db.user.id, provider: i.id, connected: i.connected, name: i.name, category: i.category, description: i.description, updated_at: new Date().toISOString() };
-    if (existing.length) await supabaseRequest('integrations', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body });
-    else await supabaseRequest('integrations', { method: 'POST', body });
+    await upsertSupabaseIntegration(db.user.id, i.id, body);
   }
 
   if (db.googleTokens?.calendar) {
-    const existing = await supabaseRequest('google_calendar_connections', { query: `?owner_user_id=eq.${db.user.id}&select=id&limit=1` });
     const body = {
       owner_user_id: db.user.id,
       google_email: db.googleTokens.calendar.email,
@@ -1461,8 +1491,12 @@ export async function writeSupabaseDb(db) {
       scope: db.googleTokens.calendar.scope,
       updated_at: new Date().toISOString()
     };
-    if (existing.length) await supabaseRequest('google_calendar_connections', { method: 'PATCH', query: `?id=eq.${existing[0].id}`, body });
-    else await supabaseRequest('google_calendar_connections', { method: 'POST', body });
+    await supabaseRequest('google_calendar_connections', {
+      method: 'POST',
+      query: '?on_conflict=owner_user_id',
+      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+      body
+    });
   }
 
   if (db.settings) {
