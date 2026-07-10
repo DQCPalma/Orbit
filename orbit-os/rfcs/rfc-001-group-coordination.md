@@ -1,7 +1,7 @@
 # RFC-001: Group Coordination Pages
 
-**Status:** Proposed
-**Version:** 0.1
+**Status:** Phase A implemented
+**Version:** 0.2
 **Date:** 2026-07-10
 **References:** `foundations/north-star.md`, `orbit-core/architecture.md`, `orbit-core/roadmap.md` (Phase 2)
 
@@ -94,7 +94,14 @@ Three templates over the existing `sendEmail`/Resend infrastructure: invitation,
 
 ## Phases
 
-- **Phase A (MVP):** the full flow above with manual participant responses.
+- **Phase A (MVP): implemented 2026-07-10.** The full flow above with manual
+  participant responses. Delivered as `src/server/coordinations.js` (domain +
+  provider-aware store + emails), `src/server/routes/coordinations.js`
+  (authenticated router), tokenized public participant routes in
+  `routes/public.js`, cron nudging/expiry, the `coordinations` migration, the
+  Coordination Studio + inbox in `public/app.js`, and the standalone
+  `public/coordination.html` participant page. Covered end to end by
+  `tests/e2e.mjs`.
 - **Phase B:** one-click "connect Google Calendar" on the participant page for automatic availability matching. This is the growth loop: every coordination exposes Orbit to new people at the exact moment it is useful, and converts participants into owners.
 - **Phase C:** relational memory — convergence patterns per participant group ("this group prefers Thursday evenings") feed option generation.
 
