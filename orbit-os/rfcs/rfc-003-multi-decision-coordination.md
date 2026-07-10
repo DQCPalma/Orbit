@@ -1,7 +1,7 @@
 # RFC-003: Multi-decision coordination
 
-**Status:** Proposed
-**Version:** 0.1
+**Status:** Implemented
+**Version:** 1.0
 **Date:** 2026-07-10
 **References:** `rfc-001-group-coordination.md`, `rfc-002-domain-templates.md`, `foundations/north-star.md`
 
