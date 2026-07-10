@@ -3951,7 +3951,8 @@ function authMarketing(mode) {
     google_login_schema: 'Orbit login is waiting for a database migration to be applied.',
     google_login_failed: 'Google login could not be completed. Please try again.'
   };
-  const errorMessage = authErrorMessages[error] || '';
+  const reason = new URLSearchParams(location.search).get('reason');
+  const errorMessage = [authErrorMessages[error] || '', reason ? `Details: ${reason}` : ''].filter(Boolean).join(' ');
   return `
     <main class="signup-page">
       <section class="signup-story">

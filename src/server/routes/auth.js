@@ -477,7 +477,8 @@ export async function authRoutes(ctx) {
       } catch (error) {
         if (error.code === 'account_not_found') return redirect(res, '/signup?error=account_not_found');
         console.error('Google login callback failed:', error);
-        return redirect(res, `/login?error=${googleLoginErrorCode(error)}`);
+        const reason = encodeURIComponent(String(error?.message || 'Unknown error').slice(0, 200));
+        return redirect(res, `/login?error=${googleLoginErrorCode(error)}&reason=${reason}`);
       }
     }
   
