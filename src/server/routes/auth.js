@@ -423,8 +423,11 @@ export async function authRoutes(ctx) {
         const intent = oauthStateContext(req, stateId, 'login') || memoryState?.intent || 'login';
         oauthStateStore.delete(stateId);
         const { tokens, profile } = await exchangeGoogleCode({ code, redirectUri: googleAuthRedirectUri });
+        // Google verifies the email, so "Continue with Google" is create-or-login:
+        // a first-time visitor is provisioned and lands in onboarding, never bounced.
+        // (intent is retained for analytics but no longer gates account creation.)
         let nextDb = databaseProvider === 'supabase'
-          ? await findOrCreateSupabaseGoogleUser(profile, { tokens, createIfMissing: intent === 'signup' })
+          ? await findOrCreateSupabaseGoogleUser(profile, { tokens, createIfMissing: true })
           : await writeDb({
             ...db,
             user: {
