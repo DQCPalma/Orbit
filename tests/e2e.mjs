@@ -226,6 +226,70 @@ try {
   assert.ok(clarificationApi.first.clarification.questions.length >= 1);
   assert.equal(clarificationApi.resolved.status, 'planned');
   assert.equal(clarificationApi.resolved.clarification.required, false);
+
+  // RFC-001 Phase A: group coordination flow (create -> invite -> respond -> converge -> decide).
+  const coordinationCreated = await page.evaluate(async () => {
+    const response = await fetch('/api/coordinations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        goal: 'Dinner with the team',
+        category: 'social',
+        durationMinutes: 60,
+        participants: [
+          { name: 'Ana', email: 'ana@example.com' },
+          { name: 'Bruno', email: 'bruno@example.com' }
+        ]
+      })
+    });
+    return { status: response.status, body: await response.json() };
+  });
+  assert.equal(coordinationCreated.status, 201);
+  assert.equal(coordinationCreated.body.status, 'collecting');
+  assert.ok(coordinationCreated.body.options.length >= 1, 'coordination proposes at least one window');
+  assert.equal(coordinationCreated.body.participantCount, 2);
+  const coordinationId = coordinationCreated.body.id;
+  const coordinationOptions = coordinationCreated.body.options;
+  const coordinationParticipants = coordinationCreated.body.participants;
+  const coordinationParticipantToken = participantId =>
+    crypto.createHmac('sha256', process.env.ORBIT_SESSION_SECRET).update(`coordination:${coordinationId}:${participantId}`).digest('hex').slice(0, 32);
+
+  // Participant view is reachable by tokenized link and must not leak other emails.
+  const firstParticipant = coordinationParticipants[0];
+  const participantView = await (await fetch(`${base}/api/public/coordination/${coordinationId}?p=${firstParticipant.id}&token=${coordinationParticipantToken(firstParticipant.id)}`)).json();
+  assert.equal(participantView.options.length, coordinationOptions.length);
+  assert.ok(!JSON.stringify(participantView).includes(coordinationParticipants[1].email), 'participant view must not leak other participant emails');
+  assert.equal((await fetch(`${base}/api/public/coordination/${coordinationId}?p=${firstParticipant.id}&token=deadbeef`)).status, 404);
+
+  // Both participants accept the first option.
+  for (const participant of coordinationParticipants) {
+    const respond = await fetch(`${base}/api/public/coordination/${coordinationId}/respond?p=${participant.id}&token=${coordinationParticipantToken(participant.id)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ responses: { [coordinationOptions[0].id]: 'yes' } })
+    });
+    assert.equal(respond.status, 200);
+  }
+
+  // Owner sees convergence: everyone agrees on option 0.
+  const coordinationConverged = await page.evaluate(async id => (await fetch(`/api/coordinations/${id}`)).json(), coordinationId);
+  assert.equal(coordinationConverged.respondedCount, 2);
+  assert.equal(coordinationConverged.convergence.recommendedOptionId, coordinationOptions[0].id);
+  assert.equal(coordinationConverged.convergence.allAgree, true);
+
+  // Owner approves; Orbit schedules and records the decision.
+  const coordinationDecided = await page.evaluate(async id => {
+    const response = await fetch(`/api/coordinations/${id}/decide`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+    return { status: response.status, body: await response.json() };
+  }, coordinationId);
+  assert.equal(coordinationDecided.status, 200);
+  assert.equal(coordinationDecided.body.status, 'scheduled');
+  assert.equal(coordinationDecided.body.decision.optionId, coordinationOptions[0].id);
+
+  // The scheduled coordination shows in the owner inbox.
+  const coordinationInbox = await page.evaluate(async () => (await fetch('/api/coordinations')).json());
+  assert.ok(coordinationInbox.coordinations.some(item => item.id === coordinationId && item.status === 'scheduled'), 'scheduled coordination appears in inbox');
+
   await page.goto(`${base}/#orbit-core`, { waitUntil: 'networkidle' });
   await assertVisible('text=Orbit Core Lab');
   await assertVisible('text=What would you like to coordinate?');

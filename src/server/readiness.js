@@ -61,7 +61,8 @@ export const productionTableRequirements = {
   stripe_webhook_events: 'id,stripe_event_id,processed',
   workspace_members: 'id,workspace_owner_id,member_user_id,role,status',
   workspace_invitations: 'id,workspace_owner_id,email,token_hash,expires_at',
-  user_passkeys: 'id,owner_user_id,credential_id,public_key'
+  user_passkeys: 'id,owner_user_id,credential_id,public_key',
+  coordinations: 'id,owner_user_id,status,options,participants'
 };
 
 export async function productionReadiness() {

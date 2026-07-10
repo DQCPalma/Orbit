@@ -3,9 +3,58 @@ import { applyBookingEmailStatus, bookingManageToken, sendBookingUpdateEmails } 
 import { readDb, writeDb, writeAuditLog } from '../data.js';
 import { send, body } from '../http.js';
 import { availableSlots, createBooking, publicBookingState } from '../scheduling.js';
+import {
+  coordinationParticipantToken, participantCoordinationView,
+  getCoordinationRecord, updateCoordinationRecord
+} from '../coordinations.js';
+
+// Locate a coordination + participant from a tokenized public link, provider-aware.
+// Returns { db, coordination, participant } or null. `db` is the JSON store to
+// write back through (null in Supabase mode).
+async function resolveCoordinationParticipant(url) {
+  const id = url.pathname.split('/')[4];
+  const participantId = url.searchParams.get('p');
+  const token = url.searchParams.get('token');
+  if (!id || !participantId || !token) return null;
+  const store = await readDb();
+  const coordination = await getCoordinationRecord(id, { db: store });
+  if (!coordination) return null;
+  const participant = coordination.participants.find(p => p.id === participantId);
+  if (!participant) return null;
+  if (token !== coordinationParticipantToken(id, participantId)) return null;
+  return { db: store, coordination, participant };
+}
 
 export async function publicRoutes(ctx) {
   const { req, res, url, method, db, userId, actorUserId } = ctx;
+    // Public coordination participant view: GET /api/public/coordination/:id?p=&token=
+    if (method === 'GET' && url.pathname.startsWith('/api/public/coordination/')) {
+      const resolved = await resolveCoordinationParticipant(url);
+      if (!resolved) return send(res, 404, { error: 'This coordination link is invalid or has expired.' });
+      return send(res, 200, participantCoordinationView(resolved.coordination, resolved.participant));
+    }
+
+    // Participant responses: POST /api/public/coordination/:id/respond?p=&token=
+    if (method === 'POST' && url.pathname.startsWith('/api/public/coordination/') && url.pathname.endsWith('/respond')) {
+      const resolved = await resolveCoordinationParticipant(url);
+      if (!resolved) return send(res, 404, { error: 'This coordination link is invalid or has expired.' });
+      const { db: store, coordination, participant } = resolved;
+      if (['scheduled', 'cancelled', 'expired'].includes(coordination.status)) {
+        return send(res, 409, { error: 'This coordination is already closed.' });
+      }
+      const input = await body(req);
+      const responses = {};
+      for (const option of coordination.options) {
+        const answer = input.responses?.[option.id];
+        if (answer === 'yes' || answer === 'no') responses[option.id] = answer;
+      }
+      participant.responses = responses;
+      participant.note = String(input.note || '').slice(0, 500);
+      participant.respondedAt = new Date().toISOString();
+      await updateCoordinationRecord(coordination, { db: store });
+      return send(res, 200, participantCoordinationView(coordination, participant));
+    }
+
     if (method === 'GET' && url.pathname.startsWith('/api/public/')) {
       const [, , , slug, action] = url.pathname.split('/');
       const publicDb = await readDb({ slug });

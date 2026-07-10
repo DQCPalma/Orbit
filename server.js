@@ -14,6 +14,7 @@ import { paymentsRoutes } from './src/server/routes/payments.js';
 import { authRoutes } from './src/server/routes/auth.js';
 import { integrationsRoutes } from './src/server/routes/integrations.js';
 import { miscRoutes } from './src/server/routes/misc.js';
+import { coordinationsRoutes } from './src/server/routes/coordinations.js';
 import { workspaceRoutes } from './src/server/routes/workspace.js';
 
 // encryptToken/decryptToken are re-exported for the E2E token contract.
@@ -128,6 +129,8 @@ async function api(req, res, url) {
 
 
   if (await integrationsRoutes({ req, res, url, method, db, userId, actorUserId })) return;
+
+  if (await coordinationsRoutes({ req, res, url, method, db, userId, actorUserId })) return;
 
   if (await workspaceRoutes({ req, res, url, method, db, userId, actorUserId })) return;
 

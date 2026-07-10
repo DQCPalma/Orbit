@@ -12,6 +12,7 @@ import { send, body, allowRequest } from '../http.js';
 import { orbitAiChat } from '../ai.js';
 import { resendSenderReadiness, productionReadiness } from '../readiness.js';
 import { publicState, runBookingReminders } from '../scheduling.js';
+import { runCoordinationReminders } from '../coordinations.js';
 
 export async function miscRoutes(ctx) {
   const { req, res, url, method, db, userId, actorUserId } = ctx;
@@ -64,7 +65,9 @@ export async function miscRoutes(ctx) {
       if (!cronSecret || authorization !== `Bearer ${cronSecret}`) {
         return send(res, 401, { error: 'Invalid cron authorization.' });
       }
-      return send(res, 200, await runBookingReminders());
+      const bookings = await runBookingReminders();
+      const coordinations = await runCoordinationReminders();
+      return send(res, 200, { ...bookings, coordinations });
     }
   
   
