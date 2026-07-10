@@ -2211,6 +2211,7 @@ function coordinationsPage() {
             <label for="coordOptions">Options — one per line</label>
             <textarea id="coordOptions" name="options" rows="3" placeholder="Lisbon&#10;Porto&#10;Madrid"></textarea>
           </div>
+          <div id="coordMultiFields" hidden></div>
           <label for="coordParticipants">Participants — one per line, as <span class="muted">Name &lt;email&gt;</span></label>
           <textarea id="coordParticipants" name="participants" rows="4" placeholder="Ana <ana@example.com>&#10;Bruno <bruno@example.com>" required></textarea>
           <div class="coordination-studio-actions">
@@ -2249,17 +2250,30 @@ function selectCoordinationTemplate(id) {
   if (!template) return;
   $('#coordTemplateId').value = template.id;
   document.querySelectorAll('[data-template]').forEach(b => b.classList.toggle('active', b.dataset.template === id));
-  const isChoice = template.decisionKind === 'choice';
-  $('#coordTimeFields').hidden = isChoice;
-  $('#coordChoiceFields').hidden = !isChoice;
+  const isMulti = Boolean(template.multi);
+  const isChoice = !isMulti && template.decisionKind === 'choice';
+  $('#coordTimeFields').hidden = isMulti || isChoice;
+  $('#coordChoiceFields').hidden = isMulti || !isChoice;
+  const multi = $('#coordMultiFields');
+  multi.hidden = !isMulti;
+  if (isMulti) {
+    multi.innerHTML = template.decisions.map(d => d.kind === 'time'
+      ? `<div class="coordination-decision-field"><span class="coordination-decision-label">${escapeHtml(d.prompt)}</span><span class="hint">Orbit proposes open times from your calendar.</span></div>`
+      : `<div class="coordination-decision-field"><label>${escapeHtml(d.prompt)} — one per line<textarea data-decision-key="${d.key}" rows="3">${escapeHtml((d.optionPrompt || '').replace(/\\n/g, '\n'))}</textarea></label></div>`
+    ).join('');
+  } else {
+    multi.innerHTML = '';
+  }
   const goal = $('#coordGoal');
   if (goal) goal.placeholder = template.goalPlaceholder || 'Give it a title';
   const options = $('#coordOptions');
   if (options && template.optionPrompt) options.placeholder = template.optionPrompt;
   const hint = $('#coordStudioHint');
-  if (hint) hint.textContent = isChoice
-    ? 'Orbit emails each guest a private link to vote among your options.'
-    : 'Orbit proposes open times from your calendar and emails each guest a private link.';
+  if (hint) hint.textContent = isMulti
+    ? `Orbit coordinates ${template.decisions.length} decisions with one link per guest.`
+    : isChoice
+      ? 'Orbit emails each guest a private link to vote among your options.'
+      : 'Orbit proposes open times from your calendar and emails each guest a private link.';
 }
 
 function coordinationStatusLabel(item) {
@@ -2275,19 +2289,52 @@ function coordinationInitials(name) {
   return String(name || '?').trim().split(/\s+/).map(part => part[0] || '').join('').slice(0, 2).toUpperCase() || '?';
 }
 
+function coordinationDecisionBlock(item, decision, multi) {
+  const tallyById = Object.fromEntries((decision.convergence?.tally || []).map(entry => [entry.optionId, entry]));
+  const recommended = decision.convergence?.recommendedOptionId;
+  const decided = decision.decision;
+  const heading = multi ? `<p class="coordination-decision-prompt">${escapeHtml(decision.prompt)}${decided ? `<span class="coordination-decision-done">${I.check} ${escapeHtml(decided.label)}</span>` : ''}</p>` : '';
+  if (decided) {
+    return `<div class="coordination-decision">${heading}${!multi ? `<div class="coordination-decided">${I.check}<span>${item.status === 'scheduled' ? 'Confirmed for' : 'Decided:'} <strong>${escapeHtml(decided.label)}</strong></span></div>` : ''}</div>`;
+  }
+  return `
+    <div class="coordination-decision">
+      ${heading}
+      ${recommended ? `<div class="coordination-reco">${I.spark}<span>${escapeHtml(decision.convergence.rationale)}</span></div>` : ''}
+      <div class="coordination-options">
+        ${decision.options.map(option => {
+          const tally = tallyById[option.id] || { yesCount: 0, noCount: 0 };
+          const isReco = option.id === recommended;
+          return `
+            <div class="coordination-option${isReco ? ' is-recommended' : ''}">
+              <div class="coordination-option-main">
+                <strong>${escapeHtml(option.label)}</strong>
+                <span class="coordination-vote-chips">
+                  <span class="coordination-chip yes">${tally.yesCount} in</span>
+                  ${tally.noCount ? `<span class="coordination-chip no">${tally.noCount} out</span>` : ''}
+                  ${isReco ? '<span class="coordination-chip reco">Recommended</span>' : ''}
+                </span>
+              </div>
+              <button class="${isReco ? 'lime-btn' : 'ghost-btn'} coordination-confirm" type="button" data-coordination-decide="${item.id}" data-decision="${decision.id}" data-option="${option.id}">Confirm</button>
+            </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
 function coordinationCard(item) {
   const status = coordinationStatusLabel(item);
-  const recommended = item.convergence?.recommendedOptionId;
   const closed = ['scheduled', 'decided', 'cancelled', 'expired'].includes(item.status);
   const waiting = item.participants.filter(p => !p.respondedAt);
-  const responded = item.participants.filter(p => p.respondedAt);
-  const tallyById = Object.fromEntries((item.convergence?.tally || []).map(entry => [entry.optionId, entry]));
+  const decisions = item.decisions || [];
   const pct = item.participantCount ? Math.round((item.respondedCount / item.participantCount) * 100) : 0;
+  const openWithReco = decisions.filter(d => !d.decision && d.convergence?.recommendedOptionId);
+  const showConfirmAll = item.multiDecision && !closed && openWithReco.length > 1;
   return `
-    <article class="card coordination-card" data-coordination="${item.id}">
+    <article class="card coordination-card${item.multiDecision ? ' is-multi' : ''}" data-coordination="${item.id}">
       <header class="coordination-card-head">
         <div class="coordination-card-title">
-          <h3>${escapeHtml(item.goal)}</h3>
+          <h3>${escapeHtml(item.goal)}${item.multiDecision ? `<span class="coordination-multi-badge">${decisions.filter(d => d.decision).length}/${decisions.length} decided</span>` : ''}</h3>
           <div class="coordination-people">
             ${item.participants.slice(0, 5).map(p => `<span class="coordination-avatar${p.respondedAt ? ' responded' : ''}" title="${escapeHtml(p.name)}${p.respondedAt ? ' · responded' : ' · waiting'}">${escapeHtml(coordinationInitials(p.name))}</span>`).join('')}
             ${item.participantCount > 5 ? `<span class="coordination-avatar more">+${item.participantCount - 5}</span>` : ''}
@@ -2300,28 +2347,10 @@ function coordinationCard(item) {
           <div class="coordination-progress-bar"><span style="width:${pct}%"></span></div>
           <span class="coordination-progress-label">${item.respondedCount}/${item.participantCount} responded${waiting.length ? ` · waiting on ${escapeHtml(waiting.slice(0, 2).map(p => p.name).join(', '))}${waiting.length > 2 ? ` +${waiting.length - 2}` : ''}` : ' · everyone is in'}</span>
         </div>` : ''}
-      ${(item.status === 'scheduled' || item.status === 'decided') && item.decision ? `<div class="coordination-decided">${I.check}<span>${item.status === 'scheduled' ? 'Confirmed for' : 'Decided:'} <strong>${escapeHtml(item.decision.label)}</strong></span></div>` : ''}
-      ${!closed && recommended ? `<div class="coordination-reco">${I.spark}<span>${escapeHtml(item.convergence.rationale)}</span></div>` : ''}
+      ${decisions.map(decision => coordinationDecisionBlock(item, decision, item.multiDecision)).join('')}
       ${!closed ? `
-        <div class="coordination-options">
-          ${item.options.map(option => {
-            const tally = tallyById[option.id] || { yesCount: 0, noCount: 0 };
-            const isReco = option.id === recommended;
-            return `
-              <div class="coordination-option${isReco ? ' is-recommended' : ''}">
-                <div class="coordination-option-main">
-                  <strong>${escapeHtml(option.label)}</strong>
-                  <span class="coordination-vote-chips">
-                    <span class="coordination-chip yes">${tally.yesCount} in</span>
-                    ${tally.noCount ? `<span class="coordination-chip no">${tally.noCount} out</span>` : ''}
-                    ${isReco ? '<span class="coordination-chip reco">Recommended</span>' : ''}
-                  </span>
-                </div>
-                <button class="${isReco ? 'lime-btn' : 'ghost-btn'} coordination-confirm" type="button" data-coordination-decide="${item.id}" data-option="${option.id}">Confirm</button>
-              </div>`;
-          }).join('')}
-        </div>
         <div class="coordination-card-actions">
+          ${showConfirmAll ? `<button class="lime-btn" type="button" data-coordination-decide-all="${item.id}">Confirm all recommended</button>` : ''}
           <button class="ghost-btn" type="button" data-coordination-remind="${item.id}"${waiting.length ? '' : ' disabled'}>${waiting.length ? `Remind ${waiting.length} waiting` : 'All responded'}</button>
           <button class="text-btn danger" type="button" data-coordination-cancel="${item.id}">Cancel</button>
         </div>` : ''}
@@ -2364,8 +2393,20 @@ async function submitCoordination(event) {
   const participants = parseParticipantLines(form.participants.value);
   if (!participants.length) return toast('Add at least one participant with a valid email.', 3200, 'error');
   const payload = { templateId, goal, participants };
-  if (template?.decisionKind === 'choice') {
-    payload.options = String(form.options.value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(label => ({ label }));
+  const linesToOptions = value => String(value || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(label => ({ label }));
+  if (template?.multi) {
+    payload.durationMinutes = template.defaultDurationMinutes || 60;
+    payload.decisions = [];
+    for (const field of form.querySelectorAll('[data-decision-key]')) {
+      const options = linesToOptions(field.value);
+      if (options.length < 2) {
+        const prompt = template.decisions.find(d => d.key === field.dataset.decisionKey)?.prompt || 'each choice';
+        return toast(`Add at least two options for "${prompt}".`, 3600, 'error');
+      }
+      payload.decisions.push({ key: field.dataset.decisionKey, options });
+    }
+  } else if (template?.decisionKind === 'choice') {
+    payload.options = linesToOptions(form.options.value);
     if (payload.options.length < 2) return toast('Add at least two options for people to choose between.', 3200, 'error');
   } else {
     payload.durationMinutes = Number(form.durationMinutes.value);
@@ -2389,11 +2430,25 @@ async function submitCoordination(event) {
 function bindCoordinationInbox() {
   document.querySelectorAll('[data-coordination-decide]').forEach(button => {
     button.onclick = async () => {
-      if (!confirm('Confirm this time and notify everyone?')) return;
+      if (!confirm('Confirm this and notify everyone?')) return;
       button.disabled = true;
       try {
-        await api(`/api/coordinations/${button.dataset.coordinationDecide}/decide`, { method: 'POST', body: { optionId: button.dataset.option } });
+        await api(`/api/coordinations/${button.dataset.coordinationDecide}/decide`, { method: 'POST', body: { decisionId: button.dataset.decision, optionId: button.dataset.option } });
         toast('Confirmed. Orbit notified the group.');
+        await loadCoordinationInbox();
+      } catch (error) {
+        toast(error.message, 3600, 'error');
+        button.disabled = false;
+      }
+    };
+  });
+  document.querySelectorAll('[data-coordination-decide-all]').forEach(button => {
+    button.onclick = async () => {
+      if (!confirm('Confirm every recommended option and notify everyone?')) return;
+      button.disabled = true;
+      try {
+        await api(`/api/coordinations/${button.dataset.coordinationDecideAll}/decide`, { method: 'POST', body: { confirmAllRecommended: true } });
+        toast('Plan confirmed. Orbit notified the group.');
         await loadCoordinationInbox();
       } catch (error) {
         toast(error.message, 3600, 'error');

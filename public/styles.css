@@ -233,7 +233,17 @@
 .coordination-chip.no { background: var(--surface-3); color: var(--muted); }
 .coordination-chip.reco { background: var(--lime-soft); color: var(--lime); }
 .coordination-confirm { flex: none; }
-.coordination-card-actions { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding-top: 15px; margin-top: 6px; }
+.coordination-multi-badge { display: inline-block; margin-left: 10px; font-size: 11px; font-weight: 600; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 2px 9px; vertical-align: 2px; }
+.coordination-decision { margin-top: 4px; }
+.coordination-card.is-multi .coordination-decision + .coordination-decision { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px; }
+.coordination-decision-prompt { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 600; font-size: 14px; margin: 6px 0 10px; }
+.coordination-decision-done { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--lime); }
+.coordination-decision-done svg { width: 14px; height: 14px; }
+.coordination-decision-field { margin-bottom: 12px; }
+.coordination-decision-field label { display: grid; gap: 6px; font-size: 13px; color: var(--text-2); }
+.coordination-decision-field textarea { min-height: 76px; resize: vertical; font-family: inherit; }
+.coordination-decision-label { display: block; font-size: 13px; font-weight: 600; color: var(--text-2); margin-bottom: 3px; }
+.coordination-card-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 15px; margin-top: 12px; }
 .text-btn.danger { color: #ff9b9b; }
 
 @media (max-width: 760px) {
