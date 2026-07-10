@@ -119,14 +119,21 @@ export async function publicRoutes(ctx) {
         return send(res, 409, { error: 'This coordination is already closed.' });
       }
       const input = await body(req);
-      const firstDecision = coordinationDecisions(coordination)[0];
-      const responses = {};
-      const submitted = input.decisions?.[firstDecision.id] || input.responses || {};
-      for (const option of firstDecision.options) {
-        const answer = submitted[option.id];
-        if (answer === 'yes' || answer === 'no') responses[option.id] = answer;
+      const decisions = coordinationDecisions(coordination);
+      // New multi shape { decisions: { decisionId: { optionId: answer } } }, or
+      // legacy { responses: { optionId: answer } } applied to the first decision.
+      const nextResponses = { ...(participant.responses || {}) };
+      for (const decision of decisions) {
+        const submitted = input.decisions?.[decision.id] || (decision === decisions[0] ? input.responses : null);
+        if (!submitted) continue;
+        const responses = {};
+        for (const option of decision.options) {
+          const answer = submitted[option.id];
+          if (answer === 'yes' || answer === 'no') responses[option.id] = answer;
+        }
+        nextResponses[decision.id] = responses;
       }
-      participant.responses = { ...(participant.responses || {}), [firstDecision.id]: responses };
+      participant.responses = nextResponses;
       participant.note = String(input.note || '').slice(0, 500);
       participant.respondedAt = new Date().toISOString();
       await updateCoordinationRecord(coordination, { db: store });

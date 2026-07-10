@@ -349,6 +349,52 @@ try {
   assert.equal(choiceDecided.status, 'decided');
   assert.equal(choiceDecided.decision.label, 'Lisbon');
 
+  // RFC-003: a multi-decision trip (dates -> destination -> budget) end to end.
+  assert.ok(templatesList.templates.some(t => t.id === 'trip' && t.multi && t.decisions.length === 3), 'trip is a multi-decision template');
+  const tripCreated = await page.evaluate(async () => {
+    const response = await fetch('/api/coordinations', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        templateId: 'trip', goal: 'Team trip',
+        participants: [{ name: 'Ana', email: 'ana@example.com' }, { name: 'Bruno', email: 'bruno@example.com' }],
+        decisions: [
+          { key: 'destination', options: [{ label: 'Lisbon' }, { label: 'Porto' }, { label: 'Madrid' }] },
+          { key: 'budget', options: [{ label: 'Budget-friendly' }, { label: 'Mid-range' }, { label: 'Splurge' }] }
+        ]
+      })
+    });
+    return { status: response.status, body: await response.json() };
+  });
+  assert.equal(tripCreated.status, 201);
+  assert.equal(tripCreated.body.multiDecision, true);
+  assert.equal(tripCreated.body.decisions.length, 3, 'trip has three decisions');
+  assert.equal(tripCreated.body.decisions[0].kind, 'time', 'first trip decision proposes dates');
+  assert.equal(tripCreated.body.decisions[1].kind, 'choice');
+  assert.ok(tripCreated.body.decisions[1].options.some(o => o.label === 'Lisbon'), 'destination options carried through');
+  const tripId = tripCreated.body.id;
+  const tripDecisions = tripCreated.body.decisions;
+  const tripParticipants = tripCreated.body.participants;
+  const tripToken = pid => crypto.createHmac('sha256', process.env.ORBIT_SESSION_SECRET).update(`coordination:${tripId}:${pid}`).digest('hex').slice(0, 32);
+
+  // Both participants answer all three decisions in one submit (yes to option[0] of each).
+  for (const participant of tripParticipants) {
+    const responses = {};
+    for (const decision of tripDecisions) responses[decision.id] = { [decision.options[0].id]: 'yes' };
+    const respond = await fetch(`${base}/api/public/coordination/${tripId}/respond?p=${participant.id}&token=${tripToken(participant.id)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decisions: responses })
+    });
+    assert.equal(respond.status, 200);
+  }
+
+  // Owner sees per-decision convergence and closes the whole plan in one call.
+  const tripConverged = await page.evaluate(async id => (await fetch(`/api/coordinations/${id}`)).json(), tripId);
+  assert.equal(tripConverged.respondedCount, 2);
+  assert.ok(tripConverged.decisions.every(d => d.convergence.recommendedOptionId === d.options[0].id), 'each decision recommends option[0]');
+  const tripDecided = await page.evaluate(async id => (await fetch(`/api/coordinations/${id}/decide`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmAllRecommended: true }) })).json(), tripId);
+  assert.equal(tripDecided.status, 'scheduled', 'a trip with a time decision closes as scheduled');
+  assert.ok(tripDecided.decisions.every(d => d.decision), 'every decision is closed');
+  assert.equal(tripDecided.decisions[1].decision.label, 'Lisbon');
+
   await page.goto(`${base}/#orbit-core`, { waitUntil: 'networkidle' });
   await assertVisible('text=Orbit Core Lab');
   await assertVisible('text=What would you like to coordinate?');
