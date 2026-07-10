@@ -80,6 +80,7 @@ import {
   availableSlots, assignTeamMember, createBooking, publicState, publicBookingState, runBookingReminders
 } from './src/server/scheduling.js';
 import { orbitCoreRoutes } from './src/server/routes/orbit-core.js';
+import { publicRoutes } from './src/server/routes/public.js';
 
 export { encryptToken, decryptToken };
 
@@ -364,79 +365,7 @@ async function api(req, res, url) {
     }
   }
 
-  if (method === 'GET' && url.pathname.startsWith('/api/public/')) {
-    const [, , , slug, action] = url.pathname.split('/');
-    const publicDb = await readDb({ slug });
-    if (action === 'state') return send(res, 200, publicBookingState(publicDb));
-    if (action === 'slots') {
-      const eventTypeId = url.searchParams.get('eventTypeId');
-      const date = url.searchParams.get('date');
-      return send(res, 200, { slots: await availableSlots(publicDb, eventTypeId, date), calendarSyncError: publicDb.calendarSyncError || null });
-    }
-    if (action === 'bookings') {
-      const id = url.pathname.split('/')[5];
-      const booking = publicDb.bookings.find(b => b.id === id);
-      if (!booking || url.searchParams.get('token') !== bookingManageToken(booking)) return send(res, 404, { error: 'Booking not found' });
-      return send(res, 200, { booking, eventType: publicDb.eventTypes.find(e => e.id === booking.eventTypeId), settings: publicDb.settings });
-    }
-  }
-
-  if (method === 'POST' && url.pathname.startsWith('/api/public/')) {
-    const [, , , slug, action] = url.pathname.split('/');
-    if (action === 'bookings') {
-      const publicDb = await readDb({ slug });
-      try {
-        const result = await createBooking(publicDb, await body(req));
-        return send(res, 201, { booking: result.booking, checkoutUrl: result.checkoutUrl, state: publicBookingState(result.state) });
-      } catch (error) {
-        return send(res, error.statusCode || 400, { error: error.message });
-      }
-    }
-  }
-
-  if (method === 'PATCH' && url.pathname.startsWith('/api/public/')) {
-    const parts = url.pathname.split('/');
-    const slug = parts[3];
-    const action = parts[4];
-    const id = parts[5];
-    if (action === 'bookings') {
-      const publicDb = await readDb({ slug });
-      const booking = publicDb.bookings.find(b => b.id === id);
-      if (!booking || url.searchParams.get('token') !== bookingManageToken(booking)) return send(res, 404, { error: 'Booking not found' });
-      const input = await body(req);
-      publicDb.settings = normalizeSettings(publicDb.settings);
-      const prefs = publicDb.settings.preferences;
-      if (input.action === 'cancel' && !prefs.allowGuestCancel) return send(res, 403, { error: 'Guest cancellation is disabled by the host.' });
-      if (input.action === 'reschedule' && !prefs.allowGuestReschedule) return send(res, 403, { error: 'Guest rescheduling is disabled by the host.' });
-      const ev = publicDb.eventTypes.find(e => e.id === booking.eventTypeId) || {};
-      let emailAction = '';
-      if (input.action === 'cancel') {
-        booking.status = 'canceled';
-        emailAction = 'cancel';
-      }
-      if (input.action === 'reschedule') {
-        if (!(await availableSlots(publicDb, booking.eventTypeId, input.date)).includes(input.time)) return send(res, 409, { error: 'That time is no longer available' });
-        booking.date = input.date;
-        booking.time = input.time;
-        booking.status = 'upcoming';
-        booking.calendarSyncStatus = booking.googleCalendarEventId ? 'needs-update' : booking.calendarSyncStatus;
-        emailAction = 'reschedule';
-      }
-      const savedState = await writeDb(publicDb);
-      if (emailAction) {
-      const savedBooking = savedState.bookings.find(b => b.id === booking.id) || booking;
-      savedState.settings = normalizeSettings(savedState.settings);
-      const emailResults = savedState.settings.preferences.emailConfirmations
-        ? await sendBookingUpdateEmails(savedState, savedBooking, ev, emailAction).catch(error => ({ guest: { error: error.message }, host: { error: error.message } }))
-        : { guest: { skipped: true }, host: { skipped: true } };
-      applyBookingEmailStatus(savedBooking, emailAction, emailResults);
-        const finalState = await writeDb(savedState);
-        await writeAuditLog(finalState.user.id, `booking.${emailAction === 'cancel' ? 'canceled' : 'rescheduled'}`, 'booking', savedBooking.id, { actor: 'guest' });
-        return send(res, 200, { booking: savedBooking, state: publicBookingState(finalState) });
-      }
-      return send(res, 200, { booking, state: publicBookingState(savedState) });
-    }
-  }
+  if (await publicRoutes({ req, res, url, method, db, userId, actorUserId })) return;
 
   if (method === 'GET' && url.pathname === '/api/auth/status') {
     const authUserColumn = databaseProvider === 'supabase'
