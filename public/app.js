@@ -2223,23 +2223,37 @@ function coordinationStatusLabel(item) {
   return { tone: 'active', text: 'Collecting responses' };
 }
 
+function coordinationInitials(name) {
+  return String(name || '?').trim().split(/\s+/).map(part => part[0] || '').join('').slice(0, 2).toUpperCase() || '?';
+}
+
 function coordinationCard(item) {
   const status = coordinationStatusLabel(item);
   const recommended = item.convergence?.recommendedOptionId;
   const closed = ['scheduled', 'cancelled', 'expired'].includes(item.status);
-  const waiting = item.participants.filter(p => !p.respondedAt).map(p => p.name);
+  const waiting = item.participants.filter(p => !p.respondedAt);
+  const responded = item.participants.filter(p => p.respondedAt);
   const tallyById = Object.fromEntries((item.convergence?.tally || []).map(entry => [entry.optionId, entry]));
+  const pct = item.participantCount ? Math.round((item.respondedCount / item.participantCount) * 100) : 0;
   return `
     <article class="card coordination-card" data-coordination="${item.id}">
       <header class="coordination-card-head">
-        <div>
+        <div class="coordination-card-title">
           <h3>${escapeHtml(item.goal)}</h3>
-          <p class="coordination-card-meta">${item.respondedCount} of ${item.participantCount} responded${waiting.length && !closed ? ` · waiting on ${escapeHtml(waiting.join(', '))}` : ''}</p>
+          <div class="coordination-people">
+            ${item.participants.slice(0, 5).map(p => `<span class="coordination-avatar${p.respondedAt ? ' responded' : ''}" title="${escapeHtml(p.name)}${p.respondedAt ? ' · responded' : ' · waiting'}">${escapeHtml(coordinationInitials(p.name))}</span>`).join('')}
+            ${item.participantCount > 5 ? `<span class="coordination-avatar more">+${item.participantCount - 5}</span>` : ''}
+          </div>
         </div>
-        <span class="coordination-status coordination-status-${status.tone}">${status.text}</span>
+        <span class="coordination-status coordination-status-${status.tone}"><span class="coordination-status-dot"></span>${status.text}</span>
       </header>
-      ${item.status === 'scheduled' && item.decision ? `<p class="coordination-decided">${I.check}<span>Confirmed for <strong>${escapeHtml(item.decision.label)}</strong></span></p>` : ''}
-      ${!closed && recommended ? `<p class="coordination-reco">${escapeHtml(item.convergence.rationale)}</p>` : ''}
+      ${!closed ? `
+        <div class="coordination-progress">
+          <div class="coordination-progress-bar"><span style="width:${pct}%"></span></div>
+          <span class="coordination-progress-label">${item.respondedCount}/${item.participantCount} responded${waiting.length ? ` · waiting on ${escapeHtml(waiting.slice(0, 2).map(p => p.name).join(', '))}${waiting.length > 2 ? ` +${waiting.length - 2}` : ''}` : ' · everyone is in'}</span>
+        </div>` : ''}
+      ${item.status === 'scheduled' && item.decision ? `<div class="coordination-decided">${I.check}<span>Confirmed for <strong>${escapeHtml(item.decision.label)}</strong></span></div>` : ''}
+      ${!closed && recommended ? `<div class="coordination-reco">${I.spark}<span>${escapeHtml(item.convergence.rationale)}</span></div>` : ''}
       ${!closed ? `
         <div class="coordination-options">
           ${item.options.map(option => {
@@ -2247,13 +2261,20 @@ function coordinationCard(item) {
             const isReco = option.id === recommended;
             return `
               <div class="coordination-option${isReco ? ' is-recommended' : ''}">
-                <div><strong>${escapeHtml(option.label)}</strong><span class="coordination-votes">${tally.yesCount} yes · ${tally.noCount} no${isReco ? ' · recommended' : ''}</span></div>
-                <button class="ghost-btn" type="button" data-coordination-decide="${item.id}" data-option="${option.id}">Confirm this</button>
+                <div class="coordination-option-main">
+                  <strong>${escapeHtml(option.label)}</strong>
+                  <span class="coordination-vote-chips">
+                    <span class="coordination-chip yes">${tally.yesCount} in</span>
+                    ${tally.noCount ? `<span class="coordination-chip no">${tally.noCount} out</span>` : ''}
+                    ${isReco ? '<span class="coordination-chip reco">Recommended</span>' : ''}
+                  </span>
+                </div>
+                <button class="${isReco ? 'lime-btn' : 'ghost-btn'} coordination-confirm" type="button" data-coordination-decide="${item.id}" data-option="${option.id}">Confirm</button>
               </div>`;
           }).join('')}
         </div>
         <div class="coordination-card-actions">
-          <button class="ghost-btn" type="button" data-coordination-remind="${item.id}">Send reminder</button>
+          <button class="ghost-btn" type="button" data-coordination-remind="${item.id}"${waiting.length ? '' : ' disabled'}>${waiting.length ? `Remind ${waiting.length} waiting` : 'All responded'}</button>
           <button class="text-btn danger" type="button" data-coordination-cancel="${item.id}">Cancel</button>
         </div>` : ''}
     </article>`;

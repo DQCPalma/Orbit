@@ -10,6 +10,7 @@ const query = `?p=${encodeURIComponent(participantId)}&token=${encodeURIComponen
 
 const I_CAL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18" style="vertical-align:-3px"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>';
 const growthCta = '<div class="coord-cta"><p>Coordinating your own plans?</p><a href="/signup">Create a free Orbit account →</a></div>';
+const initials = (name = '') => name.trim().split(/\s+/).map(p => p[0] || '').join('').slice(0, 2).toUpperCase() || '?';
 
 const answers = {};
 
@@ -40,8 +41,10 @@ function render(view) {
       : `<button type="button" class="coord-connect" id="coordConnect">${I_CAL} Connect Google Calendar to fill this in automatically</button>`;
 
   root.innerHTML = `
-    <p class="coord-eyebrow">${esc(view.ownerName)} is coordinating</p>
-    <h1 class="coord-title">${esc(view.goal)}</h1>
+    <div class="coord-host">
+      <span class="coord-host-avatar">${esc(initials(view.ownerName))}</span>
+      <div><p class="coord-eyebrow">${esc(view.ownerName)} is coordinating</p><h1 class="coord-title">${esc(view.goal)}</h1></div>
+    </div>
     <p class="coord-sub">Hi ${esc(view.participant.name)}, mark the times that work for you.</p>
     <p class="coord-others">${esc(othersLine)}</p>
     ${banner}

@@ -193,29 +193,48 @@
 .coordination-inbox { display: grid; gap: 16px; }
 .coordination-list-head .eyebrow { margin: 4px 0; }
 .coordination-loading { display: flex; align-items: center; gap: 12px; color: var(--muted); padding: 24px; }
-.coordination-card { padding: 20px; }
+.coordination-card { padding: 22px; }
 .coordination-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.coordination-card-head h3 { margin: 0 0 4px; }
-.coordination-card-meta { color: var(--muted); font-size: 13px; margin: 0; }
-.coordination-status { border-radius: 999px; font-size: 12px; font-weight: 600; padding: 5px 12px; white-space: nowrap; }
-.coordination-status-active { background: color-mix(in srgb, var(--lime) 16%, transparent); color: var(--lime); }
+.coordination-card-title h3 { margin: 0 0 10px; font-size: 17px; }
+.coordination-people { display: flex; align-items: center; }
+.coordination-avatar { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; letter-spacing: .02em; background: var(--surface-3); color: var(--muted); border: 1.5px solid var(--surface); margin-left: -6px; }
+.coordination-avatar:first-child { margin-left: 0; }
+.coordination-avatar.responded { background: var(--lime-soft); color: var(--lime); }
+.coordination-avatar.more { background: transparent; color: var(--muted); }
+.coordination-status { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; font-size: 12px; font-weight: 600; padding: 5px 11px; white-space: nowrap; }
+.coordination-status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.coordination-status-active { background: var(--lime-soft); color: var(--lime); }
 .coordination-status-ready { background: color-mix(in srgb, #7dd3fc 18%, transparent); color: #7dd3fc; }
 .coordination-status-done { background: color-mix(in srgb, var(--lime) 22%, transparent); color: var(--lime); }
 .coordination-status-warn { background: color-mix(in srgb, #facc15 18%, transparent); color: #facc15; }
 .coordination-status-muted { background: var(--surface-2); color: var(--muted); }
-.coordination-reco { background: var(--surface-2); border-radius: 10px; padding: 10px 14px; color: var(--text-2); font-size: 14px; margin: 14px 0 6px; }
-.coordination-decided { display: flex; align-items: center; gap: 8px; color: var(--lime); margin: 12px 0 0; }
+.coordination-progress { margin: 16px 0 4px; }
+.coordination-progress-bar { height: 5px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.coordination-progress-bar span { display: block; height: 100%; border-radius: 999px; background: var(--lime); transition: width .4s ease; }
+.coordination-progress-label { display: block; margin-top: 8px; color: var(--muted); font-size: 12.5px; }
+.coordination-reco { display: flex; align-items: center; gap: 9px; background: var(--lime-soft); border-radius: 12px; padding: 11px 14px; color: var(--text); font-size: 13.5px; margin: 16px 0 4px; }
+.coordination-reco svg { width: 17px; height: 17px; color: var(--lime); flex: none; }
+.coordination-decided { display: flex; align-items: center; gap: 8px; color: var(--lime); margin: 14px 0 0; font-size: 14px; }
 .coordination-decided svg { width: 18px; height: 18px; }
-.coordination-options { display: grid; gap: 8px; margin: 14px 0; }
-.coordination-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
-.coordination-option.is-recommended { border-color: var(--border-lime); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lime) 25%, transparent); }
-.coordination-votes { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
-.coordination-card-actions { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding-top: 14px; margin-top: 4px; }
+.coordination-options { display: grid; gap: 9px; margin: 16px 0; }
+.coordination-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--border); border-radius: 13px; padding: 13px 15px; transition: border-color .2s ease; }
+.coordination-option:hover { border-color: var(--border-2); }
+.coordination-option.is-recommended { border-color: var(--border-lime); background: color-mix(in srgb, var(--lime) 6%, transparent); }
+.coordination-option-main { min-width: 0; }
+.coordination-option-main strong { font-weight: 600; }
+.coordination-vote-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.coordination-chip { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; }
+.coordination-chip.yes { background: color-mix(in srgb, var(--green-dot) 16%, transparent); color: var(--green-dot); }
+.coordination-chip.no { background: var(--surface-3); color: var(--muted); }
+.coordination-chip.reco { background: var(--lime-soft); color: var(--lime); }
+.coordination-confirm { flex: none; }
+.coordination-card-actions { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding-top: 15px; margin-top: 6px; }
 .text-btn.danger { color: #ff9b9b; }
 
 @media (max-width: 760px) {
   .coordination-card-head { flex-direction: column; }
-  .coordination-option { flex-direction: column; align-items: stretch; gap: 8px; }
+  .coordination-option { flex-direction: column; align-items: stretch; gap: 10px; }
+  .coordination-confirm { width: 100%; }
   .coordination-studio-actions { flex-direction: column; align-items: stretch; }
   .coordination-studio-actions .lime-btn { width: 100%; }
   .magic-home { padding-top: 24px; }
