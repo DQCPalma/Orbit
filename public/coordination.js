@@ -8,15 +8,18 @@ const esc = (value = '') => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp
 const base = `/api/public/coordination/${encodeURIComponent(id)}`;
 const query = `?p=${encodeURIComponent(participantId)}&token=${encodeURIComponent(token)}`;
 
+const I_CAL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18" style="vertical-align:-3px"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>';
+const growthCta = '<div class="coord-cta"><p>Coordinating your own plans?</p><a href="/signup">Create a free Orbit account →</a></div>';
+
 const answers = {};
 
-function statusScreen(icon, title, body) {
-  root.innerHTML = `<div class="coord-status"><div style="font-size:34px">${icon}</div><h2>${esc(title)}</h2><p class="coord-sub">${esc(body)}</p></div>`;
+function statusScreen(icon, title, body, cta = '') {
+  root.innerHTML = `<div class="coord-status"><div style="font-size:34px">${icon}</div><h2>${esc(title)}</h2><p class="coord-sub">${esc(body)}</p></div>${cta}`;
 }
 
 function render(view) {
   if (view.status === 'scheduled' && view.decision) {
-    return statusScreen('✅', 'It is confirmed', `${view.ownerName} scheduled "${view.goal}" for ${view.decision.label}. It is on the calendar.`);
+    return statusScreen('✅', 'It is confirmed', `${view.ownerName} scheduled "${view.goal}" for ${view.decision.label}. It is on the calendar.`, growthCta);
   }
   if (['cancelled', 'expired'].includes(view.status)) {
     return statusScreen('—', 'This coordination is closed', `"${view.goal}" is no longer collecting responses.`);
@@ -28,11 +31,20 @@ function render(view) {
     ? `${view.othersResponded} of ${view.othersTotal} other guest${view.othersTotal === 1 ? '' : 's'} responded so far.`
     : 'You are the first to respond.';
 
+  const justConnected = params.get('connected') === '1';
+  const calendarError = params.get('error') === 'calendar';
+  const banner = view.participant.autoFilled
+    ? `<div class="coord-banner coord-banner-ok">${justConnected ? '✓ We checked your calendar and filled these in. Review and send.' : '✓ Filled from your calendar. Review and send.'}</div>`
+    : calendarError
+      ? `<div class="coord-banner coord-banner-warn">We couldn't read your calendar. Mark your times below instead.</div>`
+      : `<button type="button" class="coord-connect" id="coordConnect">${I_CAL} Connect Google Calendar to fill this in automatically</button>`;
+
   root.innerHTML = `
     <p class="coord-eyebrow">${esc(view.ownerName)} is coordinating</p>
     <h1 class="coord-title">${esc(view.goal)}</h1>
     <p class="coord-sub">Hi ${esc(view.participant.name)}, mark the times that work for you.</p>
     <p class="coord-others">${esc(othersLine)}</p>
+    ${banner}
     <div id="coordOptions">
       ${view.options.map(option => `
         <div class="coord-option">
@@ -46,6 +58,9 @@ function render(view) {
     <textarea class="coord-note" id="coordNote" rows="2" maxlength="500" placeholder="Add a note for ${esc(view.ownerName)} (optional)">${esc(view.participant.note || '')}</textarea>
     <button class="lime-btn coord-submit" id="coordSubmit">${alreadyResponded ? 'Update my response' : 'Send my response'}</button>
     <p class="coord-meta coord-error" id="coordFeedback" hidden></p>`;
+
+  const connectButton = document.getElementById('coordConnect');
+  if (connectButton) connectButton.onclick = () => { location.href = `${base}/connect${query}`; };
 
   root.querySelectorAll('.coord-choice button').forEach(button => {
     button.onclick = () => {
@@ -79,7 +94,7 @@ async function submit() {
       body: JSON.stringify({ responses, note: document.getElementById('coordNote').value })
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not save your response.');
-    statusScreen('🎉', 'Thank you', 'Your response is in. The host will confirm a time and let you know.');
+    statusScreen('🎉', 'Thank you', 'Your response is in. The host will confirm a time and let you know.', growthCta);
   } catch (error) {
     button.disabled = false;
     button.textContent = 'Send my response';

@@ -261,7 +261,18 @@ try {
   assert.ok(!JSON.stringify(participantView).includes(coordinationParticipants[1].email), 'participant view must not leak other participant emails');
   assert.equal((await fetch(`${base}/api/public/coordination/${coordinationId}?p=${firstParticipant.id}&token=deadbeef`)).status, 404);
 
-  // Both participants accept the first option.
+  // Phase B: participant connects Google Calendar (mock) to auto-fill availability.
+  const connectResult = await fetch(`${base}/api/public/coordination/${coordinationId}/connect?p=${firstParticipant.id}&token=${coordinationParticipantToken(firstParticipant.id)}`);
+  assert.equal(connectResult.status, 200);
+  assert.match(connectResult.url, /coordination\.html/);
+  const autoFilledView = await (await fetch(`${base}/api/public/coordination/${coordinationId}?p=${firstParticipant.id}&token=${coordinationParticipantToken(firstParticipant.id)}`)).json();
+  assert.equal(autoFilledView.participant.autoFilled, true, 'calendar connect marks the participant auto-filled');
+  assert.equal(autoFilledView.participant.calendarConnected, true);
+  assert.equal(autoFilledView.participant.responses[coordinationOptions[0].id], 'no', 'mock calendar marks the first option busy');
+  assert.ok(coordinationOptions.slice(1).every(option => autoFilledView.participant.responses[option.id] === 'yes'), 'mock calendar leaves later options free');
+  assert.equal(autoFilledView.participant.respondedAt, null, 'auto-fill stays a draft until the participant sends');
+
+  // Both participants accept the first option (manual send overwrites the draft).
   for (const participant of coordinationParticipants) {
     const respond = await fetch(`${base}/api/public/coordination/${coordinationId}/respond?p=${participant.id}&token=${coordinationParticipantToken(participant.id)}`, {
       method: 'POST',

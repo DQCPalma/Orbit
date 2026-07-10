@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { appUrl, sessionSecret, databaseProvider } from './config.js';
-import { minutes, hhmm, addDays, formatBookingDateTime } from './time.js';
+import { minutes, hhmm, addDays, zonedDateTimeToUtc, formatBookingDateTime } from './time.js';
 import { readDb, writeDb } from './data.js';
 import { supabaseRequest, optionalSupabaseRequest } from './supabase.js';
 import {
@@ -213,12 +213,37 @@ export function participantCoordinationView(coordination, participant) {
     timezone: coordination.timezone,
     durationMinutes: coordination.durationMinutes,
     options: coordination.options,
-    participant: { id: participant.id, name: participant.name, responses: participant.responses, note: participant.note, respondedAt: participant.respondedAt },
+    participant: {
+      id: participant.id,
+      name: participant.name,
+      responses: participant.responses,
+      note: participant.note,
+      respondedAt: participant.respondedAt,
+      calendarConnected: Boolean(participant.calendarConnected),
+      autoFilled: Boolean(participant.autoFilled)
+    },
     othersResponded: coordination.participants.filter(p => p.id !== participant.id && p.respondedAt).length,
     othersTotal: coordination.participants.length - 1,
     decision: coordination.decision ? { optionId: coordination.decision.optionId, label: coordination.decision.label } : null,
     deadline: coordination.deadline
   };
+}
+
+// Phase B: from a participant's calendar busy intervals, mark each proposed
+// option as free (yes) or busy (no). The participant reviews before sending, so
+// this is a draft — respondedAt is left untouched until they confirm.
+export function applyCalendarAvailability(coordination, participant, busyIntervals) {
+  const responses = {};
+  for (const option of coordination.options) {
+    const start = zonedDateTimeToUtc(option.date, option.start, coordination.timezone).getTime();
+    const end = zonedDateTimeToUtc(option.date, option.end, coordination.timezone).getTime();
+    const busy = busyIntervals.some(interval => start < interval.end.getTime() && end > interval.start.getTime());
+    responses[option.id] = busy ? 'no' : 'yes';
+  }
+  participant.responses = responses;
+  participant.calendarConnected = true;
+  participant.autoFilled = true;
+  return responses;
 }
 
 // ---- Provider-aware persistence ----

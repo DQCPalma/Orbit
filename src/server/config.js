@@ -45,6 +45,7 @@ export const cronSecret = process.env.CRON_SECRET || '';
 export const reminderCronSchedule = process.env.REMINDER_CRON_SCHEDULE || '0 8 * * *';
 export const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '';
 export const appUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || (productionHost ? `https://${productionHost}` : `http://127.0.0.1:${port}`)).replace(/\/$/, '');
+export const googleCoordinationRedirectUri = process.env.GOOGLE_COORDINATION_REDIRECT_URI || `${appUrl}/api/public/coordination/google/callback`;
 export const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
 export const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
 export const stripeConnectClientId = process.env.STRIPE_CONNECT_CLIENT_ID || '';

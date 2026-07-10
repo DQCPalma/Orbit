@@ -137,6 +137,21 @@ export async function createGoogleCalendarEvent(db, booking, ev, options = {}) {
   });
 }
 
+// Free/busy for a raw access token (no stored connection). Used by the public
+// coordination flow, where a participant grants read-only availability without
+// an Orbit account. Returns busy intervals as { start: Date, end: Date }.
+export async function googleFreeBusyIntervals(accessToken, { timeMin, timeMax, timeZone = 'UTC' }) {
+  const response = await fetch('https://www.googleapis.com/calendar/v3/freeBusy', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ timeMin, timeMax, timeZone, items: [{ id: 'primary' }] }),
+    signal: AbortSignal.timeout(6000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error?.message || `Google free/busy failed (${response.status}).`);
+  return (data.calendars?.primary?.busy || []).map(block => ({ start: new Date(block.start), end: new Date(block.end) }));
+}
+
 export function googleAuthUrl({ redirectUri, scope, state }) {
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   url.searchParams.set('client_id', googleClientId);
