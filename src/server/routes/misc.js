@@ -29,9 +29,7 @@ export async function miscRoutes(ctx) {
         }
       });
     }
-  
-    if (await orbitCoreRoutes({ req, res, url, method, db, userId, actorUserId })) return;
-  
+
     if (method === 'POST' && url.pathname === '/api/beta/feedback') {
       const input = await body(req);
       const message = String(input.message || '').trim();
@@ -69,7 +67,6 @@ export async function miscRoutes(ctx) {
       return send(res, 200, await runBookingReminders());
     }
   
-    if (await paymentsRoutes({ req, res, url, method, db, userId, actorUserId })) return;
   
     if (method === 'POST' && url.pathname === '/api/dev/reset') {
       if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
@@ -78,9 +75,7 @@ export async function miscRoutes(ctx) {
       return send(res, 200, publicState(await writeDb(JSON.parse(JSON.stringify(seed)))));
     }
   
-    if (await publicRoutes({ req, res, url, method, db, userId, actorUserId })) return;
   
-    if (await authRoutes({ req, res, url, method, db, userId, actorUserId })) return;
   
     if (method === 'POST' && url.pathname === '/api/ai/chat') {
       try {

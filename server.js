@@ -185,6 +185,14 @@ async function api(req, res, url) {
     }
   }
 
+  if (await orbitCoreRoutes({ req, res, url, method, db, userId, actorUserId })) return;
+
+  if (await publicRoutes({ req, res, url, method, db, userId, actorUserId })) return;
+
+  if (await authRoutes({ req, res, url, method, db, userId, actorUserId })) return;
+
+  if (await paymentsRoutes({ req, res, url, method, db, userId, actorUserId })) return;
+
   if (await miscRoutes({ req, res, url, method, db, userId, actorUserId })) return;
 
   if (method === 'GET' && url.pathname === '/api/state') return send(res, 200, publicState(db));
