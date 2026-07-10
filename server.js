@@ -1,84 +1,13 @@
 import { createServer } from 'node:http';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import { coordinate, MemoryService, resolveTemporalIntent, completionMessage } from './orbit-core/src/index.js';
-import { buildCalendarContext } from './orbit-core/src/context/calendar-context.js';
 
-import {
-  publicDir, dataDir, dbPath, supportRequestsPath,
-  port, googleClientId, googleClientSecret, googleAuthRedirectUri, googleCalendarRedirectUri, googleOAuthMode,
-  databaseProvider, supabaseUrl, supabaseServiceRoleKey, supabaseAnonKey,
-  sessionSecret, tokenEncryptionSecret,
-  resendApiKey, emailFrom, resendVerifiedDomain, supportEmail,
-  cronSecret, reminderCronSchedule,
-  productionHost, appUrl,
-  stripeSecretKey, stripeWebhookSecret, stripeConnectClientId, stripeConnectRedirectUri,
-  zoomClientId, zoomClientSecret, zoomRedirectUri,
-  microsoftIntegrationClientId, microsoftIntegrationClientSecret, microsoftIntegrationTenant, microsoftIntegrationRedirectUri,
-  linkedinClientId, linkedinClientSecret, linkedinRedirectUri,
-  integrationOAuthMode,
-  openAiApiKey, openAiModel, anthropicApiKey, anthropicModel,
-  livekitUrl, livekitApiKey, livekitApiSecret,
-  webauthnRpId, webauthnOrigin,
-  microsoftAuthEnabled, appleAuthEnabled, enterpriseSsoEnabled, productionRuntime
-} from './src/server/config.js';
-import { profileLanguages, defaultSettings, seed } from './src/server/seed.js';
-import { supabaseRequest, optionalSupabaseRequest, supabaseAuthRequest } from './src/server/supabase.js';
-import {
-  parseCookies, signValue, signedJsonToken, verifySignedJsonToken,
-  encryptToken, decryptToken, packCookie, unpackCookie,
-  sessionUserId, sessionActorId, requestUserId,
-  setCookie, setSession, clearSession, setSupabaseAuthSession, supabaseAccessToken,
-  setOAuthState, hasOAuthState, oauthStateContext,
-  setWebAuthnChallenge, webAuthnChallenge
-} from './src/server/session.js';
-import { orbitVideoConfigured, createLiveKitAccessToken, createOrbitVideoRoom } from './src/server/livekit.js';
-import {
-  minutes, hhmm, addDays, addMinutesToTime, dayMinutesFromDateTime, formatBookingDateTime,
-  localCalendarPart, clockMinutes, clockValue, dateTimePartsInZone, zonedDateTimeToUtc
-} from './src/server/time.js';
-import {
-  escapeEmailHtml, emailLayout, emailSummary, emailActionLink, emailDeliveryState,
-  applyBookingEmailStatus, bookingManageToken, publicBookingManageLink, bookingResponseLines,
-  sendEmail, sendBookingEmails, sendBookingUpdateEmails, sendBookingReminder
-} from './src/server/email.js';
-import { isUuid, cents, slugify, schedulingMode, eventFormat, deepMerge, normalizeSettings } from './src/server/util.js';
-import {
-  send, redirect, appRedirect, workspaceRedirect, rawBody, body,
-  requestIp, allowRequest, requestOrigin
-} from './src/server/http.js';
-import {
-  verifyStripeSignature, stripeCheckoutEnabled, stripeCurrency,
-  createStripeCheckoutSession, recordStripeCheckout, recordStripePayment, stripeAccountReadiness
-} from './src/server/stripe.js';
-import {
-  readDb, writeDb, normalizeContacts, accountExport, deleteAccount, saveSupportRequest,
-  completeSupabaseAuthentication, workspaceAccess, workspaceCatalog, attachWorkspaceContext,
-  activatePendingWorkspaceInvitations, readPasskeys, savePasskey, updatePasskeyCounter,
-  findPasskey, passkeyField, saveIntegrationConnection, deleteIntegrationConnection,
-  integrationConfiguration, mergedIntegrations, decorateIntegrations,
-  aiUsagePublic, assertAiUsageAvailable, recordAiUsage, normalizeTeam, saveTeamState,
-  writeWorkspaceSettings, writeLegacySettingsMirror, writeAuditLog,
-  cleanProfilePicture, cleanLinkedInUrl, applyProfilePreferences, updateSupabaseProfile,
-  saveOnboarding, findOrCreateSupabaseGoogleUser, readSupabaseDb
-} from './src/server/data.js';
-import {
-  ensureOAuthStore, refreshGoogleAccessToken, googleFreeBusyContext, googleCalendarRequest,
-  googleBusyIntervals, createGoogleCalendarEvent, googleAuthUrl, exchangeGoogleCode
-} from './src/server/google.js';
-import {
-  refreshIntegrationAccessToken, createZoomMeeting, createTeamsMeeting,
-  createIntegrationTestRoom, createExternalMeeting, integrationConnectUrl,
-  exchangeIntegrationCode, integrationProfile, testIntegration
-} from './src/server/meetings.js';
-import { sanitizeAiMessages, orbitAiChat } from './src/server/ai.js';
-import { resendSenderReadiness, productionReadiness } from './src/server/readiness.js';
-import {
-  availableSlots, assignTeamMember, createBooking, publicState, publicBookingState, runBookingReminders
-} from './src/server/scheduling.js';
+import { publicDir, port, databaseProvider, livekitUrl } from './src/server/config.js';
+import { sessionActorId, requestUserId, clearSession } from './src/server/session.js';
+import { isUuid } from './src/server/util.js';
+import { send, allowRequest } from './src/server/http.js';
+import { readDb, attachWorkspaceContext } from './src/server/data.js';
 import { orbitCoreRoutes } from './src/server/routes/orbit-core.js';
 import { publicRoutes } from './src/server/routes/public.js';
 import { paymentsRoutes } from './src/server/routes/payments.js';
@@ -87,7 +16,8 @@ import { integrationsRoutes } from './src/server/routes/integrations.js';
 import { miscRoutes } from './src/server/routes/misc.js';
 import { workspaceRoutes } from './src/server/routes/workspace.js';
 
-export { encryptToken, decryptToken };
+// encryptToken/decryptToken are re-exported for the E2E token contract.
+export { encryptToken, decryptToken } from './src/server/session.js';
 
 
 
