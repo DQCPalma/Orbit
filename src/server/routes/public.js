@@ -8,7 +8,7 @@ import { zonedDateTimeToUtc } from '../time.js';
 import { googleAuthUrl, exchangeGoogleCode, googleFreeBusyIntervals } from '../google.js';
 import { availableSlots, createBooking, publicBookingState } from '../scheduling.js';
 import {
-  coordinationParticipantToken, participantCoordinationView, applyCalendarAvailability,
+  coordinationParticipantToken, participantCoordinationView, applyCalendarAvailability, coordinationDecisions,
   getCoordinationRecord, updateCoordinationRecord
 } from '../coordinations.js';
 
@@ -44,7 +44,7 @@ export async function publicRoutes(ctx) {
       const resolved = await resolveCoordinationParticipant(url);
       if (!resolved) return send(res, 404, { error: 'This coordination link is invalid or has expired.' });
       const { coordination, participant } = resolved;
-      if ((coordination.decisionKind || 'time') !== 'time') {
+      if (!coordinationDecisions(coordination).some(decision => decision.kind === 'time')) {
         return redirect(res, coordinationParticipantPageLink(coordination.id, participant.id));
       }
       const state = signedJsonToken({
@@ -75,14 +75,16 @@ export async function publicRoutes(ctx) {
       if (!coordination || !participant) return redirect(res, `${appUrl}/coordination.html?error=link`);
       const backLink = coordinationParticipantPageLink(coordination.id, participant.id, '&connected=1');
       try {
-        const optionStarts = coordination.options.map(o => zonedDateTimeToUtc(o.date, o.start, coordination.timezone).getTime());
-        const optionEnds = coordination.options.map(o => zonedDateTimeToUtc(o.date, o.end, coordination.timezone).getTime());
+        const timeDecision = coordinationDecisions(coordination).find(decision => decision.kind === 'time');
+        const timeOptions = timeDecision?.options || [];
+        const optionStarts = timeOptions.map(o => zonedDateTimeToUtc(o.date, o.start, coordination.timezone).getTime());
+        const optionEnds = timeOptions.map(o => zonedDateTimeToUtc(o.date, o.end, coordination.timezone).getTime());
         const timeMin = new Date(Math.min(...optionStarts)).toISOString();
         const timeMax = new Date(Math.max(...optionEnds)).toISOString();
         let busyIntervals;
         if (url.searchParams.get('mock') === '1' || googleOAuthMode === 'mock') {
           // Deterministic stand-in: the first option is busy, the rest are free.
-          const first = coordination.options[0];
+          const first = timeOptions[0];
           busyIntervals = first
             ? [{ start: zonedDateTimeToUtc(first.date, first.start, coordination.timezone), end: zonedDateTimeToUtc(first.date, first.end, coordination.timezone) }]
             : [];
@@ -117,12 +119,14 @@ export async function publicRoutes(ctx) {
         return send(res, 409, { error: 'This coordination is already closed.' });
       }
       const input = await body(req);
+      const firstDecision = coordinationDecisions(coordination)[0];
       const responses = {};
-      for (const option of coordination.options) {
-        const answer = input.responses?.[option.id];
+      const submitted = input.decisions?.[firstDecision.id] || input.responses || {};
+      for (const option of firstDecision.options) {
+        const answer = submitted[option.id];
         if (answer === 'yes' || answer === 'no') responses[option.id] = answer;
       }
-      participant.responses = responses;
+      participant.responses = { ...(participant.responses || {}), [firstDecision.id]: responses };
       participant.note = String(input.note || '').slice(0, 500);
       participant.respondedAt = new Date().toISOString();
       await updateCoordinationRecord(coordination, { db: store });

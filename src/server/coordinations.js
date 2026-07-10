@@ -128,25 +128,47 @@ export function normalizeChoiceOptions(list) {
     .map(label => ({ id: crypto.randomUUID(), label: label.slice(0, 160) }));
 }
 
-export function buildCoordination({ ownerUserId, intentText, goal, category, timezone, durationMinutes, options, participants, deadlineDays, decisionKind = 'time' }) {
-  const now = new Date();
-  const deadline = new Date(now.getTime() + (Number(deadlineDays) || DEFAULT_DEADLINE_DAYS) * 86400000);
-  const normalizedOptions = decisionKind === 'choice'
+function defaultDecisionPrompt(kind) {
+  return kind === 'choice' ? 'Which one?' : 'When works?';
+}
+
+function buildDecisionOptions(kind, options) {
+  return kind === 'choice'
     ? normalizeChoiceOptions(options)
     : (options || []).map(o => ({ id: o.id || crypto.randomUUID(), date: o.date, start: o.start, end: o.end, label: o.label || timeLabel(o.date, o.start, o.end) }));
+}
+
+function buildDecision(spec, order) {
+  const kind = spec.kind === 'choice' ? 'choice' : 'time';
+  return {
+    id: crypto.randomUUID(),
+    order,
+    kind,
+    prompt: String(spec.prompt || defaultDecisionPrompt(kind)).slice(0, 120),
+    options: buildDecisionOptions(kind, spec.options),
+    decision: null
+  };
+}
+
+// A coordination is an ordered set of decisions (RFC-003). buildCoordination
+// accepts either a `decisions` spec (multi) or a single `decisionKind`+`options`
+// (RFC-002 / single), which it wraps into one decision.
+export function buildCoordination({ ownerUserId, intentText, goal, category, timezone, durationMinutes, options, participants, deadlineDays, decisionKind = 'time', decisions }) {
+  const now = new Date();
+  const deadline = new Date(now.getTime() + (Number(deadlineDays) || DEFAULT_DEADLINE_DAYS) * 86400000);
+  const specs = Array.isArray(decisions) && decisions.length ? decisions : [{ kind: decisionKind, options }];
+  const builtDecisions = specs.map((spec, index) => buildDecision(spec, index));
   return {
     id: crypto.randomUUID(),
     ownerUserId,
-    decisionKind: decisionKind === 'choice' ? 'choice' : 'time',
     status: 'collecting',
     intentText: String(intentText || '').slice(0, 2000),
     goal: String(goal || '').slice(0, 200) || 'Group plan',
     category: category || 'social',
     timezone: timezone || 'UTC',
     durationMinutes: Number(durationMinutes) || 60,
-    options: normalizedOptions,
+    decisions: builtDecisions,
     participants: normalizeParticipantsInput(participants),
-    decision: null,
     bookingId: null,
     deadline: deadline.toISOString(),
     createdAt: now.toISOString(),
@@ -154,52 +176,65 @@ export function buildCoordination({ ownerUserId, intentText, goal, category, tim
   };
 }
 
-// Deterministic convergence (RFC-001 v1): an option every respondent accepts wins;
-// otherwise the highest-acceptance option is recommended with an explicit trade-off.
-export function convergeCoordination(coordination) {
-  const respondents = coordination.participants.filter(p => p.respondedAt);
-  const tally = coordination.options.map(option => {
+// Legacy records (RFC-001/002) stored options/decisionKind/decision at the top
+// level. Normalize any coordination to the canonical decisions[] shape in place.
+export function normalizeCoordination(coordination) {
+  if (!coordination) return coordination;
+  if (!Array.isArray(coordination.decisions) || !coordination.decisions.length) {
+    const kind = coordination.decisionKind === 'choice' ? 'choice' : 'time';
+    const decision = { id: 'd0', order: 0, kind, prompt: defaultDecisionPrompt(kind), options: coordination.options || [], decision: coordination.decision || null };
+    coordination.decisions = [decision];
+    for (const participant of coordination.participants || []) {
+      const responses = participant.responses || {};
+      const alreadyNested = Object.values(responses).some(value => value && typeof value === 'object');
+      if (!alreadyNested) participant.responses = Object.keys(responses).length ? { d0: responses } : {};
+    }
+  }
+  return coordination;
+}
+
+export function coordinationDecisions(coordination) {
+  return normalizeCoordination(coordination).decisions;
+}
+
+function decisionOptionOrder(decision, optionId) {
+  const index = decision.options.findIndex(o => o.id === optionId);
+  const option = decision.options[index];
+  if (option && decision.kind === 'time' && option.date) return new Date(`${option.date}T${option.start}:00`).getTime();
+  return index < 0 ? Infinity : index;
+}
+
+// Deterministic convergence for one decision (RFC-001 rules).
+export function convergeDecision(participants, decision) {
+  const tally = decision.options.map(option => {
     const yes = [];
     const no = [];
-    for (const p of coordination.participants) {
-      const answer = p.responses?.[option.id];
+    for (const p of participants) {
+      const answer = p.responses?.[decision.id]?.[option.id];
       if (answer === 'yes') yes.push(p.name);
       else if (answer === 'no') no.push(p.name);
     }
     return { optionId: option.id, label: option.label, yes, no, yesCount: yes.length, noCount: no.length };
   });
-
-  const totalParticipants = coordination.participants.length;
+  const total = participants.length;
   const unanimous = tally
-    .filter(t => t.yesCount === totalParticipants && totalParticipants > 0 && t.noCount === 0)
-    .sort((a, b) => optionDate(coordination, a.optionId) - optionDate(coordination, b.optionId))[0];
-
+    .filter(t => t.yesCount === total && total > 0 && t.noCount === 0)
+    .sort((a, b) => decisionOptionOrder(decision, a.optionId) - decisionOptionOrder(decision, b.optionId))[0];
   if (unanimous) {
-    return {
-      recommendedOptionId: unanimous.optionId,
-      allAgree: true,
-      rationale: `Everyone is available for ${unanimous.label}.`,
-      tally
-    };
+    return { recommendedOptionId: unanimous.optionId, allAgree: true, rationale: `Everyone agrees on ${unanimous.label}.`, tally };
   }
-
-  const best = [...tally].sort((a, b) => b.yesCount - a.yesCount || a.noCount - b.noCount || optionDate(coordination, a.optionId) - optionDate(coordination, b.optionId))[0];
+  const best = [...tally].sort((a, b) => b.yesCount - a.yesCount || a.noCount - b.noCount || decisionOptionOrder(decision, a.optionId) - decisionOptionOrder(decision, b.optionId))[0];
   if (!best || best.yesCount === 0) {
     return { recommendedOptionId: null, allAgree: false, rationale: 'No option works for anyone yet.', tally };
   }
-  const rationaleParts = [`${best.yesCount} of ${totalParticipants} available`];
-  if (best.no.length) rationaleParts.push(`does not work for ${best.no.join(', ')}`);
-  return {
-    recommendedOptionId: best.optionId,
-    allAgree: false,
-    rationale: `${best.label}: ${rationaleParts.join('; ')}.`,
-    tally
-  };
+  const parts = [`${best.yesCount} of ${total} in`];
+  if (best.no.length) parts.push(`not for ${best.no.join(', ')}`);
+  return { recommendedOptionId: best.optionId, allAgree: false, rationale: `${best.label}: ${parts.join('; ')}.`, tally };
 }
 
-function optionDate(coordination, optionId) {
-  const option = coordination.options.find(o => o.id === optionId);
-  return option ? new Date(`${option.date}T${option.start}:00`).getTime() : Infinity;
+// Backward-compatible: convergence of the first decision.
+export function convergeCoordination(coordination) {
+  return convergeDecision(coordination.participants, coordinationDecisions(coordination)[0]);
 }
 
 export function allParticipantsResponded(coordination) {
@@ -210,82 +245,118 @@ export function coordinationDeadlinePassed(coordination) {
   return coordination.deadline && new Date(coordination.deadline).getTime() <= Date.now();
 }
 
-// Owner-facing projection: full response detail plus the current recommendation.
+export function allDecisionsClosed(coordination) {
+  return coordinationDecisions(coordination).every(d => d.decision);
+}
+
+function decisionView(coordination, decision) {
+  return {
+    id: decision.id,
+    order: decision.order,
+    kind: decision.kind,
+    prompt: decision.prompt,
+    options: decision.options,
+    decision: decision.decision,
+    convergence: convergeDecision(coordination.participants, decision)
+  };
+}
+
+// Owner-facing projection. decisions[] is canonical; decisions[0] is mirrored to
+// the legacy top-level fields so single-decision UI and API consumers are unchanged.
 export function ownerCoordinationView(coordination) {
-  const convergence = convergeCoordination(coordination);
+  normalizeCoordination(coordination);
+  const decisions = coordination.decisions.map(d => decisionView(coordination, d));
+  const first = decisions[0];
   const responded = coordination.participants.filter(p => p.respondedAt).length;
   return {
     id: coordination.id,
-    decisionKind: coordination.decisionKind || 'time',
     status: coordination.status,
     goal: coordination.goal,
     category: coordination.category,
     intentText: coordination.intentText,
     timezone: coordination.timezone,
     durationMinutes: coordination.durationMinutes,
-    options: coordination.options,
+    decisions,
+    multiDecision: decisions.length > 1,
     participants: coordination.participants.map(p => ({
-      id: p.id, name: p.name, email: p.email, respondedAt: p.respondedAt, invitedAt: p.invitedAt, responses: p.responses, note: p.note
+      id: p.id, name: p.name, email: p.email, respondedAt: p.respondedAt, invitedAt: p.invitedAt, note: p.note
     })),
     respondedCount: responded,
     participantCount: coordination.participants.length,
-    convergence,
-    decision: coordination.decision,
-    bookingId: coordination.bookingId,
     deadline: coordination.deadline,
     createdAt: coordination.createdAt,
-    updatedAt: coordination.updatedAt
+    updatedAt: coordination.updatedAt,
+    // legacy mirrors of the first decision
+    decisionKind: first.kind,
+    options: first.options,
+    convergence: first.convergence,
+    decision: first.decision,
+    bookingId: coordination.bookingId
   };
 }
 
 // Participant-facing projection: never leaks other participants' emails.
 export function participantCoordinationView(coordination, participant) {
+  normalizeCoordination(coordination);
+  const decisions = coordination.decisions.map(d => ({
+    id: d.id, order: d.order, kind: d.kind, prompt: d.prompt, options: d.options,
+    decision: d.decision ? { optionId: d.decision.optionId, label: d.decision.label } : null,
+    responses: participant.responses?.[d.id] || {}
+  }));
+  const first = decisions[0];
   return {
     id: coordination.id,
-    decisionKind: coordination.decisionKind || 'time',
     status: coordination.status,
     goal: coordination.goal,
     ownerName: coordination.ownerName || 'Your host',
     timezone: coordination.timezone,
     durationMinutes: coordination.durationMinutes,
-    options: coordination.options,
+    decisions,
+    multiDecision: decisions.length > 1,
     participant: {
       id: participant.id,
       name: participant.name,
-      responses: participant.responses,
       note: participant.note,
       respondedAt: participant.respondedAt,
       calendarConnected: Boolean(participant.calendarConnected),
-      autoFilled: Boolean(participant.autoFilled)
+      autoFilled: Boolean(participant.autoFilled),
+      responses: participant.responses?.[first.id] || {}
     },
     othersResponded: coordination.participants.filter(p => p.id !== participant.id && p.respondedAt).length,
     othersTotal: coordination.participants.length - 1,
-    decision: coordination.decision ? { optionId: coordination.decision.optionId, label: coordination.decision.label } : null,
-    deadline: coordination.deadline
+    deadline: coordination.deadline,
+    // legacy mirrors of the first decision
+    decisionKind: first.kind,
+    options: first.options,
+    decision: coordination.decisions[0].decision ? { optionId: coordination.decisions[0].decision.optionId, label: coordination.decisions[0].decision.label } : null
   };
 }
 
-// Phase B: from a participant's calendar busy intervals, mark each proposed
-// option as free (yes) or busy (no). The participant reviews before sending, so
-// this is a draft — respondedAt is left untouched until they confirm.
+// Phase B: from a participant's calendar busy intervals, auto-fill their answers
+// for every 'time' decision's options (free → yes, busy → no). A reviewable
+// draft — respondedAt is left untouched until they confirm.
 export function applyCalendarAvailability(coordination, participant, busyIntervals) {
-  const responses = {};
-  for (const option of coordination.options) {
-    const start = zonedDateTimeToUtc(option.date, option.start, coordination.timezone).getTime();
-    const end = zonedDateTimeToUtc(option.date, option.end, coordination.timezone).getTime();
-    const busy = busyIntervals.some(interval => start < interval.end.getTime() && end > interval.start.getTime());
-    responses[option.id] = busy ? 'no' : 'yes';
+  participant.responses ||= {};
+  for (const decision of coordinationDecisions(coordination)) {
+    if (decision.kind !== 'time') continue;
+    const responses = {};
+    for (const option of decision.options) {
+      const start = zonedDateTimeToUtc(option.date, option.start, coordination.timezone).getTime();
+      const end = zonedDateTimeToUtc(option.date, option.end, coordination.timezone).getTime();
+      const busy = busyIntervals.some(interval => start < interval.end.getTime() && end > interval.start.getTime());
+      responses[option.id] = busy ? 'no' : 'yes';
+    }
+    participant.responses[decision.id] = responses;
   }
-  participant.responses = responses;
   participant.calendarConnected = true;
   participant.autoFilled = true;
-  return responses;
+  return participant.responses;
 }
 
 // ---- Provider-aware persistence ----
 
 function rowToCoordination(row) {
-  return {
+  return normalizeCoordination({
     id: row.id,
     ownerUserId: row.owner_user_id,
     decisionKind: row.decision_kind || 'time',
@@ -295,6 +366,7 @@ function rowToCoordination(row) {
     category: row.category,
     timezone: row.timezone,
     durationMinutes: row.duration_minutes,
+    decisions: Array.isArray(row.decisions) ? row.decisions : null,
     options: row.options || [],
     participants: row.participants || [],
     decision: row.decision || null,
@@ -302,23 +374,26 @@ function rowToCoordination(row) {
     deadline: row.deadline,
     createdAt: row.created_at,
     updatedAt: row.updated_at
-  };
+  });
 }
 
 function coordinationToRow(c) {
+  normalizeCoordination(c);
+  const first = c.decisions[0];
   return {
     id: c.id,
     owner_user_id: c.ownerUserId,
-    decision_kind: c.decisionKind || 'time',
+    decision_kind: first.kind,
     status: c.status,
     intent_text: c.intentText,
     goal: c.goal,
     category: c.category,
     timezone: c.timezone,
     duration_minutes: c.durationMinutes,
-    options: c.options,
+    decisions: c.decisions,
+    options: first.options,
     participants: c.participants,
-    decision: c.decision,
+    decision: first.decision,
     booking_id: c.bookingId,
     deadline: c.deadline,
     created_at: c.createdAt,
@@ -343,7 +418,7 @@ export async function listCoordinationRecords(ownerUserId, { db } = {}) {
     const rows = await optionalSupabaseRequest('coordinations', { query: `?owner_user_id=eq.${ownerUserId}&select=*&order=created_at.desc&limit=100` }) || [];
     return rows.map(rowToCoordination);
   }
-  return (db.coordinations || []).filter(c => c.ownerUserId === ownerUserId).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  return (db.coordinations || []).filter(c => c.ownerUserId === ownerUserId).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).map(normalizeCoordination);
 }
 
 export async function getCoordinationRecord(id, { db } = {}) {
@@ -351,7 +426,8 @@ export async function getCoordinationRecord(id, { db } = {}) {
     const rows = await optionalSupabaseRequest('coordinations', { query: `?id=eq.${encodeURIComponent(id)}&select=*&limit=1` }) || [];
     return rows[0] ? rowToCoordination(rows[0]) : null;
   }
-  return (db.coordinations || []).find(c => c.id === id) || null;
+  const found = (db.coordinations || []).find(c => c.id === id);
+  return found ? normalizeCoordination(found) : null;
 }
 
 export async function updateCoordinationRecord(coordination, { db } = {}) {
@@ -419,10 +495,10 @@ function relationInsight(weekdayWeights, periodWeights, total) {
   return '';
 }
 
-// Learn from a scheduled coordination: every "yes" is a positive signal for that
-// option's weekday and period; the confirmed option counts double.
+// Learn from a decided coordination: every "yes" on a 'time' decision is a
+// positive signal for that option's weekday and period; the confirmed option
+// counts double. `chosenOption` is the winning option of the time decision.
 export async function recordCoordinationRelations(coordination, chosenOption, { db } = {}) {
-  const timezone = coordination.timezone || 'UTC';
   const signals = new Map(); // email -> { weekday: {}, period: {}, total }
   const bump = (email, weekday, period, weight) => {
     const entry = signals.get(email) || { weekday: {}, period: {}, total: 0 };
@@ -431,12 +507,15 @@ export async function recordCoordinationRelations(coordination, chosenOption, { 
     entry.total += weight;
     signals.set(email, entry);
   };
-  for (const participant of coordination.participants) {
-    for (const option of coordination.options) {
-      if (participant.responses?.[option.id] !== 'yes') continue;
-      const weekday = new Date(`${option.date}T00:00:00`).getDay();
-      const period = periodOfMinutes(minutes(option.start));
-      bump(participant.email, weekday, period, option.id === chosenOption?.id ? 2 : 1);
+  for (const decision of coordinationDecisions(coordination)) {
+    if (decision.kind !== 'time') continue;
+    for (const participant of coordination.participants) {
+      for (const option of decision.options) {
+        if (participant.responses?.[decision.id]?.[option.id] !== 'yes') continue;
+        const weekday = new Date(`${option.date}T00:00:00`).getDay();
+        const period = periodOfMinutes(minutes(option.start));
+        bump(participant.email, weekday, period, option.id === chosenOption?.id ? 2 : 1);
+      }
     }
   }
   for (const [email, signal] of signals) {
@@ -484,15 +563,21 @@ async function upsertRelation(ownerUserId, email, signal, { db } = {}) {
 
 export async function sendCoordinationInvite(coordination, participant, ownerName) {
   const link = coordinationParticipantLink(coordination, participant);
-  const optionRows = coordination.options.map(o => [o.label, '']);
+  const decisions = coordinationDecisions(coordination);
+  const summaryRows = decisions.length > 1
+    ? decisions.map(d => [d.prompt, `${d.options.length} option${d.options.length === 1 ? '' : 's'}`])
+    : decisions[0].options.map(o => [o.label, '']);
+  const ask = decisions.length > 1
+    ? `has ${decisions.length} things to decide with the group`
+    : 'is trying to find what works for everyone';
   return sendEmail({
     to: participant.email,
-    subject: `${ownerName} wants to find a time: ${coordination.goal}`,
+    subject: `${ownerName} wants your input: ${coordination.goal}`,
     html: emailLayout(`${escapeEmailHtml(ownerName)} is coordinating "${escapeEmailHtml(coordination.goal)}"`, `
       <p>Hi ${escapeEmailHtml(participant.name)},</p>
-      <p>${escapeEmailHtml(ownerName)} is trying to find a time that works for everyone. Tap the link below and mark which of these options work for you — no account needed.</p>
-      ${emailSummary(optionRows)}
-      ${emailActionLink('Choose the times that work for you', link)}
+      <p>${escapeEmailHtml(ownerName)} ${ask}. Tap the link below and mark what works for you — no account needed.</p>
+      ${emailSummary(summaryRows)}
+      ${emailActionLink('Share what works for you', link)}
     `)
   });
 }
@@ -510,21 +595,28 @@ export async function sendCoordinationReminder(coordination, participant, ownerN
   });
 }
 
-export async function sendCoordinationConfirmation(coordination, participant, ownerName, option) {
+export async function sendCoordinationConfirmation(coordination, participant, ownerName) {
+  const decisions = coordinationDecisions(coordination).filter(d => d.decision);
+  const rows = decisions.map(d => [d.prompt, escapeEmailHtml(d.decision.label)]);
   return sendEmail({
     to: participant.email,
     subject: `Confirmed: ${coordination.goal}`,
     html: emailLayout('It is confirmed', `
       <p>Hi ${escapeEmailHtml(participant.name)},</p>
-      <p>${escapeEmailHtml(ownerName)} confirmed a time for "${escapeEmailHtml(coordination.goal)}".</p>
-      ${emailSummary([['When', escapeEmailHtml(option.label)]])}
-      <p>It has been added to the calendar. See you there.</p>
+      <p>${escapeEmailHtml(ownerName)} closed the decisions for "${escapeEmailHtml(coordination.goal)}".</p>
+      ${emailSummary(rows)}
+      <p>Everything is set. See you there.</p>
     `)
   });
 }
 
-export function coordinationOptionById(coordination, optionId) {
-  return coordination.options.find(o => o.id === optionId) || null;
+export function coordinationDecisionById(coordination, decisionId) {
+  const decisions = coordinationDecisions(coordination);
+  return decisions.find(d => d.id === decisionId) || decisions[0] || null;
+}
+
+export function decisionOptionById(decision, optionId) {
+  return decision?.options.find(o => o.id === optionId) || null;
 }
 
 // Cron pass: nudge non-responders in collecting coordinations, and mark
