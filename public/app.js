@@ -2295,12 +2295,12 @@ async function submitCoordination(event) {
   button.disabled = true;
   button.textContent = 'Proposing…';
   try {
-    await api('/api/coordinations', {
+    const created = await api('/api/coordinations', {
       method: 'POST',
       body: { goal, durationMinutes: Number(form.durationMinutes.value), participants }
     });
     form.reset();
-    toast('Coordination created. Invitations are on their way.');
+    toast(created.relationInsight ? `Created. ${created.relationInsight}` : 'Coordination created. Invitations are on their way.', created.relationInsight ? 4200 : 2600);
     await loadCoordinationInbox();
   } catch (error) {
     toast(error.message, 3600, 'error');

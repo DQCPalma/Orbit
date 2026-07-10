@@ -4,6 +4,7 @@ import { executeCoordinationCalendarAction } from '../coordination.js';
 import {
   proposeCandidateWindows, buildCoordination, ownerCoordinationView,
   convergeCoordination, coordinationOptionById,
+  groupPreferences, recordCoordinationRelations,
   createCoordinationRecord, listCoordinationRecords, getCoordinationRecord, updateCoordinationRecord,
   sendCoordinationInvite, sendCoordinationReminder, sendCoordinationConfirmation
 } from '../coordinations.js';
@@ -29,9 +30,17 @@ export async function coordinationsRoutes(ctx) {
       return send(res, 400, { error: 'Add at least one participant with a valid email address.' });
     }
     const durationMinutes = Math.min(480, Math.max(15, Number(input.durationMinutes) || 60));
+    // Phase C: bias proposed windows toward what this group has accepted before.
+    const emails = participants.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);
+    const preferences = await groupPreferences(userId, emails, { db });
     const options = Array.isArray(input.options) && input.options.length
       ? input.options
-      : proposeCandidateWindows(db, { durationMinutes, count: Number(input.optionCount) || 3 });
+      : proposeCandidateWindows(db, {
+        durationMinutes,
+        count: Number(input.optionCount) || 3,
+        weekdayWeights: preferences.weekdayWeights,
+        periodWeights: preferences.periodWeights
+      });
     if (!options.length) {
       return send(res, 422, { error: 'Orbit could not find open windows on your calendar. Add availability or pick times manually.' });
     }
@@ -56,7 +65,7 @@ export async function coordinationsRoutes(ctx) {
     }
     await createCoordinationRecord(coordination, { db });
     await writeAuditLog(userId, 'coordination.created', 'coordination', coordination.id, { participants: coordination.participants.length });
-    return send(res, 201, ownerCoordinationView(coordination));
+    return send(res, 201, { ...ownerCoordinationView(coordination), relationInsight: preferences.insight });
   }
 
   // GET /api/coordinations — inbox.
@@ -117,6 +126,8 @@ export async function coordinationsRoutes(ctx) {
       await sendCoordinationConfirmation(coordination, participant, ownerName, option).catch(() => null);
     }
     await updateCoordinationRecord(coordination, { db });
+    // Phase C: learn this group's weekday/period preferences from the outcome.
+    await recordCoordinationRelations(coordination, option, { db }).catch(error => console.error('Relational memory update failed:', error.message));
     await writeAuditLog(userId, 'coordination.scheduled', 'coordination', coordination.id, { optionId: option.id });
     return send(res, 200, ownerCoordinationView(coordination));
   }

@@ -301,6 +301,16 @@ try {
   const coordinationInbox = await page.evaluate(async () => (await fetch('/api/coordinations')).json());
   assert.ok(coordinationInbox.coordinations.some(item => item.id === coordinationId && item.status === 'scheduled'), 'scheduled coordination appears in inbox');
 
+  // Phase C: a second coordination with the same group carries a learned insight.
+  const learnedWeekday = new Date(`${coordinationOptions[0].date}T00:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
+  const secondCoordination = await page.evaluate(async () => (await fetch('/api/coordinations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ goal: 'Second dinner', category: 'social', durationMinutes: 60, participants: [{ name: 'Ana', email: 'ana@example.com' }, { name: 'Bruno', email: 'bruno@example.com' }] })
+  })).json());
+  assert.ok(typeof secondCoordination.relationInsight === 'string' && secondCoordination.relationInsight.length > 0, 'second coordination surfaces a relational insight');
+  assert.match(secondCoordination.relationInsight, new RegExp(learnedWeekday), 'insight reflects the learned weekday');
+
   await page.goto(`${base}/#orbit-core`, { waitUntil: 'networkidle' });
   await assertVisible('text=Orbit Core Lab');
   await assertVisible('text=What would you like to coordinate?');

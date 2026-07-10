@@ -33,20 +33,29 @@ function timeLabel(date, start, end) {
   return `${day}, ${start}–${end}`;
 }
 
+export const PERIODS = ['morning', 'afternoon', 'evening'];
+export function periodOfMinutes(t) {
+  if (t < 12 * 60) return 'morning';
+  if (t < 17 * 60) return 'afternoon';
+  return 'evening';
+}
+
 // Deterministically propose concrete candidate windows from the owner's weekly
 // availability minus existing bookings, over the coming days. Provider-agnostic:
 // operates only on the db object, mirroring availableSlots' free-window logic.
-export function proposeCandidateWindows(db, { durationMinutes = 60, count = 3, fromDate } = {}) {
-  const timezone = db.availability?.timezone || db.user?.timezone || 'UTC';
+// Phase C: optional weekday/period weights (from relational memory) bias which
+// free days and times are surfaced, without ever proposing a busy slot.
+export function proposeCandidateWindows(db, { durationMinutes = 60, count = 3, fromDate, weekdayWeights = {}, periodWeights = {} } = {}) {
   const weekly = db.availability?.weekly || [];
   const overrides = db.availability?.overrides || db.settings?.dateOverrides || [];
   const bufferBefore = Number(db.availability?.rules?.bufferBefore || 0);
   const bufferAfter = Number(db.availability?.rules?.bufferAfter || 0);
   const durationByType = new Map((db.eventTypes || []).map(ev => [ev.id, Number(ev.duration || 30)]));
   const startDate = fromDate || new Date().toISOString().slice(0, 10);
-  const windows = [];
+  const biased = Object.keys(weekdayWeights).length > 0 || Object.keys(periodWeights).length > 0;
 
-  for (let offset = 1; offset <= PROPOSAL_HORIZON_DAYS && windows.length < count; offset++) {
+  const dayCandidates = [];
+  for (let offset = 1; offset <= PROPOSAL_HORIZON_DAYS; offset++) {
     const date = addDays(startDate, offset);
     const weekday = new Date(`${date}T00:00:00`).getDay();
     const override = overrides.find(o => o.date === date);
@@ -63,19 +72,31 @@ export function proposeCandidateWindows(db, { durationMinutes = 60, count = 3, f
         return [start, end];
       });
 
+    const freeSlots = [];
     for (const [rangeStart, rangeEnd] of rule.ranges) {
       for (let t = minutes(rangeStart); t + durationMinutes <= minutes(rangeEnd); t += 30) {
-        const slotEnd = t + durationMinutes;
-        if (busy.some(([a, b]) => t < b && slotEnd > a)) continue;
-        const start = hhmm(t);
-        const end = hhmm(slotEnd);
-        windows.push({ id: crypto.randomUUID(), date, start, end, label: timeLabel(date, start, end) });
-        break; // one window per day keeps options spread across days
+        if (!busy.some(([a, b]) => t < b && t + durationMinutes > a)) freeSlots.push(t);
       }
-      if (windows.length >= count) break;
     }
+    if (!freeSlots.length) continue;
+
+    // Representative slot for the day: prefer the period this group tends to like.
+    const slot = freeSlots
+      .map(t => ({ t, score: periodWeights[periodOfMinutes(t)] || 0 }))
+      .sort((a, b) => b.score - a.score || a.t - b.t)[0];
+    dayCandidates.push({
+      date,
+      start: hhmm(slot.t),
+      end: hhmm(slot.t + durationMinutes),
+      dayScore: (weekdayWeights[weekday] || 0) + (periodWeights[periodOfMinutes(slot.t)] || 0)
+    });
+    if (!biased && dayCandidates.length >= count) break;
   }
-  return windows;
+
+  const chosen = biased
+    ? [...dayCandidates].sort((a, b) => b.dayScore - a.dayScore || a.date.localeCompare(b.date)).slice(0, count).sort((a, b) => a.date.localeCompare(b.date))
+    : dayCandidates.slice(0, count);
+  return chosen.map(c => ({ id: crypto.randomUUID(), date: c.date, start: c.start, end: c.end, label: timeLabel(c.date, c.start, c.end) }));
 }
 
 function normalizeParticipantsInput(list) {
@@ -328,6 +349,118 @@ export async function updateCoordinationRecord(coordination, { db } = {}) {
   else db.coordinations.push(coordination);
   await writeDb(db);
   return coordination;
+}
+
+// ---- Relational memory (Phase C) ----
+
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+async function readRelations(ownerUserId, emails, { db } = {}) {
+  const wanted = new Set(emails.map(e => String(e).toLowerCase()));
+  if (databaseProvider === 'supabase') {
+    if (!wanted.size) return [];
+    const list = emails.map(e => `"${String(e).toLowerCase()}"`).join(',');
+    const rows = await optionalSupabaseRequest('coordination_relations', {
+      query: `?owner_user_id=eq.${ownerUserId}&participant_email=in.(${encodeURIComponent(list)})&select=*`
+    }) || [];
+    return rows.map(row => ({ email: row.participant_email, weekdayCounts: row.weekday_counts || {}, periodCounts: row.period_counts || {}, total: row.total || 0 }));
+  }
+  return (db.coordinationRelations || []).filter(r => r.ownerUserId === ownerUserId && wanted.has(r.email));
+}
+
+// Aggregate the participants' learned acceptance into weekday/period weights and
+// a plain-language insight ("This group usually prefers Thursday evenings").
+export async function groupPreferences(ownerUserId, emails, { db } = {}) {
+  const relations = await readRelations(ownerUserId, emails, { db });
+  const weekdayWeights = {};
+  const periodWeights = {};
+  let total = 0;
+  for (const relation of relations) {
+    for (const [day, count] of Object.entries(relation.weekdayCounts || {})) weekdayWeights[day] = (weekdayWeights[day] || 0) + count;
+    for (const [period, count] of Object.entries(relation.periodCounts || {})) periodWeights[period] = (periodWeights[period] || 0) + count;
+    total += relation.total || 0;
+  }
+  return { weekdayWeights, periodWeights, total, insight: relationInsight(weekdayWeights, periodWeights, total) };
+}
+
+function dominant(weights) {
+  const entries = Object.entries(weights);
+  if (!entries.length) return null;
+  const sum = entries.reduce((acc, [, count]) => acc + count, 0);
+  const [key, count] = entries.sort((a, b) => b[1] - a[1])[0];
+  return sum > 0 && count / sum >= 0.5 ? key : null;
+}
+
+function relationInsight(weekdayWeights, periodWeights, total) {
+  if (total < 2) return '';
+  const weekday = dominant(weekdayWeights);
+  const period = dominant(periodWeights);
+  const dayName = weekday != null ? WEEKDAY_NAMES[Number(weekday)] : null;
+  if (dayName && period) return `This group usually prefers ${dayName} ${period}s.`;
+  if (dayName) return `This group usually meets on ${dayName}s.`;
+  if (period) return `This group usually prefers the ${period}.`;
+  return '';
+}
+
+// Learn from a scheduled coordination: every "yes" is a positive signal for that
+// option's weekday and period; the confirmed option counts double.
+export async function recordCoordinationRelations(coordination, chosenOption, { db } = {}) {
+  const timezone = coordination.timezone || 'UTC';
+  const signals = new Map(); // email -> { weekday: {}, period: {}, total }
+  const bump = (email, weekday, period, weight) => {
+    const entry = signals.get(email) || { weekday: {}, period: {}, total: 0 };
+    entry.weekday[weekday] = (entry.weekday[weekday] || 0) + weight;
+    entry.period[period] = (entry.period[period] || 0) + weight;
+    entry.total += weight;
+    signals.set(email, entry);
+  };
+  for (const participant of coordination.participants) {
+    for (const option of coordination.options) {
+      if (participant.responses?.[option.id] !== 'yes') continue;
+      const weekday = new Date(`${option.date}T00:00:00`).getDay();
+      const period = periodOfMinutes(minutes(option.start));
+      bump(participant.email, weekday, period, option.id === chosenOption?.id ? 2 : 1);
+    }
+  }
+  for (const [email, signal] of signals) {
+    await upsertRelation(coordination.ownerUserId, email, signal, { db });
+  }
+}
+
+async function upsertRelation(ownerUserId, email, signal, { db } = {}) {
+  const merge = (base = {}, add = {}) => {
+    const out = { ...base };
+    for (const [key, value] of Object.entries(add)) out[key] = (out[key] || 0) + value;
+    return out;
+  };
+  if (databaseProvider === 'supabase') {
+    const existing = (await optionalSupabaseRequest('coordination_relations', {
+      query: `?owner_user_id=eq.${ownerUserId}&participant_email=eq.${encodeURIComponent(email)}&select=*&limit=1`
+    }) || [])[0];
+    const row = {
+      owner_user_id: ownerUserId,
+      participant_email: email,
+      weekday_counts: merge(existing?.weekday_counts, signal.weekday),
+      period_counts: merge(existing?.period_counts, signal.period),
+      total: (existing?.total || 0) + signal.total,
+      updated_at: new Date().toISOString()
+    };
+    if (existing) await supabaseRequest('coordination_relations', { method: 'PATCH', query: `?id=eq.${existing.id}`, body: row });
+    else await supabaseRequest('coordination_relations', { method: 'POST', body: row });
+    return;
+  }
+  db.coordinationRelations ||= [];
+  const current = db.coordinationRelations.find(r => r.ownerUserId === ownerUserId && r.email === email);
+  if (current) {
+    current.weekdayCounts = merge(current.weekdayCounts, signal.weekday);
+    current.periodCounts = merge(current.periodCounts, signal.period);
+    current.total += signal.total;
+    current.updatedAt = new Date().toISOString();
+  } else {
+    db.coordinationRelations.push({ ownerUserId, email, weekdayCounts: { ...signal.weekday }, periodCounts: { ...signal.period }, total: signal.total, updatedAt: new Date().toISOString() });
+  }
+  db.coordinationRelations = db.coordinationRelations.slice(-2000);
+  await writeDb(db);
 }
 
 // ---- Emails ----
