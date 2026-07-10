@@ -1,7 +1,7 @@
 # RFC-001: Group Coordination Pages
 
-**Status:** Phases A & B implemented
-**Version:** 0.3
+**Status:** Implemented (Phases A, B, C)
+**Version:** 1.0
 **Date:** 2026-07-10
 **References:** `foundations/north-star.md`, `orbit-core/architecture.md`, `orbit-core/roadmap.md` (Phase 2)
 
@@ -113,7 +113,15 @@ Three templates over the existing `sendEmail`/Resend infrastructure: invitation,
   connect button / auto-fill banner / growth CTA in the participant page.
   Operational: add `GOOGLE_COORDINATION_REDIRECT_URI` to the Google OAuth app's
   authorized redirect URIs.
-- **Phase C:** relational memory — convergence patterns per participant group ("this group prefers Thursday evenings") feed option generation.
+- **Phase C: implemented 2026-07-10.** Relational memory — convergence patterns
+  per participant group ("this group prefers Thursday evenings") feed option
+  generation. Delivered as the `coordination_relations` store (per owner +
+  participant email, weekday/period acceptance counts), `groupPreferences`
+  aggregation with a plain-language insight, `recordCoordinationRelations`
+  learning on every scheduled outcome, and weekday/period weighting inside
+  `proposeCandidateWindows` (never proposing a busy slot; unchanged with no
+  memory). The insight is surfaced in the Studio and covered by `tests/e2e.mjs`.
+  Operational: run `supabase/coordination-relations-migration.sql`.
 
 ## Non-goals (v1)
 
