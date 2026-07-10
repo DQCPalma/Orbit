@@ -19,6 +19,19 @@ import { send, redirect, workspaceRedirect, body } from '../http.js';
 import { googleAuthUrl, exchangeGoogleCode } from '../google.js';
 import { publicState } from '../scheduling.js';
 
+function googleLoginErrorCode(error) {
+  const message = String(error?.message || '').toLowerCase();
+  const code = String(error?.code || '');
+  if (message.includes('oauth state')) return 'google_login_expired';
+  if (message.includes('google_client_secret') || message.includes('redirect_uri_mismatch') || message.includes('invalid_grant')) {
+    return 'google_login_setup';
+  }
+  if (['42P01', 'PGRST205', '42703'].includes(code) || message.includes('relation') || message.includes('column')) {
+    return 'google_login_schema';
+  }
+  return 'google_login_failed';
+}
+
 export async function authRoutes(ctx) {
   const { req, res, url, method } = ctx;
   let { db, userId, actorUserId } = ctx;
@@ -459,8 +472,8 @@ export async function authRoutes(ctx) {
         return redirect(res, workspaceRedirect(nextDb.user.id));
       } catch (error) {
         if (error.code === 'account_not_found') return redirect(res, '/signup?error=account_not_found');
-        console.error('Google login callback failed:', error.message);
-        return redirect(res, '/login?error=google_login_failed');
+        console.error('Google login callback failed:', error);
+        return redirect(res, `/login?error=${googleLoginErrorCode(error)}`);
       }
     }
   

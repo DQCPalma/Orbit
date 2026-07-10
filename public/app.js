@@ -3889,11 +3889,14 @@ function integrationsMarketingPage() {
 function authMarketing(mode) {
   const signup = mode === 'signup';
   const error = new URLSearchParams(location.search).get('error');
-  const errorMessage = error === 'account_not_found'
-    ? 'We could not find an Orbit account for that Google address. Create your account below.'
-    : error === 'google_login_failed'
-      ? 'Google login could not be completed. Please try again.'
-      : '';
+  const authErrorMessages = {
+    account_not_found: 'We could not find an Orbit account for that Google address. Create your account below.',
+    google_login_expired: 'Google login expired before Orbit could verify it. Please try again.',
+    google_login_setup: 'Google login is not fully configured for this Orbit environment.',
+    google_login_schema: 'Orbit login is waiting for a database migration to be applied.',
+    google_login_failed: 'Google login could not be completed. Please try again.'
+  };
+  const errorMessage = authErrorMessages[error] || '';
   return `
     <main class="signup-page">
       <section class="signup-story">

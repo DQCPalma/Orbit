@@ -262,18 +262,19 @@ export async function workspaceCatalog(actorUserId, currentWorkspaceId = actorUs
   }
   const [actorRows, memberships] = await Promise.all([
     supabaseRequest('orbit_users', { query: `?id=eq.${actorUserId}&select=id,name,slug&limit=1` }),
-    supabaseRequest('workspace_members', {
+    optionalSupabaseRequest('workspace_members', {
       query: `?member_user_id=eq.${actorUserId}&status=eq.active&select=workspace_owner_id,role`
     })
   ]);
   const actor = actorRows[0];
-  const ownerIds = [...new Set(memberships.map(item => item.workspace_owner_id).filter(id => id !== actorUserId))];
+  const membershipRows = memberships || [];
+  const ownerIds = [...new Set(membershipRows.map(item => item.workspace_owner_id).filter(id => id !== actorUserId))];
   const sharedOwners = ownerIds.length
     ? await supabaseRequest('orbit_users', {
       query: `?id=in.(${ownerIds.join(',')})&select=id,name,slug`
     })
     : [];
-  const roleByOwner = new Map(memberships.map(item => [
+  const roleByOwner = new Map(membershipRows.map(item => [
     item.workspace_owner_id,
     item.role === 'admin' ? 'Admin' : 'Member'
   ]));
@@ -301,15 +302,17 @@ export async function attachWorkspaceContext(db, actorUserId) {
 
 export async function activatePendingWorkspaceInvitations(actorUser) {
   if (databaseProvider !== 'supabase' || !actorUser?.id || !actorUser.email) return null;
-  const invitations = await supabaseRequest('workspace_invitations', {
+  const invitations = await optionalSupabaseRequest('workspace_invitations', {
     query: `?email=eq.${encodeURIComponent(String(actorUser.email).toLowerCase())}&accepted_at=is.null&revoked_at=is.null&select=*&order=created_at.asc`
   });
+  if (!invitations) return null;
   const now = Date.now();
   let firstWorkspaceId = null;
   for (const invitation of invitations.filter(item => new Date(item.expires_at).getTime() > now)) {
-    const existing = await supabaseRequest('workspace_members', {
+    const existing = await optionalSupabaseRequest('workspace_members', {
       query: `?workspace_owner_id=eq.${invitation.workspace_owner_id}&member_user_id=eq.${actorUser.id}&select=id&limit=1`
     });
+    if (!existing) return firstWorkspaceId;
     const membership = {
       workspace_owner_id: invitation.workspace_owner_id,
       member_user_id: actorUser.id,
