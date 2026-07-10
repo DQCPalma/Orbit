@@ -55,6 +55,8 @@ const I = {
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>',
   orbit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="8"/><circle cx="11" cy="11" r="2.6" fill="currentColor" stroke="none"/><circle cx="20" cy="6" r="1.7" fill="currentColor" stroke="none"/></svg>',
+  utensils: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 3v7a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V3M6 12v9"/><path d="M17 3c-1.7 0-3 2-3 5s1.3 4 3 4v9"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20s-7-4.4-9.2-8.6C1.3 8.5 2.6 5 6 5c2 0 3.2 1.3 4 2.5C10.8 6.3 12 5 14 5c3.4 0 4.7 3.5 3.2 6.4C19 15.6 12 20 12 20Z"/></svg>',
 };
 
 const api = async (url, options = {}) => {
@@ -2180,16 +2182,21 @@ function integrationsV2() {
     </div>`);
 }
 
+let coordinationTemplates = [];
+
 function coordinationsPage() {
   shell(`
     <div class="page coordinations-page">
-      ${pageHead('Coordinations', 'Bring a group from an idea to a confirmed time. Orbit proposes options, collects responses, and helps you close the decision.')}
+      ${pageHead('Coordinations', 'Bring a group from an idea to a confirmed outcome. Pick what you are coordinating, and Orbit proposes options, collects responses, and helps you close the decision.')}
       <section class="card coordination-studio">
         <h2>New coordination</h2>
         <form id="coordinationForm" class="form-stack">
-          <label for="coordGoal">What are you coordinating?</label>
+          <label for="coordTemplate">What are you coordinating?</label>
+          <div class="coordination-template-picker" id="coordTemplatePicker"><span class="hint">Loading types…</span></div>
+          <input type="hidden" name="templateId" id="coordTemplateId" />
+          <label for="coordGoal">Give it a title</label>
           <input id="coordGoal" name="goal" maxlength="200" placeholder="Dinner with the team" required />
-          <div class="coordination-studio-row">
+          <div class="coordination-studio-row" id="coordTimeFields">
             <label>Duration
               <select name="durationMinutes">
                 <option value="30">30 minutes</option>
@@ -2200,10 +2207,14 @@ function coordinationsPage() {
               </select>
             </label>
           </div>
+          <div id="coordChoiceFields" hidden>
+            <label for="coordOptions">Options — one per line</label>
+            <textarea id="coordOptions" name="options" rows="3" placeholder="Lisbon&#10;Porto&#10;Madrid"></textarea>
+          </div>
           <label for="coordParticipants">Participants — one per line, as <span class="muted">Name &lt;email&gt;</span></label>
           <textarea id="coordParticipants" name="participants" rows="4" placeholder="Ana <ana@example.com>&#10;Bruno <bruno@example.com>" required></textarea>
           <div class="coordination-studio-actions">
-            <span class="hint">Orbit proposes open times from your calendar and emails each guest a private link.</span>
+            <span class="hint" id="coordStudioHint">Orbit proposes open times from your calendar and emails each guest a private link.</span>
             <button class="lime-btn" type="submit" data-coordination-submit>Propose &amp; invite</button>
           </div>
         </form>
@@ -2212,11 +2223,48 @@ function coordinationsPage() {
         <div class="coordination-loading"><span class="spinner"></span><small>Loading coordinations…</small></div>
       </section>
     </div>`);
+  loadCoordinationTemplates();
   loadCoordinationInbox();
+}
+
+async function loadCoordinationTemplates() {
+  const picker = $('#coordTemplatePicker');
+  if (!picker) return;
+  try {
+    if (!coordinationTemplates.length) coordinationTemplates = (await api('/api/coordinations/templates')).templates || [];
+    picker.innerHTML = coordinationTemplates.map((template, index) =>
+      `<button type="button" class="coordination-template${index === 0 ? ' active' : ''}" data-template="${template.id}" title="${escapeHtml(template.description)}">${I[template.icon] || I.orbit}<span>${escapeHtml(template.label)}</span></button>`
+    ).join('');
+    picker.querySelectorAll('[data-template]').forEach(button => {
+      button.onclick = () => selectCoordinationTemplate(button.dataset.template);
+    });
+    selectCoordinationTemplate(coordinationTemplates[0]?.id);
+  } catch {
+    picker.innerHTML = '<span class="hint">Coordination types are unavailable right now.</span>';
+  }
+}
+
+function selectCoordinationTemplate(id) {
+  const template = coordinationTemplates.find(t => t.id === id);
+  if (!template) return;
+  $('#coordTemplateId').value = template.id;
+  document.querySelectorAll('[data-template]').forEach(b => b.classList.toggle('active', b.dataset.template === id));
+  const isChoice = template.decisionKind === 'choice';
+  $('#coordTimeFields').hidden = isChoice;
+  $('#coordChoiceFields').hidden = !isChoice;
+  const goal = $('#coordGoal');
+  if (goal) goal.placeholder = template.goalPlaceholder || 'Give it a title';
+  const options = $('#coordOptions');
+  if (options && template.optionPrompt) options.placeholder = template.optionPrompt;
+  const hint = $('#coordStudioHint');
+  if (hint) hint.textContent = isChoice
+    ? 'Orbit emails each guest a private link to vote among your options.'
+    : 'Orbit proposes open times from your calendar and emails each guest a private link.';
 }
 
 function coordinationStatusLabel(item) {
   if (item.status === 'scheduled') return { tone: 'done', text: 'Scheduled' };
+  if (item.status === 'decided') return { tone: 'done', text: 'Decided' };
   if (item.status === 'cancelled') return { tone: 'muted', text: 'Cancelled' };
   if (item.status === 'expired') return { tone: 'warn', text: 'Expired' };
   if (item.respondedCount >= item.participantCount && item.participantCount > 0) return { tone: 'ready', text: 'Ready to confirm' };
@@ -2230,7 +2278,7 @@ function coordinationInitials(name) {
 function coordinationCard(item) {
   const status = coordinationStatusLabel(item);
   const recommended = item.convergence?.recommendedOptionId;
-  const closed = ['scheduled', 'cancelled', 'expired'].includes(item.status);
+  const closed = ['scheduled', 'decided', 'cancelled', 'expired'].includes(item.status);
   const waiting = item.participants.filter(p => !p.respondedAt);
   const responded = item.participants.filter(p => p.respondedAt);
   const tallyById = Object.fromEntries((item.convergence?.tally || []).map(entry => [entry.optionId, entry]));
@@ -2252,7 +2300,7 @@ function coordinationCard(item) {
           <div class="coordination-progress-bar"><span style="width:${pct}%"></span></div>
           <span class="coordination-progress-label">${item.respondedCount}/${item.participantCount} responded${waiting.length ? ` · waiting on ${escapeHtml(waiting.slice(0, 2).map(p => p.name).join(', '))}${waiting.length > 2 ? ` +${waiting.length - 2}` : ''}` : ' · everyone is in'}</span>
         </div>` : ''}
-      ${item.status === 'scheduled' && item.decision ? `<div class="coordination-decided">${I.check}<span>Confirmed for <strong>${escapeHtml(item.decision.label)}</strong></span></div>` : ''}
+      ${(item.status === 'scheduled' || item.status === 'decided') && item.decision ? `<div class="coordination-decided">${I.check}<span>${item.status === 'scheduled' ? 'Confirmed for' : 'Decided:'} <strong>${escapeHtml(item.decision.label)}</strong></span></div>` : ''}
       ${!closed && recommended ? `<div class="coordination-reco">${I.spark}<span>${escapeHtml(item.convergence.rationale)}</span></div>` : ''}
       ${!closed ? `
         <div class="coordination-options">
@@ -2310,17 +2358,24 @@ async function submitCoordination(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const button = form.querySelector('[data-coordination-submit]');
+  const templateId = form.templateId.value;
+  const template = coordinationTemplates.find(t => t.id === templateId);
   const goal = form.goal.value.trim();
   const participants = parseParticipantLines(form.participants.value);
   if (!participants.length) return toast('Add at least one participant with a valid email.', 3200, 'error');
+  const payload = { templateId, goal, participants };
+  if (template?.decisionKind === 'choice') {
+    payload.options = String(form.options.value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(label => ({ label }));
+    if (payload.options.length < 2) return toast('Add at least two options for people to choose between.', 3200, 'error');
+  } else {
+    payload.durationMinutes = Number(form.durationMinutes.value);
+  }
   button.disabled = true;
   button.textContent = 'Proposing…';
   try {
-    const created = await api('/api/coordinations', {
-      method: 'POST',
-      body: { goal, durationMinutes: Number(form.durationMinutes.value), participants }
-    });
+    const created = await api('/api/coordinations', { method: 'POST', body: payload });
     form.reset();
+    selectCoordinationTemplate(coordinationTemplates[0]?.id);
     toast(created.relationInsight ? `Created. ${created.relationInsight}` : 'Coordination created. Invitations are on their way.', created.relationInsight ? 4200 : 2600);
     await loadCoordinationInbox();
   } catch (error) {

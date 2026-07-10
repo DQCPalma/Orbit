@@ -311,6 +311,44 @@ try {
   assert.ok(typeof secondCoordination.relationInsight === 'string' && secondCoordination.relationInsight.length > 0, 'second coordination surfaces a relational insight');
   assert.match(secondCoordination.relationInsight, new RegExp(learnedWeekday), 'insight reflects the learned weekday');
 
+  // RFC-002: the template registry is available and a 'choice' coordination works end to end.
+  const templatesList = await page.evaluate(async () => (await fetch('/api/coordinations/templates')).json());
+  assert.ok(templatesList.templates.some(t => t.id === 'trip-destination' && t.decisionKind === 'choice'), 'template registry exposes choice archetypes');
+  assert.ok(templatesList.templates.some(t => t.id === 'dinner' && t.decisionKind === 'time'), 'template registry exposes time archetypes');
+
+  const choiceCreated = await page.evaluate(async () => {
+    const response = await fetch('/api/coordinations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ templateId: 'trip-destination', goal: 'Where should we go?', participants: [{ name: 'Ana', email: 'ana@example.com' }, { name: 'Bruno', email: 'bruno@example.com' }], options: [{ label: 'Lisbon' }, { label: 'Porto' }, { label: 'Madrid' }] })
+    });
+    return { status: response.status, body: await response.json() };
+  });
+  assert.equal(choiceCreated.status, 201);
+  assert.equal(choiceCreated.body.decisionKind, 'choice');
+  assert.equal(choiceCreated.body.options.length, 3);
+  assert.ok(choiceCreated.body.options.every(o => o.label && !o.date), 'choice options are named, not calendar windows');
+  const choiceId = choiceCreated.body.id;
+  const choiceOptions = choiceCreated.body.options;
+  const choiceParticipants = choiceCreated.body.participants;
+  const choiceToken = participantId => crypto.createHmac('sha256', process.env.ORBIT_SESSION_SECRET).update(`coordination:${choiceId}:${participantId}`).digest('hex').slice(0, 32);
+
+  // The participant page for a choice coordination offers no calendar connect.
+  const choiceConnect = await fetch(`${base}/api/public/coordination/${choiceId}/connect?p=${choiceParticipants[0].id}&token=${choiceToken(choiceParticipants[0].id)}`);
+  assert.match(choiceConnect.url, /coordination\.html/, 'choice connect redirects back without OAuth');
+
+  // Everyone votes Lisbon.
+  for (const participant of choiceParticipants) {
+    const respond = await fetch(`${base}/api/public/coordination/${choiceId}/respond?p=${participant.id}&token=${choiceToken(participant.id)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ responses: { [choiceOptions[0].id]: 'yes' } })
+    });
+    assert.equal(respond.status, 200);
+  }
+  // Owner confirms; a choice closes as 'decided' with no calendar event.
+  const choiceDecided = await page.evaluate(async id => (await fetch(`/api/coordinations/${id}/decide`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) })).json(), choiceId);
+  assert.equal(choiceDecided.status, 'decided');
+  assert.equal(choiceDecided.decision.label, 'Lisbon');
+
   await page.goto(`${base}/#orbit-core`, { waitUntil: 'networkidle' });
   await assertVisible('text=Orbit Core Lab');
   await assertVisible('text=What would you like to coordinate?');

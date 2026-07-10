@@ -119,19 +119,32 @@ function normalizeParticipantsInput(list) {
   return participants;
 }
 
-export function buildCoordination({ ownerUserId, intentText, goal, category, timezone, durationMinutes, options, participants, deadlineDays }) {
+// Named options for a 'choice' coordination (destinations, venues, restaurants).
+export function normalizeChoiceOptions(list) {
+  return (Array.isArray(list) ? list : [])
+    .map(o => String(o.label ?? o).trim())
+    .filter(Boolean)
+    .slice(0, 8)
+    .map(label => ({ id: crypto.randomUUID(), label: label.slice(0, 160) }));
+}
+
+export function buildCoordination({ ownerUserId, intentText, goal, category, timezone, durationMinutes, options, participants, deadlineDays, decisionKind = 'time' }) {
   const now = new Date();
   const deadline = new Date(now.getTime() + (Number(deadlineDays) || DEFAULT_DEADLINE_DAYS) * 86400000);
+  const normalizedOptions = decisionKind === 'choice'
+    ? normalizeChoiceOptions(options)
+    : (options || []).map(o => ({ id: o.id || crypto.randomUUID(), date: o.date, start: o.start, end: o.end, label: o.label || timeLabel(o.date, o.start, o.end) }));
   return {
     id: crypto.randomUUID(),
     ownerUserId,
+    decisionKind: decisionKind === 'choice' ? 'choice' : 'time',
     status: 'collecting',
     intentText: String(intentText || '').slice(0, 2000),
     goal: String(goal || '').slice(0, 200) || 'Group plan',
     category: category || 'social',
     timezone: timezone || 'UTC',
     durationMinutes: Number(durationMinutes) || 60,
-    options: (options || []).map(o => ({ id: o.id || crypto.randomUUID(), date: o.date, start: o.start, end: o.end, label: o.label || timeLabel(o.date, o.start, o.end) })),
+    options: normalizedOptions,
     participants: normalizeParticipantsInput(participants),
     decision: null,
     bookingId: null,
@@ -203,6 +216,7 @@ export function ownerCoordinationView(coordination) {
   const responded = coordination.participants.filter(p => p.respondedAt).length;
   return {
     id: coordination.id,
+    decisionKind: coordination.decisionKind || 'time',
     status: coordination.status,
     goal: coordination.goal,
     category: coordination.category,
@@ -228,6 +242,7 @@ export function ownerCoordinationView(coordination) {
 export function participantCoordinationView(coordination, participant) {
   return {
     id: coordination.id,
+    decisionKind: coordination.decisionKind || 'time',
     status: coordination.status,
     goal: coordination.goal,
     ownerName: coordination.ownerName || 'Your host',
@@ -273,6 +288,7 @@ function rowToCoordination(row) {
   return {
     id: row.id,
     ownerUserId: row.owner_user_id,
+    decisionKind: row.decision_kind || 'time',
     status: row.status,
     intentText: row.intent_text,
     goal: row.goal,
@@ -293,6 +309,7 @@ function coordinationToRow(c) {
   return {
     id: c.id,
     owner_user_id: c.ownerUserId,
+    decision_kind: c.decisionKind || 'time',
     status: c.status,
     intent_text: c.intentText,
     goal: c.goal,

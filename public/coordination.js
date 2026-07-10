@@ -19,8 +19,11 @@ function statusScreen(icon, title, body, cta = '') {
 }
 
 function render(view) {
-  if (view.status === 'scheduled' && view.decision) {
-    return statusScreen('✅', 'It is confirmed', `${view.ownerName} scheduled "${view.goal}" for ${view.decision.label}. It is on the calendar.`, growthCta);
+  if ((view.status === 'scheduled' || view.status === 'decided') && view.decision) {
+    const body = view.status === 'scheduled'
+      ? `${view.ownerName} scheduled "${view.goal}" for ${view.decision.label}. It is on the calendar.`
+      : `${view.ownerName} chose ${view.decision.label} for "${view.goal}".`;
+    return statusScreen('✅', 'It is confirmed', body, growthCta);
   }
   if (['cancelled', 'expired'].includes(view.status)) {
     return statusScreen('—', 'This coordination is closed', `"${view.goal}" is no longer collecting responses.`);
@@ -32,20 +35,24 @@ function render(view) {
     ? `${view.othersResponded} of ${view.othersTotal} other guest${view.othersTotal === 1 ? '' : 's'} responded so far.`
     : 'You are the first to respond.';
 
+  const isTime = (view.decisionKind || 'time') === 'time';
   const justConnected = params.get('connected') === '1';
   const calendarError = params.get('error') === 'calendar';
-  const banner = view.participant.autoFilled
-    ? `<div class="coord-banner coord-banner-ok">${justConnected ? '✓ We checked your calendar and filled these in. Review and send.' : '✓ Filled from your calendar. Review and send.'}</div>`
-    : calendarError
-      ? `<div class="coord-banner coord-banner-warn">We couldn't read your calendar. Mark your times below instead.</div>`
-      : `<button type="button" class="coord-connect" id="coordConnect">${I_CAL} Connect Google Calendar to fill this in automatically</button>`;
+  const banner = !isTime
+    ? ''
+    : view.participant.autoFilled
+      ? `<div class="coord-banner coord-banner-ok">${justConnected ? '✓ We checked your calendar and filled these in. Review and send.' : '✓ Filled from your calendar. Review and send.'}</div>`
+      : calendarError
+        ? `<div class="coord-banner coord-banner-warn">We couldn't read your calendar. Mark your times below instead.</div>`
+        : `<button type="button" class="coord-connect" id="coordConnect">${I_CAL} Connect Google Calendar to fill this in automatically</button>`;
+  const chooseVerb = isTime ? 'mark the times that work for you' : 'pick the options you like';
 
   root.innerHTML = `
     <div class="coord-host">
       <span class="coord-host-avatar">${esc(initials(view.ownerName))}</span>
       <div><p class="coord-eyebrow">${esc(view.ownerName)} is coordinating</p><h1 class="coord-title">${esc(view.goal)}</h1></div>
     </div>
-    <p class="coord-sub">Hi ${esc(view.participant.name)}, mark the times that work for you.</p>
+    <p class="coord-sub">Hi ${esc(view.participant.name)}, ${chooseVerb}.</p>
     <p class="coord-others">${esc(othersLine)}</p>
     ${banner}
     <div id="coordOptions">
@@ -53,8 +60,8 @@ function render(view) {
         <div class="coord-option">
           <strong>${esc(option.label)}</strong>
           <span class="coord-choice">
-            <button type="button" data-option="${option.id}" data-answer="yes" aria-pressed="${answers[option.id] === 'yes'}">Works</button>
-            <button type="button" data-option="${option.id}" data-answer="no" aria-pressed="${answers[option.id] === 'no'}">Can't</button>
+            <button type="button" data-option="${option.id}" data-answer="yes" aria-pressed="${answers[option.id] === 'yes'}">${isTime ? 'Works' : "I'm in"}</button>
+            <button type="button" data-option="${option.id}" data-answer="no" aria-pressed="${answers[option.id] === 'no'}">${isTime ? "Can't" : 'Pass'}</button>
           </span>
         </div>`).join('')}
     </div>

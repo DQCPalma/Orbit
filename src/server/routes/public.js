@@ -44,6 +44,9 @@ export async function publicRoutes(ctx) {
       const resolved = await resolveCoordinationParticipant(url);
       if (!resolved) return send(res, 404, { error: 'This coordination link is invalid or has expired.' });
       const { coordination, participant } = resolved;
+      if ((coordination.decisionKind || 'time') !== 'time') {
+        return redirect(res, coordinationParticipantPageLink(coordination.id, participant.id));
+      }
       const state = signedJsonToken({
         purpose: 'coordination-availability',
         coordinationId: coordination.id,

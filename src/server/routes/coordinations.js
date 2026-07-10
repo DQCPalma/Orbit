@@ -1,6 +1,7 @@
 import { send, body, allowRequest } from '../http.js';
 import { writeAuditLog } from '../data.js';
 import { executeCoordinationCalendarAction } from '../coordination.js';
+import { coordinationTemplate, publicTemplates } from '../templates.js';
 import {
   proposeCandidateWindows, buildCoordination, ownerCoordinationView,
   convergeCoordination, coordinationOptionById,
@@ -18,7 +19,12 @@ export async function coordinationsRoutes(ctx) {
   const { req, res, url, method, db, userId } = ctx;
   if (!url.pathname.startsWith('/api/coordinations')) return false;
 
-  // POST /api/coordinations — create from goal + participants, propose windows, invite.
+  // GET /api/coordinations/templates — archetype registry for the Studio picker.
+  if (method === 'GET' && url.pathname === '/api/coordinations/templates') {
+    return send(res, 200, { templates: publicTemplates() });
+  }
+
+  // POST /api/coordinations — create from a template + participants, invite.
   if (method === 'POST' && url.pathname === '/api/coordinations') {
     if (!allowRequest(req, 'coordinations-create', 20)) {
       res.setHeader('Retry-After', '60');
@@ -29,31 +35,46 @@ export async function coordinationsRoutes(ctx) {
     if (!participants.some(p => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(p.email || '').trim()))) {
       return send(res, 400, { error: 'Add at least one participant with a valid email address.' });
     }
-    const durationMinutes = Math.min(480, Math.max(15, Number(input.durationMinutes) || 60));
-    // Phase C: bias proposed windows toward what this group has accepted before.
-    const emails = participants.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);
-    const preferences = await groupPreferences(userId, emails, { db });
-    const options = Array.isArray(input.options) && input.options.length
-      ? input.options
-      : proposeCandidateWindows(db, {
-        durationMinutes,
-        count: Number(input.optionCount) || 3,
-        weekdayWeights: preferences.weekdayWeights,
-        periodWeights: preferences.periodWeights
-      });
-    if (!options.length) {
-      return send(res, 422, { error: 'Orbit could not find open windows on your calendar. Add availability or pick times manually.' });
+    const template = coordinationTemplate(input.templateId);
+    const decisionKind = template?.decisionKind || (input.decisionKind === 'choice' ? 'choice' : 'time');
+    const category = template?.category || input.category || 'social';
+    const deadlineDays = input.deadlineDays || template?.defaultDeadlineDays;
+
+    let options;
+    let preferences = { weekdayWeights: {}, periodWeights: {}, insight: '' };
+    if (decisionKind === 'choice') {
+      options = Array.isArray(input.options) ? input.options : [];
+      if (options.filter(o => String(o.label ?? o).trim()).length < 2) {
+        return send(res, 400, { error: 'Add at least two options for people to choose between.' });
+      }
+    } else {
+      const durationMinutes = Math.min(480, Math.max(15, Number(input.durationMinutes) || template?.defaultDurationMinutes || 60));
+      // Phase C: bias proposed windows toward what this group has accepted before.
+      const emails = participants.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);
+      preferences = await groupPreferences(userId, emails, { db });
+      options = Array.isArray(input.options) && input.options.length
+        ? input.options
+        : proposeCandidateWindows(db, {
+          durationMinutes,
+          count: Number(input.optionCount) || 3,
+          weekdayWeights: preferences.weekdayWeights,
+          periodWeights: preferences.periodWeights
+        });
+      if (!options.length) {
+        return send(res, 422, { error: 'Orbit could not find open windows on your calendar. Add availability or pick times manually.' });
+      }
     }
     const coordination = buildCoordination({
       ownerUserId: userId,
+      decisionKind,
       intentText: input.intentText || input.goal || '',
-      goal: input.goal || 'Group plan',
-      category: input.category || 'social',
+      goal: input.goal || template?.label || 'Group plan',
+      category,
       timezone: db.availability?.timezone || db.user?.timezone || 'UTC',
-      durationMinutes,
+      durationMinutes: Number(input.durationMinutes) || template?.defaultDurationMinutes || 60,
       options,
       participants,
-      deadlineDays: input.deadlineDays
+      deadlineDays
     });
     coordination.ownerName = db.user?.name || 'Your host';
 
@@ -88,16 +109,18 @@ export async function coordinationsRoutes(ctx) {
   if (method === 'POST' && id && action === 'decide') {
     const coordination = await getCoordinationRecord(id, { db });
     if (!coordination || coordination.ownerUserId !== userId) return send(res, 404, { error: 'Coordination not found.' });
-    if (['scheduled', 'cancelled'].includes(coordination.status)) return send(res, 409, { error: 'This coordination is already closed.' });
+    if (['scheduled', 'decided', 'cancelled'].includes(coordination.status)) return send(res, 409, { error: 'This coordination is already closed.' });
     const input = await body(req);
     const convergence = convergeCoordination(coordination);
     const optionId = input.optionId || convergence.recommendedOptionId;
     const option = coordinationOptionById(coordination, optionId);
     if (!option) return send(res, 400, { error: 'Choose one of the proposed options to confirm.' });
 
+    const isTime = (coordination.decisionKind || 'time') === 'time';
     const attendees = coordination.participants.map(p => p.email);
     let executionResult = { provider: 'orbit', saved: true, notificationsSent: false };
-    if (db.user?.googleCalendarConnected) {
+    // Only 'time' coordinations touch the calendar; 'choice' just records the winner.
+    if (isTime && db.user?.googleCalendarConnected) {
       try {
         executionResult = await executeCoordinationCalendarAction(db, {
           title: coordination.goal,
@@ -120,15 +143,15 @@ export async function coordinationsRoutes(ctx) {
       decidedAt: new Date().toISOString(),
       execution: executionResult
     };
-    coordination.status = 'scheduled';
+    coordination.status = isTime ? 'scheduled' : 'decided';
     const ownerName = db.user?.name || 'Your host';
     for (const participant of coordination.participants) {
       await sendCoordinationConfirmation(coordination, participant, ownerName, option).catch(() => null);
     }
     await updateCoordinationRecord(coordination, { db });
-    // Phase C: learn this group's weekday/period preferences from the outcome.
-    await recordCoordinationRelations(coordination, option, { db }).catch(error => console.error('Relational memory update failed:', error.message));
-    await writeAuditLog(userId, 'coordination.scheduled', 'coordination', coordination.id, { optionId: option.id });
+    // Phase C: relational weekday/period memory is meaningful only for time.
+    if (isTime) await recordCoordinationRelations(coordination, option, { db }).catch(error => console.error('Relational memory update failed:', error.message));
+    await writeAuditLog(userId, `coordination.${coordination.status}`, 'coordination', coordination.id, { optionId: option.id });
     return send(res, 200, ownerCoordinationView(coordination));
   }
 

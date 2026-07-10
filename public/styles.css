@@ -190,6 +190,11 @@
 .coordination-studio-row label { display: grid; gap: 6px; font-size: 13px; color: var(--text-2); }
 .coordination-studio textarea { min-height: 96px; resize: vertical; font-family: inherit; }
 .coordination-studio-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 4px; }
+.coordination-template-picker { display: flex; flex-wrap: wrap; gap: 8px; }
+.coordination-template { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 13px; cursor: pointer; transition: all .15s ease; }
+.coordination-template:hover { border-color: var(--border-2); color: var(--text); }
+.coordination-template svg { width: 15px; height: 15px; flex: none; }
+.coordination-template.active { border-color: var(--border-lime); background: var(--lime-soft); color: var(--lime); }
 .coordination-inbox { display: grid; gap: 16px; }
 .coordination-list-head .eyebrow { margin: 4px 0; }
 .coordination-loading { display: flex; align-items: center; gap: 12px; color: var(--muted); padding: 24px; }
