@@ -54,6 +54,7 @@ const I = {
   spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="M19 15l.8 2.7 2.7.8-2.7.8L19 23l-.8-2.7-2.7-.8 2.7-.8L19 15Z"/></svg>',
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  orbit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="8"/><circle cx="11" cy="11" r="2.6" fill="currentColor" stroke="none"/><circle cx="20" cy="6" r="1.7" fill="currentColor" stroke="none"/></svg>',
 };
 
 const api = async (url, options = {}) => {
@@ -966,12 +967,12 @@ function canManageWorkspace() {
 function allowedPages() {
   if (showFutureFeatures) {
     if (workspaceRole() === 'Member') return ['home', 'scheduling', 'bookings', 'calls', 'contacts', 'team', 'guest', 'orbit-core'];
-    if (workspaceRole() === 'Admin') return ['home', 'scheduling', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'settings', 'orbit-core'];
-    return ['home', 'scheduling', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings', 'orbit-core'];
+    if (workspaceRole() === 'Admin') return ['home', 'scheduling', 'coordinations', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'settings', 'orbit-core'];
+    return ['home', 'scheduling', 'coordinations', 'events', 'bookings', 'calls', 'contacts', 'availability', 'team', 'ai', 'integrations', 'extensions', 'guest', 'profile', 'settings', 'orbit-core'];
   }
   if (workspaceRole() === 'Member') return ['home', 'scheduling', 'bookings', 'guest', 'orbit-core'];
-  if (workspaceRole() === 'Admin') return ['home', 'scheduling', 'events', 'bookings', 'availability', 'integrations', 'guest', 'settings', 'orbit-core'];
-  return ['home', 'scheduling', 'events', 'bookings', 'availability', 'integrations', 'guest', 'profile', 'settings', 'orbit-core'];
+  if (workspaceRole() === 'Admin') return ['home', 'scheduling', 'coordinations', 'events', 'bookings', 'availability', 'integrations', 'guest', 'settings', 'orbit-core'];
+  return ['home', 'scheduling', 'coordinations', 'events', 'bookings', 'availability', 'integrations', 'guest', 'profile', 'settings', 'orbit-core'];
 }
 
 function logo() {
@@ -1092,6 +1093,7 @@ function sidebar() {
     ['scheduling', 'Scheduling', I.cal],
   ];
   const productNav = [
+    ['coordinations', 'Coordinations', I.orbit],
     ['events', 'Event Types', I.events],
     ['bookings', 'Bookings', I.book],
     ['calls', 'Calls', I.video],
@@ -2176,6 +2178,180 @@ function integrationsV2() {
         }).join('')}
       </div>
     </div>`);
+}
+
+function coordinationsPage() {
+  shell(`
+    <div class="page coordinations-page">
+      ${pageHead('Coordinations', 'Bring a group from an idea to a confirmed time. Orbit proposes options, collects responses, and helps you close the decision.')}
+      <section class="card coordination-studio">
+        <h2>New coordination</h2>
+        <form id="coordinationForm" class="form-stack">
+          <label for="coordGoal">What are you coordinating?</label>
+          <input id="coordGoal" name="goal" maxlength="200" placeholder="Dinner with the team" required />
+          <div class="coordination-studio-row">
+            <label>Duration
+              <select name="durationMinutes">
+                <option value="30">30 minutes</option>
+                <option value="60" selected>1 hour</option>
+                <option value="90">1.5 hours</option>
+                <option value="120">2 hours</option>
+                <option value="180">3 hours</option>
+              </select>
+            </label>
+          </div>
+          <label for="coordParticipants">Participants — one per line, as <span class="muted">Name &lt;email&gt;</span></label>
+          <textarea id="coordParticipants" name="participants" rows="4" placeholder="Ana <ana@example.com>&#10;Bruno <bruno@example.com>" required></textarea>
+          <div class="coordination-studio-actions">
+            <span class="hint">Orbit proposes open times from your calendar and emails each guest a private link.</span>
+            <button class="lime-btn" type="submit" data-coordination-submit>Propose &amp; invite</button>
+          </div>
+        </form>
+      </section>
+      <section id="coordinationInbox" class="coordination-inbox" aria-live="polite">
+        <div class="coordination-loading"><span class="spinner"></span><small>Loading coordinations…</small></div>
+      </section>
+    </div>`);
+  loadCoordinationInbox();
+}
+
+function coordinationStatusLabel(item) {
+  if (item.status === 'scheduled') return { tone: 'done', text: 'Scheduled' };
+  if (item.status === 'cancelled') return { tone: 'muted', text: 'Cancelled' };
+  if (item.status === 'expired') return { tone: 'warn', text: 'Expired' };
+  if (item.respondedCount >= item.participantCount && item.participantCount > 0) return { tone: 'ready', text: 'Ready to confirm' };
+  return { tone: 'active', text: 'Collecting responses' };
+}
+
+function coordinationCard(item) {
+  const status = coordinationStatusLabel(item);
+  const recommended = item.convergence?.recommendedOptionId;
+  const closed = ['scheduled', 'cancelled', 'expired'].includes(item.status);
+  const waiting = item.participants.filter(p => !p.respondedAt).map(p => p.name);
+  const tallyById = Object.fromEntries((item.convergence?.tally || []).map(entry => [entry.optionId, entry]));
+  return `
+    <article class="card coordination-card" data-coordination="${item.id}">
+      <header class="coordination-card-head">
+        <div>
+          <h3>${escapeHtml(item.goal)}</h3>
+          <p class="coordination-card-meta">${item.respondedCount} of ${item.participantCount} responded${waiting.length && !closed ? ` · waiting on ${escapeHtml(waiting.join(', '))}` : ''}</p>
+        </div>
+        <span class="coordination-status coordination-status-${status.tone}">${status.text}</span>
+      </header>
+      ${item.status === 'scheduled' && item.decision ? `<p class="coordination-decided">${I.check}<span>Confirmed for <strong>${escapeHtml(item.decision.label)}</strong></span></p>` : ''}
+      ${!closed && recommended ? `<p class="coordination-reco">${escapeHtml(item.convergence.rationale)}</p>` : ''}
+      ${!closed ? `
+        <div class="coordination-options">
+          ${item.options.map(option => {
+            const tally = tallyById[option.id] || { yesCount: 0, noCount: 0 };
+            const isReco = option.id === recommended;
+            return `
+              <div class="coordination-option${isReco ? ' is-recommended' : ''}">
+                <div><strong>${escapeHtml(option.label)}</strong><span class="coordination-votes">${tally.yesCount} yes · ${tally.noCount} no${isReco ? ' · recommended' : ''}</span></div>
+                <button class="ghost-btn" type="button" data-coordination-decide="${item.id}" data-option="${option.id}">Confirm this</button>
+              </div>`;
+          }).join('')}
+        </div>
+        <div class="coordination-card-actions">
+          <button class="ghost-btn" type="button" data-coordination-remind="${item.id}">Send reminder</button>
+          <button class="text-btn danger" type="button" data-coordination-cancel="${item.id}">Cancel</button>
+        </div>` : ''}
+    </article>`;
+}
+
+async function loadCoordinationInbox() {
+  const inbox = $('#coordinationInbox');
+  if (!inbox) return;
+  try {
+    const data = await api('/api/coordinations');
+    if (!document.contains(inbox)) return;
+    const items = data.coordinations || [];
+    inbox.innerHTML = items.length
+      ? `<div class="coordination-list-head"><p class="eyebrow">Your coordinations</p></div>${items.map(coordinationCard).join('')}`
+      : `<div class="empty card"><strong>No coordinations yet</strong><span>Propose your first group time above. Orbit will invite everyone and track responses here.</span></div>`;
+    bindCoordinationInbox();
+  } catch (error) {
+    inbox.innerHTML = `<div class="empty card"><strong>Could not load coordinations</strong><span>${escapeHtml(error.message)}</span></div>`;
+  }
+}
+
+function parseParticipantLines(text) {
+  return String(text || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
+    const emailMatch = line.match(/[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+/);
+    if (!emailMatch) return null;
+    const email = emailMatch[0];
+    const name = line.replace(/[<>]/g, ' ').replace(email, '').trim() || email.split('@')[0];
+    return { name, email };
+  }).filter(Boolean);
+}
+
+async function submitCoordination(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('[data-coordination-submit]');
+  const goal = form.goal.value.trim();
+  const participants = parseParticipantLines(form.participants.value);
+  if (!participants.length) return toast('Add at least one participant with a valid email.', 3200, 'error');
+  button.disabled = true;
+  button.textContent = 'Proposing…';
+  try {
+    await api('/api/coordinations', {
+      method: 'POST',
+      body: { goal, durationMinutes: Number(form.durationMinutes.value), participants }
+    });
+    form.reset();
+    toast('Coordination created. Invitations are on their way.');
+    await loadCoordinationInbox();
+  } catch (error) {
+    toast(error.message, 3600, 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Propose & invite';
+  }
+}
+
+function bindCoordinationInbox() {
+  document.querySelectorAll('[data-coordination-decide]').forEach(button => {
+    button.onclick = async () => {
+      if (!confirm('Confirm this time and notify everyone?')) return;
+      button.disabled = true;
+      try {
+        await api(`/api/coordinations/${button.dataset.coordinationDecide}/decide`, { method: 'POST', body: { optionId: button.dataset.option } });
+        toast('Confirmed. Orbit notified the group.');
+        await loadCoordinationInbox();
+      } catch (error) {
+        toast(error.message, 3600, 'error');
+        button.disabled = false;
+      }
+    };
+  });
+  document.querySelectorAll('[data-coordination-remind]').forEach(button => {
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const result = await api(`/api/coordinations/${button.dataset.coordinationRemind}/remind`, { method: 'POST', body: {} });
+        toast(result.nudged ? `Reminder sent to ${result.nudged} guest${result.nudged === 1 ? '' : 's'}.` : 'Everyone has already responded.');
+        await loadCoordinationInbox();
+      } catch (error) {
+        toast(error.message, 3600, 'error');
+        button.disabled = false;
+      }
+    };
+  });
+  document.querySelectorAll('[data-coordination-cancel]').forEach(button => {
+    button.onclick = async () => {
+      if (!confirm('Cancel this coordination? Guests will no longer be able to respond.')) return;
+      button.disabled = true;
+      try {
+        await api(`/api/coordinations/${button.dataset.coordinationCancel}/cancel`, { method: 'POST', body: {} });
+        toast('Coordination cancelled.');
+        await loadCoordinationInbox();
+      } catch (error) {
+        toast(error.message, 3600, 'error');
+        button.disabled = false;
+      }
+    };
+  });
 }
 
 function orbitCoreLab() {
@@ -5146,6 +5322,8 @@ function bind() {
   });
   const orbitCoreForm = $('#orbitCoreForm');
   if (orbitCoreForm) orbitCoreForm.onsubmit = submitOrbitCore;
+  const coordinationForm = $('#coordinationForm');
+  if (coordinationForm) coordinationForm.onsubmit = submitCoordination;
   document.querySelectorAll('[data-stop-propagation]').forEach(element => {
     element.onclick = event => event.stopPropagation();
   });
@@ -5419,6 +5597,7 @@ function render() {
   if (page === 'guest') return guest(sessionStorage.getItem('orbit_create_event_id') || '');
   if (page === 'profile') return profile();
   if (page === 'settings') return settings();
+  if (page === 'coordinations') return coordinationsPage();
   if (page === 'orbit-core') return orbitCoreLab();
   if (['landing', 'pricing', 'features', 'solutions', 'resources', 'integrations', 'company', 'downloads', 'contact', 'terms', 'privacy', 'login', 'signup', 'forgot-password', 'reset-password', 'auth'].includes(page)) return marketing(page);
   return home();

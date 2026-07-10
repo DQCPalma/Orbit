@@ -25,7 +25,7 @@ export function coordinationParticipantToken(coordinationId, participantId) {
 
 export function coordinationParticipantLink(coordination, participant) {
   const token = coordinationParticipantToken(coordination.id, participant.id);
-  return `${appUrl}/#/c/${coordination.id}?p=${participant.id}&token=${token}`;
+  return `${appUrl}/coordination.html?id=${coordination.id}&p=${participant.id}&token=${token}`;
 }
 
 function timeLabel(date, start, end) {

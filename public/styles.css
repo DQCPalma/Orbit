@@ -182,7 +182,42 @@
 .orbit-core-learning, .orbit-core-loading { align-items: center; background: var(--surface-2); border-radius: 12px; display: flex; gap: 12px; margin-top: 24px; padding: 14px; }
 .orbit-core-learning p, .orbit-core-loading p { margin: 2px 0 0; }
 
+/* Group coordination (RFC-001) */
+.coordinations-page { max-width: 900px; margin: 0 auto; }
+.coordination-studio { padding: 24px; margin-bottom: 24px; }
+.coordination-studio h2 { margin: 0 0 16px; font-size: 18px; }
+.coordination-studio-row { display: flex; gap: 16px; flex-wrap: wrap; }
+.coordination-studio-row label { display: grid; gap: 6px; font-size: 13px; color: var(--text-2); }
+.coordination-studio textarea { min-height: 96px; resize: vertical; font-family: inherit; }
+.coordination-studio-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 4px; }
+.coordination-inbox { display: grid; gap: 16px; }
+.coordination-list-head .eyebrow { margin: 4px 0; }
+.coordination-loading { display: flex; align-items: center; gap: 12px; color: var(--muted); padding: 24px; }
+.coordination-card { padding: 20px; }
+.coordination-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.coordination-card-head h3 { margin: 0 0 4px; }
+.coordination-card-meta { color: var(--muted); font-size: 13px; margin: 0; }
+.coordination-status { border-radius: 999px; font-size: 12px; font-weight: 600; padding: 5px 12px; white-space: nowrap; }
+.coordination-status-active { background: color-mix(in srgb, var(--lime) 16%, transparent); color: var(--lime); }
+.coordination-status-ready { background: color-mix(in srgb, #7dd3fc 18%, transparent); color: #7dd3fc; }
+.coordination-status-done { background: color-mix(in srgb, var(--lime) 22%, transparent); color: var(--lime); }
+.coordination-status-warn { background: color-mix(in srgb, #facc15 18%, transparent); color: #facc15; }
+.coordination-status-muted { background: var(--surface-2); color: var(--muted); }
+.coordination-reco { background: var(--surface-2); border-radius: 10px; padding: 10px 14px; color: var(--text-2); font-size: 14px; margin: 14px 0 6px; }
+.coordination-decided { display: flex; align-items: center; gap: 8px; color: var(--lime); margin: 12px 0 0; }
+.coordination-decided svg { width: 18px; height: 18px; }
+.coordination-options { display: grid; gap: 8px; margin: 14px 0; }
+.coordination-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+.coordination-option.is-recommended { border-color: var(--border-lime); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lime) 25%, transparent); }
+.coordination-votes { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
+.coordination-card-actions { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding-top: 14px; margin-top: 4px; }
+.text-btn.danger { color: #ff9b9b; }
+
 @media (max-width: 760px) {
+  .coordination-card-head { flex-direction: column; }
+  .coordination-option { flex-direction: column; align-items: stretch; gap: 8px; }
+  .coordination-studio-actions { flex-direction: column; align-items: stretch; }
+  .coordination-studio-actions .lime-btn { width: 100%; }
   .magic-home { padding-top: 24px; }
   .magic-layout { grid-template-columns: 1fr; gap: 20px; }
   .today-context { margin-top: 0; position: static; order: 2; }
