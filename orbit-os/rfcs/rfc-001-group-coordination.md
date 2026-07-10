@@ -1,7 +1,7 @@
 # RFC-001: Group Coordination Pages
 
-**Status:** Phase A implemented
-**Version:** 0.2
+**Status:** Phases A & B implemented
+**Version:** 0.3
 **Date:** 2026-07-10
 **References:** `foundations/north-star.md`, `orbit-core/architecture.md`, `orbit-core/roadmap.md` (Phase 2)
 
@@ -102,7 +102,17 @@ Three templates over the existing `sendEmail`/Resend infrastructure: invitation,
   Coordination Studio + inbox in `public/app.js`, and the standalone
   `public/coordination.html` participant page. Covered end to end by
   `tests/e2e.mjs`.
-- **Phase B:** one-click "connect Google Calendar" on the participant page for automatic availability matching. This is the growth loop: every coordination exposes Orbit to new people at the exact moment it is useful, and converts participants into owners.
+- **Phase B: implemented 2026-07-10.** One-click "connect Google Calendar" on
+  the participant page for automatic availability matching, plus a participant →
+  owner signup CTA on the confirmation screen. This is the growth loop: every
+  coordination exposes Orbit to new people at the exact moment it is useful, and
+  converts participants into owners. Delivered as `googleFreeBusyIntervals`
+  (raw-token free/busy, `calendar.freebusy` scope), `applyCalendarAvailability`
+  (reviewable draft, human confirmation preserved), the public
+  `:id/connect` + `google/callback` routes with a full mock path, and the
+  connect button / auto-fill banner / growth CTA in the participant page.
+  Operational: add `GOOGLE_COORDINATION_REDIRECT_URI` to the Google OAuth app's
+  authorized redirect URIs.
 - **Phase C:** relational memory — convergence patterns per participant group ("this group prefers Thursday evenings") feed option generation.
 
 ## Non-goals (v1)
