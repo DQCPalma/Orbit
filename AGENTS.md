@@ -8,15 +8,23 @@ marketing patterns inside the authenticated application.
 
 ## Architecture
 
-- `server.js`: HTTP entry point, route dispatch (`api`), and static serving.
-- `src/server/`: domain modules behind `server.js` — `config.js` (env),
-  `seed.js` (default data), `data.js` (JSON/Supabase providers, workspaces,
-  profile), `session.js` (cookies, tokens, encryption), `supabase.js` (REST
-  client), `email.js` (Resend templates), `time.js`, `util.js`, `http.js`,
-  `stripe.js`, `google.js` (Calendar/OAuth), `meetings.js` (Zoom/Teams/
-  integration OAuth), `ai.js`, `livekit.js`, `scheduling.js` (bookings,
-  slots), `coordination.js` (orbit-core glue), `readiness.js`.
-  New server code belongs in the matching domain module, not in `server.js`.
+- `server.js`: thin HTTP entry point — security headers, shared request
+  context (auth, workspace), ordered router dispatch, and static serving.
+- `src/server/`: domain modules — `config.js` (env), `seed.js` (default data),
+  `data.js` (JSON/Supabase providers, workspaces, profile), `session.js`
+  (cookies, tokens, encryption), `supabase.js` (REST client), `email.js`
+  (Resend templates), `time.js`, `util.js`, `http.js`, `stripe.js`,
+  `google.js` (Calendar/OAuth), `meetings.js` (Zoom/Teams/integration OAuth),
+  `ai.js`, `livekit.js`, `scheduling.js` (bookings, slots), `coordination.js`
+  (orbit-core glue), `readiness.js`.
+- `src/server/routes/`: per-domain routers dispatched by `api` in order —
+  `orbit-core.js`, `public.js`, `auth.js`, `payments.js`, `misc.js`
+  (health, video, cron, AI, readiness, support), `integrations.js`,
+  `workspace.js`. Each exports an `async (ctx) => boolean`: it returns `true`
+  once it has handled and responded to the request, `false` to fall through
+  to the next router. `ctx` carries `{ req, res, url, method, db, userId,
+  actorUserId }`. New API routes go in the matching router (or a new one),
+  never inline in `server.js`.
 - `public/app.js`: browser application and UI behavior.
 - `public/styles.css`: shared marketing, dashboard, booking, and mobile styles.
 - `supabase/`: production schema and migrations.
