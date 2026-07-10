@@ -1,5 +1,5 @@
 import { normalizeSettings } from '../util.js';
-import { appUrl, googleOAuthMode, googleCoordinationRedirectUri } from '../config.js';
+import { appUrl, googleOAuthMode, googleCoordinationRedirectUri, databaseProvider } from '../config.js';
 import { applyBookingEmailStatus, bookingManageToken, sendBookingUpdateEmails } from '../email.js';
 import { readDb, writeDb, writeAuditLog } from '../data.js';
 import { send, body, redirect } from '../http.js';
@@ -27,7 +27,9 @@ async function resolveCoordinationParticipant(url) {
   const participantId = url.searchParams.get('p');
   const token = url.searchParams.get('token');
   if (!id || !participantId || !token) return null;
-  const store = await readDb();
+  // JSON mode writes back through this db; Supabase mode operates on the row
+  // directly, so avoid a full arbitrary-workspace load per public request.
+  const store = databaseProvider === 'supabase' ? null : await readDb();
   const coordination = await getCoordinationRecord(id, { db: store });
   if (!coordination) return null;
   const participant = coordination.participants.find(p => p.id === participantId);
@@ -69,7 +71,7 @@ export async function publicRoutes(ctx) {
       if (!state || state.purpose !== 'coordination-availability') {
         return redirect(res, `${appUrl}/coordination.html?error=link`);
       }
-      const store = await readDb();
+      const store = databaseProvider === 'supabase' ? null : await readDb();
       const coordination = await getCoordinationRecord(state.coordinationId, { db: store });
       const participant = coordination?.participants.find(p => p.id === state.participantId);
       if (!coordination || !participant) return redirect(res, `${appUrl}/coordination.html?error=link`);
