@@ -1092,10 +1092,10 @@ function openCreateOption(key) {
 function sidebar() {
   const platformNav = [
     ['home', 'Home', I.home],
+    ['coordinations', 'Coordinations', I.orbit],
     ['scheduling', 'Scheduling', I.cal],
   ];
   const productNav = [
-    ['coordinations', 'Coordinations', I.orbit],
     ['events', 'Event Types', I.events],
     ['bookings', 'Bookings', I.book],
     ['calls', 'Calls', I.video],
